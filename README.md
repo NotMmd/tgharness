@@ -6,7 +6,7 @@
 
 ### *Telegram MTProto Harness for AI Agents, powered by PyroTGFork*
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square)](LICENSE)
 [![Framework: PyroTGFork](https://img.shields.io/badge/Framework-PyroTGFork-2ca5e0.svg?style=flat-square)](https://telegramplayground.github.io/pyrogram/index.html)
 [![Protocol: Raw MTProto](https://img.shields.io/badge/Protocol-Raw%20MTProto-8b5cf6.svg?style=flat-square)](https://core.telegram.org/mtproto)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776ab.svg?style=flat-square)](https://www.python.org)
@@ -339,4 +339,4 @@ Vibe-coded with **GPT-5.6 Sol** and **Gemini 3.7 Flash**.
 
 ## License
 
-MIT
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..operations.dialogs import list_dialogs
+from ..operations.threads import browse_thread, probe_message
 from ..operations.search import FILTERS, search_messages
 
 
@@ -37,7 +38,17 @@ SEARCH = CHAT + (("query", dict(nargs="?", default="")),
                  ("--since", dict(help="UTC date or timestamp with offset")),
                  ("--until", dict(help="UTC date or timestamp with offset"))) + TOPIC + MEDIA + PAGE
 
+MESSAGE = CHAT + (("message_id", dict(type=int)),)
+
 OPERATIONS = {
+    "topics": Operation("list forum topics", browse_thread, CHAT + (("--query", dict(default="")),) + PAGE,
+                        "topic[]", "topics @example"),
+    "thread": Operation("read a forum topic", browse_thread, CHAT + (("topic_id", dict(type=int)),) + PAGE,
+                        "message[]", "thread @example 7"),
+    "replies": Operation("read discussion replies or the linked channel comments", browse_thread, MESSAGE + PAGE,
+                         "message[]", "replies @example 42"),
+    "probe_message": Operation("check visibility without assuming deletion", probe_message,
+                               MESSAGE, "visibility", "probe-message @example 42", views=False),
     "search": Operation("search one chat with server-side filters", search_messages, SEARCH,
                         "message[]", "--view brief search @example report --media document"),
     "search_global": Operation("search messages across explicitly selected folders", search_messages,

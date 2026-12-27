@@ -67,7 +67,10 @@ if __name__ == "__main__":
         inspect.signature(Client.get_chat_history).bind(None, 100, offset_id=42, is_scheduled=True)
         inspect.signature(Client.search_messages).bind(None, 100, message_thread_id=42, offset_id=1)
         inspect.signature(Client.send_message).bind(None, 100, "text", reply_parameters=None, message_thread_id=42)
-        inspect.signature(Client.get_forum_topics).bind(None, 100, limit=1)
+        inspect.signature(Client.get_forum_topics).bind(None, 100, query="q", limit=1)
+        inspect.signature(Client.get_forum_topic).bind(None, 100, 7)
+        inspect.signature(Client.get_discussion_message).bind(None, 100, 7)
+        inspect.signature(Client.get_discussion_replies).bind(None, 100, 7, limit=2)
         inspect.signature(Client.search_global).bind(None, "q", filter=None, limit=2, chat_list=1)
         inspect.signature(Client.search_messages).bind(None, 100, query="q", from_user=5, min_date=None,
                                                        max_date=None, filter=None, limit=2, message_thread_id=7)

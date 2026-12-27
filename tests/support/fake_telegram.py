@@ -82,6 +82,9 @@ class OfflineClient:
                                   unread_mark=cid == 21, unread_mentions_count=0, top_message=None)
 
     async def get_chat(self, chat_id, *, force_full):
+        if chat_id == "@channel":
+            from pyrogram import types as t, enums as e
+            return t.Chat(id=-1001111111111, type=e.ChatType.CHANNEL, title="Test channel")
         assert chat_id in ("@example", -1001234567890) and not force_full
         return rich_message(42).chat
 
@@ -90,6 +93,27 @@ class OfflineClient:
         if message_ids == 40:
             return SimpleNamespace(empty=True)
         return rich_message(42 if message_ids == 51 else message_ids)
+
+    async def get_forum_topic(self, chat_id, message_thread_ids):
+        if message_thread_ids == 7:
+            from pyrogram.types import ForumTopic
+            return ForumTopic(message_thread_id=7, name="پروژه", icon_color=0, unread_count=2, last_message=rich_message(44))
+
+    async def get_forum_topics(self, chat_id, query, limit):
+        if query in ("", "پروژه"):
+            yield await self.get_forum_topic(chat_id, 7)
+
+    async def get_discussion_message(self, chat_id, message_id):
+        assert chat_id == -1001111111111 and message_id == 66
+        return rich_message(42)
+
+    async def get_discussion_replies(self, chat_id, message_id, limit):
+        assert chat_id == -1001234567890 and message_id in (7, 42)
+        for mid in ([44, 43, 41] if message_id == 7 else [44, 43])[:limit]:
+            msg = rich_message(mid)
+            if mid == 41:
+                msg.message_thread_id = 8
+            yield msg
 
     async def send_message(self, chat_id, text, **kwargs):
         with Path("writes").open("a") as log:

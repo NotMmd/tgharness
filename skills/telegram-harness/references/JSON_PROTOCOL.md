@@ -240,6 +240,12 @@ A multi-account result uses one child envelope per selected identity:
 
 The parent `ok` becomes false if any child fails. Keep the child results: they show which identities succeeded and which failed.
 
+## Rich message receipts
+
+`send-rich` uses `effect.operation: send_rich`. The reviewed `effect.rich_message` is the exact input document, not the structure returned by `history --view detail`. An old daemon or incompatible encoder must not trigger an unreviewed fallback. `RICH_UNSUPPORTED` means the fork could not encode the native request. Use a matching daemon and fork.
+
+A `verified` receipt with `verification: native_rich_blocks` requires an identified submission and a separate read of that message. The sender, destination, requested topic, reply, RTL and serialized blocks must match. Changed link targets, missing or partial rich bodies or server normalization can yield `SUBMITTED_UNVERIFIED`; inspect the returned message ID. Without an unambiguous ID, check `receipt` and the destination. Do not retry automatically. Verification does not prove client rendering or recipient delivery.
+
 ## Scoped lists and local receipts
 
 - For new list commands use `--limit 1..100` (default 20). `dialogs` and `search` without new filters or a view retain legacy objects. Choose `--view brief` explicitly to avoid raw objects. Message pages identify every row by `(chat_id, id)` and share `meta.chats` and `meta.senders`. Do not key global results by message ID alone.

@@ -568,3 +568,19 @@ class Wire(OfflineCase):
             self.assertEqual(item["data"], single["data"])
         self.assertTrue(single["meta"]["has_more"])
         self.assertFalse((self.home / "writes").exists())
+
+    def test_rich_reviewed(self):
+        from .test_rich_send import BODY
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, rich_message=BODY, topic=7,
+                    reply_to_message_id=42, disable_notification=True)
+        denied = self.tool("send_rich", **dict(args, chat_id="13"))
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        plan = self.tool("send_rich", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(plan)
+        result = self.tool("send_rich", **args, execute=plan)
+        self.assertEqual(result["data"]["verification"], "native_rich_blocks")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["native"])

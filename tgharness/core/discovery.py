@@ -33,6 +33,7 @@ READS = {
 }
 WRITES = {
     "send": "Preview a plain text message or reply; execution needs one approved plan.",
+    "send-rich": "Preview native rich blocks piped as JSON; execution needs one approved plan.",
     "upload": "Preview a staged document; execution needs one approved plan.",
 }
 
@@ -70,6 +71,7 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "send-rich": ("send-rich @example --dry-run",),
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
@@ -79,6 +81,7 @@ RESULTS = {
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
     "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
     "get-messages": "message or message[]", "get-chat": "chat", "methods": "method[]", "describe": "method",
+    "send-rich": "pending plan or submission receipt",
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
@@ -277,6 +280,9 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "send-rich":
+        from ..operations.rich_send import describe
+        describe(inputs)
     if name in WRITES:
         inputs["allOf"] = [_either("dry_run", "execute")]
         if name == "send":
@@ -327,6 +333,16 @@ def examples(root, name):
             values["requests"] = [{"id": "recent", "op": "history", "args": {"chat_id": "-1001234567890", "limit": 2}},
                                   {"id": "pins", "op": "pinned", "args": {"chat_id": "-1001234567890", "limit": 1}}]
             item["stdin"] = json.dumps({"requests": values["requests"]}, separators=(",", ":"))
+        if name == "send-rich":
+            import json
+            values["rich_message"] = {"rtl": True, "blocks": [
+                {"type": "heading", "text": "گزارش"},
+                {"type": "paragraph", "text": [{"type": "bold", "text": "آماده"}, " ",
+                    {"type": "link", "text": "منبع", "url": "https://example.org/"}]},
+                {"type": "quote", "text": "متن نقل قول"},
+                {"type": "table", "header": True, "rows": [["موضوع", "تعداد"], ["درس", "۲"]]},
+            ]}
+            item["stdin"] = json.dumps(values["rich_message"], ensure_ascii=False)
         if values.get("text_stdin"):
             item["stdin"] = "سلام\nگزارش آماده‌ست"
         results.append(item)

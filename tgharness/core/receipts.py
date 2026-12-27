@@ -17,6 +17,9 @@ def matches(message, effect, mid):
         return False
     if reply != effect["reply_to"] and not (effect["reply_to"] is None and reply == effect["topic"]):
         return False
+    if effect["operation"] == "send_rich":
+        from ..operations import rich_send
+        return rich_send.matches(message, effect["rich_message"])
     if effect["operation"] == "upload":
         doc = getattr(message, "document", None)
         return bool(doc and doc.file_name == effect["file"]["name"] and doc.file_size == effect["file"]["size"]
@@ -47,16 +50,24 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
 
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        sent = await submit(app, effect, content)
-        mid = getattr(sent, "id", None)
+        if effect["operation"] == "send_rich":
+            from ..operations import rich_send
+            mid = await rich_send.submit(app, content)
+            destination = effect["chat_id"]  # Request peer was verified before claim.
+        else:
+            sent = await submit(app, effect, content)
+            mid = getattr(sent, "id", None)
+            destination = str(getattr(getattr(sent, "chat", None), "id", None))
         if type(mid) is int and mid > 0:
             data.update(status="submitted_unverified", message_id=str(mid))
-            if str(sent.chat.id) == effect["chat_id"]:
+            if destination == effect["chat_id"]:
                 fetched = await app.get_messages(int(effect["chat_id"]), message_ids=mid, replies=0)
                 if matches(fetched, effect, mid):
                     data["status"] = "verified"
                     if effect["operation"] == "upload":
                         data.update(verification="document_metadata", file={k: effect["file"][k] for k in ("name", "size")})
+                    elif effect["operation"] == "send_rich":
+                        data.update(verification="native_rich_blocks")
                     else:
                         data.update(verification="text")
     except Exception as exc:

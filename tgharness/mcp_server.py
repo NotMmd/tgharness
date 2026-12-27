@@ -90,7 +90,7 @@ def inputs_for(parser, key):
             "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
         inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
                             "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
-    if key in {"send", "upload"}:
+    if key in {"send", "upload", "send_rich"}:
         inputs.pop("allOf")
         props.pop("dry_run")
         if key == "send":
@@ -160,7 +160,9 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
             text = f"Save {target} under the daemon download root. Check tg_media_info first. Never overwrites."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("send", "a plain text message or reply"), ("upload", "one staged outbox document")):
+        for key, subject in (("send", "a plain text message or reply"),
+                             ("send_rich", "native rich blocks; no plain-text fallback"),
+                             ("upload", "one staged outbox document")):
             inputs, _ = inputs_for(parser, key)
             text = f"Preview {subject}. Creates a five-minute local plan, not a delivery."
             if writes == "preview":
@@ -305,7 +307,7 @@ class Bridge:
                 args.setdefault("max_bytes", self.download_mib * 1024**2)
                 args["_allowed"] = allowed
                 command, wire = op, args
-            elif op in {"send", "upload"}:
+            elif op in {"send", "upload", "send_rich"}:
                 key = args.get("execute")
                 if self.writes not in {"reviewed", "preview"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args["chat_id"]))):

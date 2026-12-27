@@ -50,7 +50,7 @@ All Telegram operations require `account`. Start with `tg_accounts`, then `tg_id
 - **Find content:** `tg_search` supports sender, date, media and topic filters. `tg_search_global` requires a wildcard on the **selected account** and an explicit folder scope. `tg_mentions` and `tg_pinned` are chat-specific.
 - **Discussions:** `tg_topics`, `tg_thread`, `tg_replies`. For linked channel comments the discussion chat must also be allowed.
 - **Media:** `tg_media_info` and `tg_album` inspect metadata without saving files. To allow local saves, the operator can add `--download-mib 8` (1–64 MiB total per call). `tg_download` and `tg_download_album` stream into the daemon download root. Receipts return names and sizes, not absolute paths. No arbitrary output path, overwrite, protected or ephemeral download. This is a per-call budget, not a disk quota. Do not automatically open downloaded files.
-- **Reviewed actions:** `--writes preview` adds `tg_send`, `tg_upload` and `tg_receipt` but no execution. Only plain text and staged outbox documents are supported. `--writes reviewed` additionally accepts `execute` on a previously previewed action. No model may approve its own plan.
+- **Reviewed actions:** `--writes preview` adds `tg_send`, `tg_send_rich`, `tg_upload` and `tg_receipt` but no execution. `--writes reviewed` additionally accepts `execute` on a previously previewed action. No model may approve its own plan.
 
 ### Message links
 
@@ -162,7 +162,9 @@ The daemon needs [local tokenizer setup](../README.md#optional-token-budget-for-
 
 ### Write lifecycle
 
-Call `tg_send` or `tg_upload` without `execute` to preview. Check account, sender, numeric destination, topic, reply and exact content. A `pending` result is **not sent**. The operator reviews on a separate private terminal using `tgharness approve PLAN_ID`. In reviewed mode only, repeat the identical tool inputs with `execute` set to that plan ID, once. Plans expire in five minutes. `tg_receipt` needs the original account, chat ID and plan ID. The bridge remembers up to 128 plan references on the current connection, never the message or file body. On reconnect use the operator CLI `tgharness receipt PLAN_ID`. If a response is lost, timed out, unverified or unknown, inspect the receipt and destination; never send again automatically. Only `verified` means the readback matched.
+For `tg_send_rich`, pass `rich_message` as an object, not an escaped string. Its [native block format](../skills/telegram-harness/references/CLI.md#native-rich-blocks) is also available from the CLI example's `input.rich_message`. Use a granted numeric chat ID. Preview and execution recheck the target; execution reserves the readback budget before consuming approval. The bridge never converts a rejected document to plain text.
+
+Call `tg_send`, `tg_send_rich` or `tg_upload` without `execute` to preview. Check account, sender, numeric destination, topic, reply and exact content. A `pending` result is **not sent**. The operator reviews on a separate private terminal using `tgharness approve PLAN_ID`. In reviewed mode only, repeat the identical tool inputs with `execute` set to that plan ID, once. Plans expire in five minutes. `tg_receipt` needs the original account, chat ID and plan ID. The bridge remembers up to 128 plan references on the current connection, never the message or file body. On reconnect use the operator CLI `tgharness receipt PLAN_ID`. If a response is lost, timed out, unverified or unknown, inspect the receipt and destination; never send again automatically. Only `verified` means the readback matched.
 
 ## Verification
 

@@ -99,6 +99,8 @@ class CLIParser(argparse.ArgumentParser):
         if label == "--text-stdin":
             name = "send"
         hint = "Run tgharness --agent --json commands."
+        if message.startswith("send-rich "):
+            name = "send-rich"
         if message.startswith("batch "):
             name = "batch"
         if name in discovery.catalog():
@@ -285,9 +287,14 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     upload.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    for action in (send, upload):
+    rich = sub.add_parser("send-rich", help="review native Rich Message JSON piped on stdin")
+    rich.add_argument("chat_id", type=_chat_id)
+    rich.add_argument("--reply-to", dest="reply_to_message_id", type=int)
+    rich.add_argument("--silent", dest="disable_notification", action="store_true")
+
+    for action in (send, upload, rich):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
-        review_args = action.add_mutually_exclusive_group()
+        review_args = action.add_mutually_exclusive_group(required=action is rich)
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 
@@ -721,6 +728,14 @@ def main() -> None:
             namespace.requests = batch.parse(sys.stdin.buffer.read(batch.MAX_INPUT + 1))
         except (ValueError, OSError, HarnessError, RecursionError):
             parser.error("batch expects one UTF-8 JSON object up to 64 KiB with 1-8 uniquely named requests")
+    if namespace.command == "send-rich":
+        from .operations import rich_send
+        if not namespace.account or sys.stdin.isatty():
+            parser.error("send-rich requires --account NAME and piped JSON")
+        try:
+            namespace.rich_message = rich_send.parse(sys.stdin.buffer.read(rich_send.MAX_BYTES + 1))
+        except (OSError, ValueError, RecursionError):
+            parser.error("send-rich expects one UTF-8 JSON object up to 256 KiB without duplicate keys")
     if getattr(namespace, "text_stdin", False):
         if sys.stdin.isatty():
             parser.error("argument --text-stdin: pipe UTF-8 instead of using a terminal")

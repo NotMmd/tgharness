@@ -106,3 +106,8 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                             await send_ipc_command(op, args, request_id="profile")
                         self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                         self.assertEqual(received[-1], "scoped.permissions.v1." + op)
+
+                    with self.assertRaises(HarnessError) as err:
+                        await send_ipc_command("agent_write", {"operation": "send_rich"}, request_id="native")
+                    self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                    self.assertEqual(received[-1], "scoped.rich.v1.agent_write")

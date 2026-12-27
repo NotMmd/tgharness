@@ -14,7 +14,7 @@ metadata:
 
 # Telegram Harness Skill
 
-Use `tgharness --agent --json` for authorized Telegram reads and reviewed text or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
+Use `tgharness --agent --json` for authorized Telegram reads and reviewed plain text, native rich or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
 
 ## Message links
 
@@ -122,6 +122,8 @@ Use `profile CHAT` for identity, `permissions CHAT` for your own role and report
 
 If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.
 
+For a native table, heading or quotation, use [send-rich](references/CLI.md#native-rich-blocks) or `tg_send_rich` with explicit blocks. Use `examples send-rich` for the JSON body. Review RTL, each cell and the actual URL behind each link. Never treat `send` with markup as an equivalent fallback.
+
 ## Quick Reference
 
 Use `--check` only with permission to verify this identity. Choose the smallest read that answers the request:
@@ -154,7 +156,7 @@ Read [references/CLI.md](references/CLI.md) for the full command surface and [re
 1. Confirm `tgharness --version` works. If an older installation must be refreshed, use the repository installer with `--upgrade`; otherwise install the CLI and skill for the current agent runtime.
 2. Start with `tgharness doctor` or `tgharness account status NAME`. Local `unknown` is not a failed login. With permission, use `account status NAME --check` and compare the Telegram ID. Hand off any required setup or login to the user locally.
 3. Choose the identity scope deliberately: default, `--account NAME`, `--accounts A,B`, or `--all-accounts`. Never broaden to multiple accounts without task intent.
-4. For writes, use one explicit named account. Show `data.effect` including numeric sender, target, text or file and reply/topic. Only the operator may run `tgharness approve PLAN_ID` in a trusted local terminal. Never simulate their input or open their review database.
+4. For writes, use one explicit named account. Show `data.effect` including numeric sender, target, text, rich blocks or file and reply/topic. Only the operator may run `tgharness approve PLAN_ID` in a trusted local terminal. Never simulate their input or open their review database.
 5. After operator approval, repeat the exact command replacing `--dry-run` with `--execute PLAN_ID`. Approval expires five minutes from preview. Files must be staged in `outbox` beside the active config, using only the filename (up to 16 MiB).
 6. Report completion only on `verified`. An upload checks metadata, not remote bytes. For `submitted_unverified`, `outcome_unknown`, timeouts or `ALREADY_CLAIMED`, check `receipt PLAN_ID` and inspect the exact chat. Never resend or create a new plan automatically.
 7. If a command is blocked, stop. See [references/JSON_PROTOCOL.md](references/JSON_PROTOCOL.md) for envelope conventions.

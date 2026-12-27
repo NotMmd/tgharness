@@ -182,6 +182,62 @@ class OfflineClient:
         yield item
         yield item
 
+    def native_send(self, query):
+        from io import BytesIO
+        from pyrogram.raw import types as r
+        from pyrogram.raw.core import TLObject
+        with Path("writes").open("a") as log:
+            print("native", file=log)
+        request = TLObject.read(BytesIO(query.write()))
+        assert request.message == "" and not request.entities and request.peer.channel_id == 1234567890
+        body = request.rich_message
+        assert isinstance(body, r.InputRichMessage) and body.noautolink and request.no_webpage
+        if len(body.blocks) == 4:
+            assert request.silent and body.rtl
+            assert request.reply_to.reply_to_msg_id == 42 and request.reply_to.top_msg_id == 7
+            heading, text, quote, table = body.blocks
+            assert isinstance(heading, r.PageBlockHeading2) and isinstance(quote, r.PageBlockBlockquote)
+            assert isinstance(text.text.texts[0], r.TextBold) and text.text.texts[-1].url == "https://example.org/"
+            assert table.rows[0].cells[1].header and table.rows[1].cells[1].text.text == "۲"
+        self.native = request
+        updates = [r.UpdateMessageID(id=99, random_id=1), r.UpdateMessageID(id=108, random_id=request.random_id)]
+        if Path("other-update").exists():
+            updates.pop()
+        return r.Updates(updates=updates, users=[], chats=[], date=1, seq=1)
+
+    async def read_native(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        from pyrogram import types
+        from pyrogram.raw import types as r
+        from pyrogram.raw.core import TLObject
+        Path("rich-read").touch()
+        req = self.native
+        rich = r.RichMessage(blocks=req.rich_message.blocks, rtl=req.rich_message.rtl, photos=[], documents=[])
+        if Path("change-link").exists():
+            rich.blocks[1].text.texts[-1].url = "https://different.example/"
+        reply = None
+        if req.reply_to:
+            reply = r.MessageReplyHeader(reply_to_msg_id=req.reply_to.reply_to_msg_id,
+                                         reply_to_top_id=req.reply_to.top_msg_id, forum_topic=True)
+        msg = r.Message(id=108, out=True, peer_id=r.PeerChannel(channel_id=1234567890), date=1735819200,
+                        from_id=r.PeerUser(user_id=202), message="", rich_message=rich, reply_to=reply)
+        chat = r.Channel(id=1234567890, title="Group", megagroup=True, forum=True, photo=r.ChatPhotoEmpty(), date=1)
+        def decode(obj):
+            return TLObject.read(BytesIO(obj.write()))
+        return await types.Message._parse(Mock(message_cache={}), decode(msg),
+            users={202: decode(r.User(id=202, first_name="Sender"))}, chats={chat.id: decode(chat)}, replies=0)
+
+    def rnd_id(self):
+        if Path("drop-rich").exists():
+            from pyrogram.raw.functions.messages import SendMessage
+            original = SendMessage.write
+            def omit_body(request):
+                request.rich_message = None
+                return original(request)
+            SendMessage.write = omit_body
+        return 456789
+
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
         if chat_id == -77:
@@ -193,6 +249,8 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, raw.functions.messages.SendMessage):
+            return self.native_send(query)
         if isinstance(query, (raw.functions.messages.GetFullChat, raw.functions.channels.GetFullChannel,
                               raw.functions.channels.GetParticipants)):
             return roster_reply(query)
@@ -260,6 +318,8 @@ class OfflineClient:
 
     async def get_messages(self, chat_id, message_ids, *, replies):
         assert chat_id == -1001234567890 and replies == 0
+        if message_ids == 108 and hasattr(self, "native"):
+            return await self.read_native()
         if message_ids == 101 and hasattr(self, "sent"):
             if self.sent.text == "missing":
                 raise TimeoutError

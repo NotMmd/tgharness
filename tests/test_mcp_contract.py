@@ -25,12 +25,18 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send"}
+        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 33)
+        self.assertEqual(len(full.tools), 34)
+        native = full.tools["tg_send_rich"].input_schema
+        call = dict(account="work", chat_id="1", rich_message={"blocks": [{"type": "paragraph", "text": "ok"}]})
+        self.assertTrue(Validator(native).is_valid(call))
+        self.assertFalse(Validator(native).is_valid(dict(call, rich_message={"html": "hello"})))
+        preview = Bridge(["work:1"], "preview").tools["tg_send_rich"]
+        self.assertNotIn("execute", preview.input_schema["properties"])
         portable = full.tools["tg_changes"]
         managed = Bridge(["work:1"], checkpoints=True).tools["tg_changes"]
         self.assertFalse(managed.annotations.read_only_hint)

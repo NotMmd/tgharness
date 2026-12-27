@@ -214,7 +214,7 @@ Run setup and login yourself in a private terminal, without `--json`. Noninterac
 
 ## Reviewed agent writes
 
-Use `--agent` on every agent invocation. It allows scoped reads and two reviewed actions: plain text (including replies) and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
+Use `--agent` on every agent invocation. It allows scoped reads and three reviewed actions: plain text, native rich blocks and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
 
 ```bash
 # Agent: preview an exact action and show its effect to the user.
@@ -229,9 +229,11 @@ tgharness --agent --json receipt PLAN_ID
 
 Replace `PLAN_ID` with `data.plan_id`. The ID alone grants no permission. A plan expires **five minutes from preview**, not from review. The operator must use the same config as the daemon. A trusted host can call `core.review.grant` with the reviewed effect after an independent human decision. Never expose that function, operator terminals, local files or the private daemon socket to untrusted models.
 
+For native Rich Messages, pipe JSON into `tgharness --agent --json --account work send-rich @example --dry-run`. Run `tgharness --agent --json examples send-rich` for a sample with a heading, formatted link, quote and table. Review all blocks and URLs, not just the visible text. After approval, pipe the same body with `--execute PLAN_ID` instead of `--dry-run`. There is no plain-text fallback.
+
 For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
 
-- `verified`: sender, chat, message ID, reply, requested topic and text match a readback. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
+- `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
 - `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
 - `outcome_unknown`: a send may have happened. Check `receipt PLAN_ID` and the chat. A delayed daemon can still finish. Missing receipts never prove non-delivery.
 

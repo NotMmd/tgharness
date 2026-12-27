@@ -141,7 +141,14 @@ def configure(path, changes):
         return _report(state, now())
 
 
+def rich_reads(args):
+    # Confirm identity and chat, optional topic and reply, then read back on execution.
+    return 2 + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
+
+
 def cost(command, args):
+    if command == "agent_write" and args.get("operation") == "send_rich" and args.get("execute") is None:
+        return rich_reads(args)
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
     link = args.get("link") or args.get("ref")
@@ -236,7 +243,7 @@ def _slot(path, cap):
             os.close(held)
 
 
-def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False, connection=None):
+def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False, connection=None, extra_reads=0):
     with _store(path) as state:
         stamp = now()
         _check_wait(state, stamp)
@@ -244,6 +251,8 @@ def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False, conn
         if not skip:
             if direct and (connection is None or not connection.is_set()):
                 _charge(state, "direct", policy["connections"], 1, stamp, "direct")
+            if extra_reads:
+                _charge(state, "read", policy["read"], extra_reads, stamp, "read")
             _charge(state, kind, policy[kind], cost, stamp, kind)
             debt = _debt(state, stamp)
             if debt + 1 > policy["burst"]:

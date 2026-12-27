@@ -80,7 +80,7 @@ async def _dispatch_one(
         result = error_envelope(exc, request_id=request_id, operation=command)
         result.setdefault("meta", {})["account"] = account
         return result
-    result = await dispatch(app, command, args, request_id=request_id)
+    result = await dispatch(app, command, args, request_id=request_id, account=account)
     result.setdefault("meta", {})["account"] = account
     return result
 

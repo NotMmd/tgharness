@@ -151,6 +151,7 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--max-id", type=int, default=0)
     history.add_argument("--reverse", action="store_true")
     history.add_argument("--scheduled", action="store_true")
+    history.add_argument("--cursor", help="resume with the same account, chat and filters")
 
     get_messages = sub.add_parser("get-messages", help="get one or more messages")
     get_messages.add_argument("message_ids", type=_message_ids)

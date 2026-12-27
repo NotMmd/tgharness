@@ -219,7 +219,8 @@ async def execute_python(app: Any, code: str) -> Any:
     return await scope["__tgharness_exec"]()
 
 
-async def dispatch(app: Any, command: str, args: dict | None = None, *, request_id: str | None = None) -> dict:
+async def dispatch(app: Any, command: str, args: dict | None = None, *, request_id: str | None = None,
+                   account: str | None = None) -> dict:
     args = args or {}
     started = time.monotonic()
     try:
@@ -245,7 +246,7 @@ async def dispatch(app: Any, command: str, args: dict | None = None, *, request_
             data = await execute_python(app, args["code"])
             meta = {"unsafe_python": True}
         else:
-            data, meta = await dispatch_convenience(app, command, args)
+            data, meta = await dispatch_convenience(app, command, args, account=account)
         meta["operation"] = command
         meta["duration_ms"] = round((time.monotonic() - started) * 1000, 3)
         return envelope(data, request_id=request_id, meta=meta)
@@ -255,23 +256,14 @@ async def dispatch(app: Any, command: str, args: dict | None = None, *, request_
         return result
 
 
-async def dispatch_convenience(app: Any, command: str, args: dict) -> tuple[Any, dict]:
+async def dispatch_convenience(app: Any, command: str, args: dict, *, account: str | None = None) -> tuple[Any, dict]:
     if command == "me":
         return await app.get_me(), {}
     if command == "dialogs":
         return await collect_result(app.get_dialogs(limit=args.get("limit", 20)), args.get("limit", 20))
     if command == "history":
-        return await collect_result(
-            app.get_chat_history(
-                args["chat_id"],
-                limit=args.get("limit", 20),
-                min_id=args.get("min_id", 0),
-                max_id=args.get("max_id", 0),
-                reverse=args.get("reverse", False),
-                is_scheduled=args.get("is_scheduled", False),
-            ),
-            args.get("limit", 20),
-        )
+        from .history import history_page
+        return await history_page(app, args, account)
     if command == "get_messages":
         params = {"message_ids": args["message_ids"], "replies": args.get("replies", 1)}
         if args.get("chat_id") is not None:

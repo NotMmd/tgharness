@@ -41,7 +41,12 @@ if __name__ == "__main__":
                 signature.bind(None, *args, **kwargs)
                 print(name)
 
-            return check
+            async def stream(*args, **kwargs):
+                await check(*args, **kwargs)
+                for item in ():
+                    yield item
+
+            return stream if name in {"get_chat_history", "get_dialogs", "search_messages"} else check
 
     async def check_gateway():
         probe = SignatureProbe()

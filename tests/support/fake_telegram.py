@@ -39,8 +39,12 @@ class OfflineClient:
         if chat_id in (70000, 2200000):
             yield SimpleNamespace(id=1, chat=SimpleNamespace(id=chat_id), text="A" * chat_id)
             return
-        for index, text in enumerate(("می‌رسیم 👋", "ساعت چند؟")[:limit]):
-            yield SimpleNamespace(id=42 - index, chat=SimpleNamespace(id=chat_id), text=text)
+        items = [(99, "scheduled")] if is_scheduled else [(42, "می‌رسیم 👋"), (41, "ساعت چند؟")]
+        if reverse:
+            items.reverse()
+        matches = [(i, text) for i, text in items if i > min_id and (not max_id or i < max_id)]
+        for i, text in matches[:limit]:
+            yield SimpleNamespace(id=i, chat=SimpleNamespace(id=chat_id), text=text)
 
 
 if __name__ == "__main__":

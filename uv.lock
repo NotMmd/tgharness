@@ -10,15 +10,15 @@ sdist = { url = "https://files.pythonhosted.org/packages/44/66/2c17bae31c9066137
 
 [[package]]
 name = "pyrotgfork"
-version = "2.2.24"
+version = "2.2.24.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pyaes" },
     { name = "pysocks" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e4/6c/b1c12b2f5ad1b826d6f905b6dad20419b8a51209d4e2ba48d1bb77d6db24/pyrotgfork-2.2.24.tar.gz", hash = "sha256:890516ec8a05594c96cac1fd74d3f8ca55c4dc383937f9e5527968412f8f6fde", size = 544383, upload-time = "2026-05-16T13:10:01.506Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/27/d2/907957c961585b215f4d097357a5bda2823af35aa69c7e654c48715002cb/pyrotgfork-2.2.24.1.tar.gz", hash = "sha256:0cc8fd0b1ec7c3e7ced87ae630c1feada5d5ec6c355a76758ba007e6152edf7e", size = 553629, upload-time = "2026-10-04T07:21:47.215Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/25/0b/32a30566fd4c0188d15dda209cc7d0002e6f891e1ace0528f0c4cfbf9d7c/pyrotgfork-2.2.24-py3-none-any.whl", hash = "sha256:87a979003c38fdc88251d599ad75d28603b6fc16fb7ba726e6dc9f780c278507", size = 5768261, upload-time = "2026-05-16T13:09:58.886Z" },
+    { url = "https://files.pythonhosted.org/packages/43/41/d4f47264c8c3266da7af95533a3c1faea3c7a7628a3c5acb0fdaaa8e1bb5/pyrotgfork-2.2.24.1-py3-none-any.whl", hash = "sha256:f8c5dbaf4447080e626c4deb5bbff37bac9b9de3d7ecf5c2f8c373c2232b2794", size = 5921890, upload-time = "2026-10-04T07:21:45.368Z" },
 ]
 
 [[package]]

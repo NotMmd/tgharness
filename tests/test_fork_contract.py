@@ -1,0 +1,65 @@
+"""Check the installed PyroTGFork, not the module doubles in test_harness."""
+
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class ForkContractTests(unittest.TestCase):
+    def test_gateway_calls_bind_to_installed_client(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, "-I", str(Path(__file__).resolve())],
+                cwd=tmp,
+                env={"HOME": tmp, "TMPDIR": tmp, "XDG_RUNTIME_DIR": tmp},
+                stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", timeout=20,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("send_video_note", result.stdout)
+        self.assertIn("get_chat_history", result.stdout)
+
+
+if __name__ == "__main__":
+    import asyncio
+    import inspect
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from support.fake_telegram import deny_network
+
+    sys.addaudithook(deny_network)
+    from pyrogram import Client
+    from tgharness.core.gateway import dispatch_convenience
+
+    class SignatureProbe:
+        # Bind the arguments the gateway actually emits. Never instantiate a Client.
+        def __getattr__(self, name):
+            signature = inspect.signature(getattr(Client, name))
+
+            async def check(*args, **kwargs):
+                signature.bind(None, *args, **kwargs)
+                print(name)
+
+            return check
+
+    async def check_gateway():
+        probe = SignatureProbe()
+        for op in ("me", "dialogs", "history", "get_messages", "send", "upload", "download",
+                   "edit", "delete", "forward", "copy", "search", "get_chat", "join", "leave"):
+            await dispatch_convenience(probe, op, {
+                "chat_id": 100, "from_chat_id": 101, "message_id": 42, "message_ids": [42],
+                "text": "offline", "file": "offline.txt", "reply_to_message_id": 1,
+            })
+        for kind in ("photo", "video", "audio", "voice", "animation", "video_note", "sticker", "document"):
+            await dispatch_convenience(probe, "send_media", {
+                "chat_id": 100, "media_type": kind, "file": "offline", "caption": "fixture",
+                "reply_to_message_id": 42,
+            })
+        # Probe the optional features required by the next slices, without any calls.
+        inspect.signature(Client.get_chat_history).bind(None, 100, offset_id=42, is_scheduled=True)
+        inspect.signature(Client.search_messages).bind(None, 100, message_thread_id=42, offset_id=1)
+        inspect.signature(Client.send_message).bind(None, 100, "text", reply_parameters=None, message_thread_id=42)
+        inspect.signature(Client.get_forum_topics).bind(None, 100, limit=1)
+
+    asyncio.run(check_gateway())

@@ -2,7 +2,6 @@
 
 import socket
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -34,7 +33,6 @@ class OfflineClient:
 
 if __name__ == "__main__":
     sys.addaudithook(deny_network)
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from tgharness.cli import main
 
     with patch("tgharness.core.client.Client", OfflineClient):

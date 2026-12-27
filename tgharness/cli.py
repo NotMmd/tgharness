@@ -14,7 +14,7 @@ from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.doctor import diagnose, local_status, require_check, socket_info
 from .core.policy import check_command
-from .core import review
+from .core import discovery, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
@@ -96,6 +96,9 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text in (("approve", "review one pending plan in a private terminal"),
                             ("receipt", "look up plan status locally without resending")):
         sub.add_parser(name, help=help_text).add_argument("plan_id")
+    commands = sub.add_parser("commands", help="find agent commands locally, without a Telegram session")
+    commands.add_argument("query", nargs="?", default="", help="filter by words in command name or purpose")
+    commands.add_argument("--effect", choices=("local", "read", "reviewed_write"))
     sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
@@ -506,6 +509,11 @@ async def _diagnostics(namespace):
 
 
 async def _run(namespace: argparse.Namespace) -> int:
+    if namespace.command == "commands":
+        rows = discovery.commands(namespace.query, namespace.effect)
+        meta = {"operation": "commands", "transport": "local", "count": len(rows), "scope": "agent"}
+        print(dumps(envelope(rows, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
+        return 0
     if namespace.command == "doctor" or getattr(namespace, "account_command", None) == "status":
         return await _diagnostics(namespace)
     interactive = (namespace.command in {"setup", "login"} or getattr(namespace, "account_command", None) == "login"

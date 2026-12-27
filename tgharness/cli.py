@@ -166,6 +166,13 @@ def build_parser() -> argparse.ArgumentParser:
     dialogs = sub.add_parser("dialogs", help="list dialogs")
     dialogs.add_argument("--limit", type=int, default=20)
 
+    resolve = sub.add_parser("resolve", help="verify a t.me message link using the selected account")
+    resolve.add_argument("link")
+    context = sub.add_parser("context", help="read a message, its parents and chronological neighbors")
+    context.add_argument("link")
+    context.add_argument("--parents", type=int, default=2, help="reply depth (0-8)")
+    context.add_argument("--around", type=int, default=2, help="messages to inspect per side (0-10)")
+
     history = sub.add_parser("history", help="read chat history")
     history.add_argument("chat_id", type=_chat_id)
     history.add_argument("--limit", type=int, default=20)

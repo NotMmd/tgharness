@@ -249,6 +249,13 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         return await app.get_me(), {}
     if command == "dialogs":
         return await collect_result(app.get_dialogs(limit=args.get("limit", 20)), args.get("limit", 20))
+    if command == "context":
+        from ..operations.context import message_context
+        return await message_context(app, **args)
+    if command == "resolve":
+        from ..operations.context import resolve
+        target, _ = await resolve(app, args["link"])
+        return target, {}
     if command == "history":
         from .history import history_page
         return await history_page(app, args, account)

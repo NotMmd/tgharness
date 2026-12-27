@@ -26,7 +26,9 @@
 > [!IMPORTANT]
 > This project uses **PyroTGFork**, installed as `pyrotgfork` and imported through the `pyrogram` Python namespace. API behavior and signatures must be checked against the [PyroTGFork documentation](https://telegramplayground.github.io/pyrogram/index.html), not upstream Pyrogram documentation.
 
-## What it gives an agent
+## Capabilities
+
+For automation, see [Reviewed agent writes](#reviewed-agent-writes). The full CLI includes trusted operator features that are not available to agents.
 
 - **Multi-account sessions** — register multiple Telegram accounts and keep separate PyroTGFork session files.
 - **Account targeting** — run an operation as the default account, one named account, several selected accounts, or every enabled account.
@@ -170,6 +172,35 @@ The first two commands inspect local configuration and file metadata only. A soc
 
 Run setup and login yourself in a private terminal, without `--json`. Noninteractive attempts fail before registering an account or requesting a code. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
 
+## Reviewed agent writes
+
+Use `--agent` on every agent invocation. It allows scoped reads and two reviewed actions: plain text (including replies) and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
+
+```bash
+# Agent: preview an exact action and show its effect to the user.
+tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --dry-run
+# Human operator only: inspect the resolved IDs and content in a trusted local terminal.
+tgharness approve PLAN_ID
+# Agent: after approval, repeat the identical action with --execute instead of --dry-run.
+tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --execute PLAN_ID
+# Local lookup only; this never retries the send.
+tgharness --agent --json receipt PLAN_ID
+```
+
+Replace `PLAN_ID` with `data.plan_id`. The ID alone grants no permission. A plan expires **five minutes from preview**, not from review. The operator must use the same config as the daemon. A trusted host can call `core.review.grant` with the reviewed effect after an independent human decision. Never expose that function, operator terminals, local files or the private daemon socket to untrusted models.
+
+For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
+
+- `verified`: sender, chat, message ID, reply, requested topic and text match a readback. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
+- `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
+- `outcome_unknown`: a send may have happened. Check `receipt PLAN_ID` and the chat. A delayed daemon can still finish. Missing receipts never prove non-delivery.
+
+A local SQLite claim is committed **before** submitting. Concurrent attempts with the same plan cannot both submit; a crash can consume a plan without sending. This is not exactly-once delivery. `--request-id` is for tracing, not deduplication. Separate approvals authorize separate actions. Agent batch writes are rejected; preview each sender independently.
+
+The private `.<config filename>.reviews/` directory beside the config stores pending content in plaintext (not file bytes). Consumption clears the effect. Successful ledger accesses clean expired effects and remove records a day after expiry. Protect this directory as you would the config.
+
+**Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
+
 ## Multi-account sessions
 
 Register and authorize another account:
@@ -198,7 +229,7 @@ tgharness account remove work
 
 `disable` prevents that account from being selected for Telegram operations. When `tgharness serve` is running, disabling an account also stops its live Client; enabling it starts the authorized session again. `account remove` removes the registry entry only. Add `--delete-session` only when you intentionally want the local session files deleted too.
 
-### Run as one, several, or all enabled accounts
+### Run as one, several, or all enabled accounts (trusted interactive CLI)
 
 ```bash
 # default account
@@ -289,7 +320,7 @@ For unread counts, check `meta.partial` before reporting a total. Pinned chats (
 
 When a local copy is requested, inspect file metadata first. `download` and `download-album` stage and size-check the visible attachments before publishing files. Do not supply paths outside the configured download folder. A named file must not already exist. The default total budget is 64 MiB per account and can be set with `--max-bytes` up to 512 MiB. An album may have inaccessible members. See [CLI reference](skills/telegram-harness/references/CLI.md) for details, bounds and compatibility changes.
 
-## Common Telegram operations
+## Common Telegram operations (trusted interactive CLI)
 
 ```bash
 tgharness me

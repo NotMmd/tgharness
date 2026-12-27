@@ -5,12 +5,41 @@
 Normal commands emit a structured JSON envelope. Global flags must appear before the subcommand:
 
 ```text
-tgharness [--direct] [--json] [--compact] [--view brief|detail] [--request-id ID]
+tgharness [--agent] [--direct] [--json] [--compact] [--view brief|detail] [--request-id ID]
           [--account NAME | --accounts A,B | --all-accounts]
           COMMAND ...
 ```
 
 Account targeting applies to Telegram operations. Without a selector, the configured default account is used.
+
+## Reviewed agent writes
+
+Use `--agent` on every agent invocation. It allows scoped reads and two reviewed actions: plain text (including replies) and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
+
+```bash
+# Agent: preview an exact action and show its effect to the user.
+tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --dry-run
+# Human operator only: inspect the resolved IDs and content in a trusted local terminal.
+tgharness approve PLAN_ID
+# Agent: after approval, repeat the identical action with --execute instead of --dry-run.
+tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --execute PLAN_ID
+# Local lookup only; this never retries the send.
+tgharness --agent --json receipt PLAN_ID
+```
+
+Replace `PLAN_ID` with `data.plan_id`. The ID alone grants no permission. A plan expires **five minutes from preview**, not from review. The operator must use the same config as the daemon. A trusted host can call `core.review.grant` with the reviewed effect after an independent human decision. Never expose that function, operator terminals, local files or the private daemon socket to untrusted models.
+
+For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
+
+- `verified`: sender, chat, message ID, reply, requested topic and text match a readback. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
+- `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
+- `outcome_unknown`: a send may have happened. Check `receipt PLAN_ID` and the chat. A delayed daemon can still finish. Missing receipts never prove non-delivery.
+
+A local SQLite claim is committed **before** submitting. Concurrent attempts with the same plan cannot both submit; a crash can consume a plan without sending. This is not exactly-once delivery. `--request-id` is for tracing, not deduplication. Separate approvals authorize separate actions. Agent batch writes are rejected; preview each sender independently.
+
+The private `.<config filename>.reviews/` directory beside the config stores pending content in plaintext (not file bytes). Consumption clears the effect. Successful ledger accesses clean expired effects and remove records a day after expiry. Protect this directory as you would the config.
+
+**Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
 ## Setup and login
 

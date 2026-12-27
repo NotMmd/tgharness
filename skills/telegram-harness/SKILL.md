@@ -14,23 +14,11 @@ metadata:
 
 # Telegram Harness Skill
 
-Use `tgharness` to let an agent operate one or many Telegram accounts through PyroTGFork. It provides account/session management, common CLI operations, structured JSON, runtime access to public Client methods, Raw MTProto access, and a Python escape hatch; it does not replace Telegram authorization or platform rules.
+Use `tgharness --agent --json` for authorized Telegram reads and reviewed text or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
 
 ## When to Use
 
-Use this skill when the task requires direct Telegram account access, including:
-
-- registering, selecting, enabling, disabling, inspecting, or switching between multiple Telegram account sessions
-- running the same intentional operation from one named account, selected accounts, or all enabled accounts
-- reading, searching, sending, editing, deleting, forwarding, or copying messages
-- uploading, sending, downloading, or streaming Telegram media
-- retrieving the current account identity, profile details, profile-photo count, or profile photos
-- resolving users, chats, dialogs, members, topics, stories, calls, payments, or other PyroTGFork-supported objects
-- invoking a public PyroTGFork Client method not exposed as a convenience command
-- invoking a Raw Telegram API function through PyroTGFork
-- using handlers, filters, callbacks, streams, or bound Telegram objects in a Python workflow
-- holding multiple enabled file-backed sessions safely in one long-running harness process
-- installing or repairing the harness or its Agent Skill
+Use this for selecting accounts, reading Telegram history and rich messages, examining replies and attachments, and planning a user-requested send. Hand off setup, login, registry changes and other writes to the local operator. Never bypass a denial through `call`, `python`, `raw`, a PTY, direct IPC or local state edits.
 
 ## Prerequisites
 
@@ -110,84 +98,23 @@ The wizard hides the API hash, confirmation code, and 2FA password. It needs a p
 
 ## Quick Reference
 
-Inspect and manage accounts (only run `--check` with permission to verify this account):
+Use `--check` only with permission to verify this identity. Choose the smallest read that answers the request:
 
 ```bash
-tgharness --json doctor
-tgharness --json account status NAME
-tgharness --json account status NAME --check
-tgharness account list
-tgharness account info NAME
-tgharness account info NAME --photos 3
-tgharness --all-accounts account info
-tgharness account photos NAME --limit 3 --download
-tgharness account enable NAME
-tgharness account disable NAME
-tgharness account default NAME
+tgharness --agent --json doctor
+tgharness --agent --json account status NAME
+tgharness --agent --json account status NAME --check
+tgharness --agent --json --account work --view brief history @chat --limit 20
+tgharness --agent --json --account work --view detail context https://t.me/example/42
+tgharness --agent --json --account work media-info @chat 42
 ```
 
-Target Telegram operations explicitly when needed:
+Preview only the requested action. A plan ID alone grants no permission:
 
 ```bash
-tgharness me
-tgharness --account work me
-tgharness --accounts default,work send @chat "text"
-tgharness --all-accounts dialogs --limit 5
-```
-
-Use the narrowest API surface that fits the task:
-
-```text
-convenience command -> call -> raw -> python
-```
-
-Common operations:
-
-```bash
-tgharness history @chat --limit 20
-tgharness get-messages 123 --chat @chat
-tgharness send @chat "text"
-tgharness upload @chat ./file.pdf
-tgharness download @chat 123
-tgharness edit @chat 123 "new text"
-tgharness delete @chat 123
-tgharness forward @dest @source 123
-tgharness copy @dest @source 123
-tgharness search @chat "query" --limit 20
-tgharness get-chat @chat
-tgharness join @chat
-tgharness leave @chat
-```
-
-Discover the installed Client:
-
-```bash
-tgharness methods [query]
-tgharness describe METHOD
-```
-
-Call any public Client method:
-
-```bash
-tgharness call METHOD --params '{"arg":"value"}'
-```
-
-Invoke Raw MTProto:
-
-```bash
-tgharness raw namespace.Function --params '{...}'
-```
-
-Use async Python only when JSON cannot represent the workflow:
-
-```bash
-tgharness python 'await app.get_me()'
-```
-
-For repeated operations, keep one owner for all enabled sessions:
-
-```bash
-tgharness serve
+tgharness --agent --json --account work send @chat "text" --reply-to 42 --dry-run
+tgharness --agent --json --account work upload @chat report.pdf --dry-run
+tgharness --agent --json receipt PLAN_ID
 ```
 
 Read [references/CLI.md](references/CLI.md) for the full command surface and [references/RECIPES.md](references/RECIPES.md) for patterns.
@@ -197,15 +124,10 @@ Read [references/CLI.md](references/CLI.md) for the full command surface and [re
 1. Confirm `tgharness --version` works. If an older installation must be refreshed, use the repository installer with `--upgrade`; otherwise install the CLI and skill for the current agent runtime.
 2. Start with `tgharness doctor` or `tgharness account status NAME`. Local `unknown` is not a failed login. With permission, use `account status NAME --check` and compare the Telegram ID. Hand off any required setup or login to the user locally.
 3. Choose the identity scope deliberately: default, `--account NAME`, `--accounts A,B`, or `--all-accounts`. Never broaden to multiple accounts without task intent.
-4. When identity matters, run `tgharness account info NAME`; request/download profile photos only when they materially help the task.
-5. Identify the exact Telegram target before mutating state. Resolve usernames/chats/messages rather than guessing IDs.
-6. Use a convenience command when it exposes the needed operation cleanly.
-7. Otherwise run `tgharness methods QUERY` and `tgharness describe METHOD`, then use `tgharness call`.
-8. If a Client method requires complex PyroTGFork objects, use tagged JSON values described in [references/JSON_PROTOCOL.md](references/JSON_PROTOCOL.md).
-9. If no suitable high-level method exists, consult the PyroTGFork Raw API and use `tgharness raw` with exact Layer-specific constructors.
-10. Use `tgharness python` only for callbacks, handlers, filters, streams, bound methods, or multi-step live Python state that cannot be expressed through JSON.
-11. For repeated work, start `tgharness serve` so one process owns every enabled file-backed session and CLI requests use IPC.
-12. Inspect the returned envelope, including per-account results for multi-account operations, before reporting completion.
+4. For writes, use one explicit named account. Show `data.effect` including numeric sender, target, text or file and reply/topic. Only the operator may run `tgharness approve PLAN_ID` in a trusted local terminal. Never simulate their input or open their review database.
+5. After operator approval, repeat the exact command replacing `--dry-run` with `--execute PLAN_ID`. Approval expires five minutes from preview. Files must be staged in `outbox` beside the active config, using only the filename (up to 16 MiB).
+6. Report completion only on `verified`. An upload checks metadata, not remote bytes. For `submitted_unverified`, `outcome_unknown`, timeouts or `ALREADY_CLAIMED`, check `receipt PLAN_ID` and inspect the exact chat. Never resend or create a new plan automatically.
+7. If a command is blocked, stop. See [references/JSON_PROTOCOL.md](references/JSON_PROTOCOL.md) for envelope conventions.
 
 Normal agent-facing commands return:
 
@@ -220,7 +142,7 @@ Normal agent-facing commands return:
 
 Multi-account requests return `data.results` with one result per account. The top-level `ok` is false if any selected account fails, and `meta.success_count` / `meta.failure_count` summarize the batch.
 
-The `python` scope provides `app`, `pyrogram`, `types`, `enums`, `filters`, `handlers`, `raw`, `asyncio`, and `json`. In a multi-account command, the snippet is executed independently with each selected account's `app`. Treat this command as arbitrary local code execution and never interpolate untrusted text into source.
+Use the read-only `methods` and `describe` commands to understand unsupported capabilities, not to invoke them.
 
 ## Pitfalls
 
@@ -248,5 +170,5 @@ Before reporting success:
 4. Confirm returned file paths before attempting to inspect downloaded profile photos or message media.
 5. Check `meta.truncated` for generator results.
 6. State the exact Client or Raw method when reproducibility matters.
-7. Confirm the intended account with `tgharness account info NAME` after initial login or session repair.
+7. Confirm the intended account with `tgharness --agent --json account status NAME --check` with permission after initial login or session repair.
 8. For Hermes installation, confirm `telegram-harness` appears in `hermes skills list`; a newly installed skill may require a new/refresh session before use.

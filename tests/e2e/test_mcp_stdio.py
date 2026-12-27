@@ -514,3 +514,36 @@ class Wire(OfflineCase):
         self.assertEqual(batch["data"][0]["data"], result["data"])
         mismatch = self.tool("search", account="work", **dict(args, topic=9))
         self.assertEqual(mismatch["error"]["code"], "TOPIC_MISMATCH")
+
+    def test_link_actions_follow_grants_and_enabled_tools(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "home:-1001111111111", "--tools", "tg_resolve,tg_inspect,tg_batch")
+        url = "t.me/c/1234567890/7/42"
+        result = self.tool("resolve", account="work", link=url)["data"]
+        self.assertEqual(result.get("actions"), [{"op": "inspect", "args": {"chat_id": CHAT, "message_id": 42}}])
+        action = result["actions"][0]
+        self.assertEqual(self.tool(action["op"], account="work", **action["args"])["data"]["id"], "42")
+        row = {"id": "routing", "op": "resolve", "args": {"link": url}}
+        batch = self.tool("batch", account="work", requests=[row])
+        self.assertEqual(batch["data"][0]["data"], result)
+        (self.home / "audit-link").touch()
+        for alias in ("work", "home"):
+            for op, key in [("resolve", "link"), ("inspect", "ref")]:
+                err = self.tool(op, account=alias, **{key: "t.me/c/1111111111/66?comment=43"})
+                self.assertEqual(err["error"]["code"], "ACCESS_DENIED")
+                self.assertIsNone(err["data"])
+        self.assertFalse((self.home / "read-comment").exists())
+
+    def test_comment_actions_are_executable_with_both_grants(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "work:-1001111111111")
+        route = self.tool("resolve", link="t.me/channel/66?comment=43", account="work")["data"]
+        self.assertEqual(route["kind"], "comment")
+        for action in route["actions"]:
+            result = self.tool(action["op"], account="work", **action["args"])
+            self.assertTrue(result["ok"], result)
+        self.assertFalse((self.home / "writes").exists())
+        self.assertFalse((self.home / "streams").exists())

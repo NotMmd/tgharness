@@ -234,7 +234,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_parsers(sub, _chat_id)
 
     resolve = sub.add_parser("resolve", help="verify a t.me message link using the selected account")
-    resolve.add_argument("link")
+    resolve.add_argument("link", help="public or private t.me message, topic or comment link; returns read suggestions only")
     context = sub.add_parser("context", help="read a message, its parents and chronological neighbors")
     context.add_argument("link")
     context.add_argument("--bundle", action="store_true",

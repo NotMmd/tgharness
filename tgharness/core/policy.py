@@ -68,6 +68,9 @@ async def prepare(cfg, app, name, args):
             raise invalid()
     if type(target) not in (str, int) or not target or type(args.get("disable_notification", False)) is not bool:
         raise invalid()
+    # Links are read locators, never a destination for a reviewed action.
+    if isinstance(target, str) and any(c in target for c in "/:?#\\"):
+        raise invalid()
     if operation not in {"send", "upload"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""

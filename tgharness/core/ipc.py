@@ -27,6 +27,7 @@ DELTA_PREFIX = "scoped.delta.v1."
 INBOX_PREFIX = "scoped.inbox.v1."
 BUNDLE_PREFIX = "scoped.bundle.v1."
 SEARCH_PREFIX = "scoped.search.v1."
+LINK_PREFIX = "scoped.links.v1."
 RECHECK_PREFIX = "scoped.delta.v2."
 
 
@@ -42,9 +43,14 @@ def _read_prefix(command, args, default):
     for op, opts in reads:
         if not isinstance(op, str) or not isinstance(opts, dict):
             continue
+        link = opts.get("link") or opts.get("ref")
+        if op == "resolve" or (isinstance(link, str) and "?" in link):
+            return LINK_PREFIX
+        if prefix == SEARCH_PREFIX:
+            continue
         if op in SEARCH_OPS and any(opts.get(k) is not None and opts[k] is not False
                                     for k in ("local", "scan_limit", "near", "before", "after", "refs", "explain", "max_tokens", "tokenizer")):
-            return SEARCH_PREFIX
+            prefix = SEARCH_PREFIX
         if op == "context" and opts.get("bundle"):
             prefix = BUNDLE_PREFIX
         if op == "inbox" and prefix != BUNDLE_PREFIX:
@@ -121,7 +127,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX, RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX,
+            for prefix in (LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX, RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX,
                            REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)

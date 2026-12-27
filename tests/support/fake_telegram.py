@@ -185,7 +185,7 @@ class OfflineClient:
     async def get_chat(self, chat_id, *, force_full=True):
         if chat_id == "@example" and Path("renamed").exists():
             return SimpleNamespace(id=-999)
-        if chat_id == "@channel":
+        if chat_id in ("@channel", -1001111111111):
             from pyrogram import types as t, enums as e
             return t.Chat(id=-1001111111111, type=e.ChatType.CHANNEL, title="Test channel")
         assert chat_id in ("@example", -1001234567890)
@@ -232,6 +232,8 @@ class OfflineClient:
             other = rich_message(44)
             other.media_group_id = "different"
             return [rich_message(43), other, rich_message(42)]
+        if Path("audit-link").exists():
+            Path("read-comment").touch()
         if message_ids == 8:
             return SimpleNamespace(id=8, chat=rich_message(42).chat)
         if message_ids == 60:
@@ -241,6 +243,8 @@ class OfflineClient:
         if message_ids == 40 and not Path("bundle").exists():
             return SimpleNamespace(empty=True)
         item = rich_message(42 if message_ids == 51 else message_ids)
+        if message_ids == 46 and not Path("bundle").exists():
+            item._raw = SimpleNamespace(reply_to=SimpleNamespace(reply_to_top_id=41, reply_to_msg_id=42))
         if message_ids == 52:
             item.media_group_id = None
         if message_ids == 54:

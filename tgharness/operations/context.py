@@ -1,6 +1,6 @@
 """Resolve a bounded, read-only message context with explicit provenance."""
 from ..core.errors import HarnessError, public_error
-from ..core.links import parse_link
+from ..core.links import parse_target
 from ..core.views import fields_for, message_quote, peer, present, project, sender, sid, topic
 
 
@@ -14,9 +14,36 @@ async def _fetch(app, chat_id, mid):
     return msg
 
 
-async def linked_message(app, link, *, allowed=None):
+async def _comment(app, chat, mid, comment, allowed):
     from ..core.mcp_scope import check_chat
-    ref, thread, mid = parse_link(link)
+    from .threads import checked_chat, reference
+
+    if chat.type.name != "CHANNEL":
+        raise HarnessError("INVALID_LINK", "Comments require a channel post.", "Check the original link.")
+    try:
+        root = await app.get_discussion_message(chat.id, mid)
+    except IndexError:  # PyroTGFork indexes the first result even for an empty response.
+        root = None
+    group_id = getattr(getattr(root, "chat", None), "id", None)
+    if not group_id or group_id == chat.id or root.empty or not root.id:
+        raise HarnessError("NO_DISCUSSION", "No linked discussion is visible.", "Check access to the group.")
+    check_chat(group_id, allowed)
+    group = await checked_chat(app, group_id)
+    if group.type.name != "SUPERGROUP":
+        raise HarnessError("TARGET_MISMATCH", "Unexpected discussion peer.", "Check the original link.")
+    msg = await _fetch(app, group.id, comment)
+    header = getattr(getattr(msg, "_raw", None), "reply_to", None)
+    top = getattr(header, "reply_to_top_id", None)
+    parent = getattr(header, "reply_to_msg_id", None) or getattr(msg, "reply_to_message_id", None)
+    if msg.id == root.id or _reply_kind(msg) or (top or parent) != root.id:
+        raise HarnessError("COMMENT_MISMATCH", "Cannot verify this comment belongs to the post.",
+                           "Check the comment link. Do not substitute the original post.")
+    return group, msg, {"source": reference(chat.id, mid), "root": reference(group.id, root.id)}
+
+
+async def _locate(app, link, *, allowed=None):
+    from ..core.mcp_scope import check_chat
+    ref, thread, mid, comment = parse_target(link)
     if isinstance(ref, int):
         check_chat(ref, allowed)
     chat = await app.get_chat(ref, force_full=False)
@@ -25,15 +52,42 @@ async def linked_message(app, link, *, allowed=None):
     if (not chat or getattr(getattr(chat, "type", None), "name", "") not in {"SUPERGROUP", "CHANNEL"}
             or (isinstance(ref, int) and chat.id != ref)):
         raise HarnessError("TARGET_MISMATCH", "Unexpected peer for this link.", "Check the chat and account.")
+    if comment is not None:
+        return await _comment(app, chat, mid, comment, allowed)
     msg = await _fetch(app, chat.id, mid)
     if thread is not None and thread != topic(msg):
         raise HarnessError("TOPIC_MISMATCH", "Topic ID does not match the message.", "Check the original topic link.")
+    return chat, msg, None
+
+
+async def linked_message(app, link, *, allowed=None):
+    chat, msg, _ = await _locate(app, link, allowed=allowed)
     return chat, msg
 
 
+def _actions(chat, msg, allowed, discussion):
+    from .media import KINDS
+    address = {"chat_id": sid(chat.id), "message_id": msg.id}
+    actions = [{"op": "inspect", "args": address}]
+    if chat.type.name != "CHANNEL" or allowed is None or "*" in allowed:
+        root_id = int(discussion["root"]["message_id"]) if discussion else msg.id
+        actions.append({"op": "replies", "args": dict(address, message_id=root_id)})
+    if getattr(chat, "is_forum", False) and topic(msg):
+        actions.append({"op": "thread", "args": {"chat_id": sid(chat.id), "topic_id": topic(msg)}})
+    if any(getattr(msg, name, None) for name in KINDS):
+        actions.append({"op": "media_info", "args": address})
+        if getattr(msg, "media_group_id", None):
+            actions.append({"op": "album", "args": address})
+    return actions
+
+
 async def resolve(app, link, *, allowed=None):
-    chat, msg = await linked_message(app, link, allowed=allowed)
-    target = present(chat=peer(chat), message_id=sid(msg.id), topic_id=sid(topic(msg)), link=msg.link)
+    chat, msg, discussion = await _locate(app, link, allowed=allowed)
+    kind = "comment" if discussion else ("topic_message" if topic(msg) else "message")
+    access = "private_link" if link.removeprefix("https://").startswith("t.me/c/") else "public_link"
+    target = present(chat=peer(chat), message_id=sid(msg.id), topic_id=sid(topic(msg)),
+                     link=getattr(msg, "link", None), kind=kind, access=access,
+                     actions=_actions(chat, msg, allowed, discussion), **(discussion or {}))
     return target, msg
 
 
@@ -142,7 +196,7 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
         raise HarnessError("INVALID_ARGUMENT", "Context depth out of range.",
                            "Use --parents 0..8 and --around 0..10.")
     fields = fields_for(view, None)
-    location, target = await resolve(app, link, allowed=allowed)
+    chat, target = await linked_message(app, link, allowed=allowed)
     chat_id = target.chat.id
     people, missing = {}, []
     seen = set()
@@ -162,7 +216,7 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
         missing.append(present(role=role, id=sid(mid), code=error["code"], retry_after=error.get("retry_after")))
         return error["code"] in {"FLOOD_WAIT", "FLOOD_PREMIUM_WAIT", "ACCESS_DENIED", "AUTH_REQUIRED", "NETWORK_ERROR"}
 
-    data = {"chat": location["chat"], "target": render(target), "parents": [], "before": [], "after": [],
+    data = {"chat": peer(chat), "target": render(target), "parents": [], "before": [], "after": [],
             "senders": people, "unavailable": missing}
     current, stop = target, False
     for _ in range(parents):

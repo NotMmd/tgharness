@@ -75,3 +75,10 @@ class Discovery(unittest.TestCase):
         self.assertNotIn("no_rate_limit", contract["properties"])
         example = examples(self.root, "batch")[0]
         self.assertEqual(json.loads(example["stdin"])["requests"], example["input"]["requests"])
+
+    def test_link_discovery(self):
+        from tgharness.core.discovery import commands
+        self.assertIn("resolve", [row["name"] for row in commands("t.me")])
+        inputs = [row["input"]["link"] for row in examples(self.root, "resolve")]
+        self.assertTrue(any("t.me/c/" in url for url in inputs))
+        self.assertTrue(any("?comment=" in url for url in inputs))

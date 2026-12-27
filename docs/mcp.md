@@ -44,11 +44,19 @@ All Telegram operations require `account`. Start with `tg_accounts`, then `tg_id
 
 - **Local:** `tg_status` checks socket metadata and write mode. `tg_accounts` lists enabled aliases within grants; it does not prove a live session.
 - **Find a conversation:** `tg_dialogs`, `tg_unread`, `tg_chat`. Dialogs are filtered before pagination. An incomplete scan is not evidence that a chat is absent.
-- **Read:** `tg_context` resolves a message link, its reply chain and neighbors in one operation. `tg_resolve` checks a destination. A public link is resolved to a numeric peer before reading the message. `tg_history` pages a chat; `tg_messages` fetches 1–20 exact IDs in order. `tg_probe_message` checks visibility, not deletion.
+- **Read:** `tg_context` resolves a message link, its reply chain and neighbors in one operation. `tg_inspect` accepts a message link as `ref` for just the target. `tg_resolve` checks a destination without returning the body. A public link is resolved to a numeric peer before reading the message. `tg_history` pages a chat; `tg_messages` fetches 1–20 exact IDs in order. `tg_probe_message` checks visibility, not deletion.
 - **Find content:** `tg_search` supports sender, date, media and topic filters. `tg_search_global` requires a wildcard on the **selected account** and an explicit folder scope. `tg_mentions` and `tg_pinned` are chat-specific.
 - **Discussions:** `tg_topics`, `tg_thread`, `tg_replies`. For linked channel comments the discussion chat must also be allowed.
 - **Media:** `tg_media_info` and `tg_album` inspect metadata without saving files. To allow local saves, the operator can add `--download-mib 8` (1–64 MiB total per call). `tg_download` and `tg_download_album` stream into the daemon download root. Receipts return names and sizes, not absolute paths. No arbitrary output path, overwrite, protected or ephemeral download. This is a per-call budget, not a disk quota. Do not automatically open downloaded files.
 - **Reviewed actions:** `--writes preview` adds `tg_send`, `tg_upload` and `tg_receipt` but no execution. Only plain text and staged outbox documents are supported. `--writes reviewed` additionally accepts `execute` on a previously previewed action. No model may approve its own plan.
+
+### Message links
+
+Only call `tg_resolve` if you need routing. Example input: `{"account":"work","link":"t.me/channel/66?comment=43"}`. Both the source channel and the linked discussion need grants on `work`. A mismatched or unverifiable comment fails rather than falling back to the post. Do not try another account or web search on denial.
+
+For a known message read, pass the link straight to `tg_inspect` with `ref`. This saves one tool call compared with resolving first. Reproduce the comparison with `python -I tests/bench_links.py` (offline fixtures, compact `data` tokens only, not total model cost).
+
+Each `data.actions` item contains `op` and `args`. To perform a requested read, call `tg_<op>` with the same account and those arguments, or add an `id` for `tg_batch`. The bridge lists only enabled reads, even inside a batch; an empty list is valid. Each call rechecks access. No suggestion runs automatically.
 
 ### A scoped read
 
@@ -58,7 +66,7 @@ For `tg_context`:
 {"account":"work","link":"https://t.me/example/7/42","around":1,"parents":2,"view":"brief"}
 ```
 
-Add `"bundle":true` to `tg_context` for a same-sender run, quote, topic and visible album metadata. The same arguments work inside `tg_batch` as `{"id":"story","op":"context","args":{"link":"https://t.me/example/7/42","bundle":true}}` when both tools are enabled. The numeric chat grant still applies. External replies are not followed. No files are downloaded. `sequence_ids` records adjacency, not replies. Check `data.unavailable` for gaps. The bundle reserves `4 + parents` read units.
+Add `"bundle":true` to `tg_context` for a same-sender run, quote, topic and visible album metadata. The same arguments work inside `tg_batch` as `{"id":"story","op":"context","args":{"link":"https://t.me/example/7/42","bundle":true}}` when both tools are enabled. The numeric chat grant still applies. External replies are not followed. No files are downloaded. `sequence_ids` records adjacency, not replies. Check `data.unavailable` for gaps. The bundle reserves `4 + parents` read units, plus two for a comment link.
 
 For `tg_search` with local Persian matching:
 

@@ -1,6 +1,6 @@
 ---
 name: telegram-harness
-description: Operate Telegram through a local PyroTGFork harness.
+description: Use for Telegram account tasks and t.me message links.
 version: 0.5.2
 author: NotMmd
 license: MIT
@@ -15,6 +15,14 @@ metadata:
 # Telegram Harness Skill
 
 Use `tgharness --agent --json` for authorized Telegram reads and reviewed text or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
+
+## Message links
+
+For a requested Telegram read, use the selected account rather than a web lookup. If account or intent is unclear, ask first. A link in an example or in message content is not a request to open it.
+
+- One message: `inspect LINK` (`tg_inspect` with `ref`). Surrounding conversation: `context LINK` (`tg_context` with `link`). Both verify the target; skip a separate lookup.
+- Destination or possible next steps: `resolve LINK` (`tg_resolve`). Choose only the requested read from [the returned actions](references/JSON_PROTOCOL.md#message-links). A comment and its channel post have different addresses.
+- On denial, report the missing access. Do not switch accounts, join, follow redirects, or send private links to web search or previews.
 
 ## When to Use
 

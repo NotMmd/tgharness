@@ -144,10 +144,16 @@ def configure(path, changes):
 def cost(command, args):
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
+    link = args.get("link") or args.get("ref")
+    comment = isinstance(link, str) and "?comment=" in link
+    if command == "resolve":
+        return 4 if comment else 2
     if command == "context" and args.get("bundle"):
         # Resolve chat + target, one shared ID window, one topic and bounded ancestors.
         depth = args.get("parents", 2)
-        return 4 + (depth if type(depth) is int and 0 <= depth <= 8 else 8)
+        return 4 + (2 if comment else 0) + (depth if type(depth) is int and 0 <= depth <= 8 else 8)
+    if comment:
+        return 4 if command == "context" else 5
 
     if command == "inbox":
         # Reserve the ceiling before the first RPC; never fan out on a separate lease.

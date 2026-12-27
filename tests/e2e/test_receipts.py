@@ -144,3 +144,11 @@ class ReceiptTests(OfflineCase):
     def test_unsafe_socket_blocks_preview(self):
         self.socket.touch()
         self.assertEqual(self.invoke(*self.send, "--dry-run", code=1)["error"]["code"], "UNSAFE_SOCKET")
+
+    def test_message_links_never_become_write_destinations(self):
+        self.start_server()
+        for link in ("t.me/c/1234567890/42", "https://t.me/+PRIVATE_INVITE", "t.me/example/42?comment=43"):
+            err = self.invoke("--agent", "--account", "work", "send", link, "hi", "--dry-run", code=1)
+            self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")
+            self.assertNotIn(link, str(err))
+        self.assertFalse((self.home / "writes").exists())

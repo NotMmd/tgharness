@@ -170,3 +170,10 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(limits.ServerWait):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
+
+    def test_link_cost(self):
+        link = "t.me/channel/66?comment=43"
+        self.assertEqual(limits.cost("resolve", {"link": "t.me/channel/66"}), 2)
+        self.assertEqual(limits.cost("mcp_read", {"op": "resolve", "inputs": {"link": link}}), 4)
+        self.assertEqual(limits.cost("inspect", {"ref": link}), 5)
+        self.assertEqual(limits.cost("context", {"link": link, "bundle": True, "parents": 2}), 8)

@@ -127,3 +127,49 @@ class ContextTests(OfflineCase):
         self.assertFalse(_same_source(a, b))
         a.from_user = None
         self.assertFalse(_same_source(a, b))
+
+    def test_private_link_routes_without_reading_neighbors(self):
+        cmd = ("--agent", "--account", "work", "resolve")
+        url = "t.me/c/1234567890/7/42"
+        direct = self.invoke("--direct", *cmd, url)["data"]
+        self.assertEqual(direct.get("kind"), "topic_message")
+        self.assertEqual(direct["access"], "private_link")
+        self.start_server()
+        ipc = self.invoke(*cmd, "https://t.me/c/1234567890/42?thread=7")["data"]
+        self.assertEqual(direct, ipc)
+        actions = {r["op"]: r["args"] for r in ipc["actions"]}
+        self.assertEqual(set(actions), {"inspect", "thread", "replies", "media_info", "album"})
+        self.assertEqual(actions["thread"], {"chat_id": "-1001234567890", "topic_id": 7})
+        self.assertEqual(actions["inspect"], {"chat_id": "-1001234567890", "message_id": 42})
+        public = self.invoke(*cmd, "t.me/example/60?single")["data"]
+        self.assertEqual(public["access"], "public_link")
+        self.assertNotIn("media_info", [r["op"] for r in public["actions"]])
+        self.assertNotIn("caption", str(ipc))
+        self.assertFalse((self.home / "writes").exists())
+        self.assertFalse((self.home / "streams").exists())
+
+    def test_comment_destination_and_membership(self):
+        cmd = ("--agent", "--account", "work")
+        url = "t.me/channel/66?comment=43"
+        direct = self.invoke("--direct", *cmd, "resolve", url)["data"]
+        self.start_server()
+        private = "https://t.me/c/1111111111/66?comment=43"
+        route = self.invoke(*cmd, "resolve", private)["data"]
+        self.assertEqual(route["kind"], "comment")
+        self.assertEqual(route["chat"]["id"], "-1001234567890")
+        self.assertEqual(route["message_id"], "43")
+        self.assertEqual(route["source"], {"chat_id": "-1001111111111", "message_id": "66"})
+        self.assertEqual(route["root"], {"chat_id": "-1001234567890", "message_id": "42"})
+        self.assertEqual(route["actions"], direct["actions"])
+        actions = {row["op"]: row["args"] for row in route["actions"]}
+        self.assertEqual(actions["inspect"]["message_id"], 43)
+        self.assertEqual(actions["replies"], {"chat_id": "-1001234567890", "message_id": 42})
+        context = self.invoke(*cmd, "context", private, "--around", "0", "--parents", "0")
+        self.assertEqual(context["data"]["target"]["id"], "43")
+        self.assertEqual(self.invoke(*cmd, "inspect", url)["data"]["id"], "43")
+        for mid in (42, 45, 46):
+            bad = self.invoke(*cmd, "resolve", f"t.me/channel/66?comment={mid}", code=1)
+            self.assertEqual(bad["error"]["code"], "COMMENT_MISMATCH")
+            self.assertIsNone(bad["data"])
+        self.assertFalse((self.home / "streams").exists())
+        self.assertFalse((self.home / "writes").exists())

@@ -6,7 +6,7 @@ from .errors import HarnessError, unknown_outcome
 from .gateway import envelope, error_envelope
 
 
-def matches(message, effect, mid, sent=None):
+def matches_scope(message, effect, mid):
     if (not message or getattr(message, "empty", False) or message.id != mid
             or str(message.chat.id) != effect["chat_id"]
             or str(getattr(getattr(message, "from_user", None), "id", None)) != effect["sender_id"]):
@@ -16,6 +16,12 @@ def matches(message, effect, mid, sent=None):
     if effect["topic"] and topic != effect["topic"]:
         return False
     if reply != effect["reply_to"] and not (effect["reply_to"] is None and reply == effect["topic"]):
+        return False
+    return True
+
+
+def matches(message, effect, mid, sent=None):
+    if not matches_scope(message, effect, mid):
         return False
     if effect["operation"] == "send_rich":
         from ..operations import rich_send
@@ -57,7 +63,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] == "send_rich":
+        if effect["operation"] == "send_album":
+            from ..operations import send_album
+            await send_album.execute(app, effect, content, data)
+            mid = None  # The album records each ID independently.
+        elif effect["operation"] == "send_rich":
             from ..operations import rich_send
             mid = await rich_send.submit(app, content)
             destination = effect["chat_id"]  # Request peer was verified before claim.
@@ -95,6 +105,9 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(
         "SUBMITTED_UNVERIFIED", "Telegram returned an ID but the readback did not match.",
         "Inspect the destination and message ID. Do not send again.")
+    if effect["operation"] == "send_album":
+        error = HarnessError(error.code, "Album delivery could not be fully verified.",
+                             "Check the saved receipt and each member at the destination. Do not resend the group.")
     result = error_envelope(error, request_id=rid, operation=effect["operation"])
     result["meta"].update(meta)
     result["data"] = data

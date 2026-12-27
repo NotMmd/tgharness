@@ -214,7 +214,7 @@ Run setup and login yourself in a private terminal, without `--json`. Noninterac
 
 ## Reviewed agent writes
 
-Use `--agent` on every agent invocation. It allows scoped reads and reviewed actions for plain text, native rich blocks, single media and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
+Use `--agent` on every agent invocation. It allows scoped reads and reviewed actions for plain text, native rich blocks, single media, albums and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
 
 ```bash
 # Agent: preview an exact action and show its effect to the user.
@@ -241,6 +241,14 @@ For a single Telegram attachment, stage the file in the same outbox and run `tgh
 - `sticker`: static WebP, up to 512 KiB, longest side 512 pixels. Omit the caption.
 
 Review the media type, filename, size, digest, caption and destination before approval. The probe checks the container and stream metadata, not every decoded frame. A changed file needs a new review. Never silently switch to a document or an interactive send.
+
+For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order, up to 32 MiB combined. The same per-file limits and probe requirements apply. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
+
+```bash
+printf '%s' '{"items":[{"media_type":"photo","file":"sample.png","caption":"Overview"},{"media_type":"video","file":"clip.mp4","caption":"Details"}]}' | tgharness --agent --json --account work send-album @example --dry-run
+```
+
+Check every digest and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
 
 - `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Media checks the Telegram type, attachment identity and caption. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
 - `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.

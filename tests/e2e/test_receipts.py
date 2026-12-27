@@ -80,6 +80,17 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
         self.assertEqual(len((self.home / "writes").read_text().splitlines()), 3)
 
+    def test_album_ambiguous_updates_do_not_identify_members(self):
+        from types import SimpleNamespace as Obj
+        from pyrogram.raw.types import UpdateMessageID
+        from tgharness.operations.send_album import _mapped_ids
+        parts = [Obj(random_id=i) for i in (1, 2, 3)]
+        def mapped(*pairs):
+            return _mapped_ids(parts, [UpdateMessageID(random_id=k, id=v) for k, v in pairs])
+        self.assertEqual(mapped((2, 15), (1, 11), (3, 22)), [11, 15, 22])
+        self.assertEqual(mapped((1, 11), (1, 15), (3, 22)), [None, None, 22])
+        self.assertEqual(mapped((1, 11), (2, 11), (3, 22)), [None, None, 22])
+
     def test_media_receipt_needs_same_attachment_and_caption(self):
         from types import SimpleNamespace as Obj
         from pyrogram.enums import MessageMediaType

@@ -602,3 +602,21 @@ class Wire(OfflineCase):
         result = self.tool("send_media", **args, execute=key)
         self.assertEqual(result["data"]["verification"], "media_metadata")
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["photo"])
+
+    def test_album_reviewed(self):
+        from .test_send_album import stage, ITEMS
+        self.configure()
+        stage(self.home)
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, items=ITEMS, topic=7, reply_to_message_id=42, disable_notification=True)
+        denied = self.tool("send_album", **dict(args, chat_id="13"))
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        key = self.tool("send_album", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "uploads").exists())
+        self.approve(key)
+        result = self.tool("send_album", **args, execute=key)
+        self.assertEqual(result["data"]["verification"], "album_metadata")
+        receipt = self.tool("receipt", account="work", chat_id=CHAT, plan_id=key)
+        self.assertEqual(receipt["data"]["items"], result["data"]["items"])
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["album"])

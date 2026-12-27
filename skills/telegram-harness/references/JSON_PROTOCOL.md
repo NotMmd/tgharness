@@ -240,6 +240,14 @@ A multi-account result uses one child envelope per selected identity:
 
 The parent `ok` becomes false if any child fails. Keep the child results: they show which identities succeeded and which failed.
 
+## Album receipts
+
+`send-album` reads one UTF-8 JSON object with `items` (up to 128 KiB on stdin). Preview returns `effect.operation: send_album`, `total_bytes` inside the effect and ordered `items` with each file's name, byte size, digest, media type, probe metadata and literal caption. Only `photo` and `video` are supported. Files are checked again before claiming the plan. The operator approves the whole ordered set once, not individual messages.
+
+Execution uses one `SendMultiMedia` after staging the attachments at Telegram. `data.items` preserves the original zero-based `index` and `media_type`. Each entry has `status`, plus decimal string `message_id` and `media_group_id` when identified. Only unique request-to-message mappings are trusted. A single batch read checks chat, sender, requested thread and reply, group identity, member order, attachment identity, media type and caption. `verified_count` counts matching members. `verification: album_metadata` means **all** members matched, not that the destination bytes or recipient delivery were verified.
+
+On `SUBMITTED_UNVERIFIED`, inspect every item, including any `verified` members. `outcome_unknown` on an item is not proof it was not delivered. If the response was lost, check `receipt PLAN_ID` and the destination. A crash can leave only a consumed plan with no member details. Never replay the group or fill in apparent gaps without a new explicit decision.
+
 ## Single media receipts
 
 `send-media` previews `effect.operation: send_media`, `media_type`, `file` (name, size in bytes, SHA-256), `media` (codec, dimensions when present, duration rounded up in seconds for video and voice), `caption`, `silent` and the usual account, target, topic and reply. The daemon probes a snapshot twice, once per phase. No upload occurs at preview. `INVALID_FILE` includes wrong extensions, unsupported streams and probe failures. `MEDIA_PROBE_UNAVAILABLE` requires a compatible system ffprobe. Do not switch to a different media type without approval.

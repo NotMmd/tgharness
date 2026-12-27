@@ -113,7 +113,7 @@ def build(body, r):
 
 async def prepare(app, effect, body):
     try:
-        from pyrogram import raw, utils
+        from pyrogram import raw
         r = raw.types
         if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()) > MAX_BYTES:
             raise invalid("Rich JSON exceeds 256 KiB.")
@@ -126,20 +126,8 @@ async def prepare(app, effect, body):
         raise invalid("Invalid rich text or URL.") from None
     except (AttributeError, ImportError, TypeError):
         raise unsupported() from None
-    chat = int(effect["chat_id"])
-    peer = await app.resolve_peer(chat)
-    if isinstance(peer, r.InputPeerChannel):
-        resolved = utils.get_channel_id(peer.channel_id)
-    elif isinstance(peer, r.InputPeerChat):
-        resolved = -peer.chat_id
-    elif isinstance(peer, r.InputPeerUser):
-        resolved = peer.user_id
-    elif isinstance(peer, r.InputPeerSelf):
-        resolved = int(effect["sender_id"])
-    else:
-        resolved = None
-    if resolved != chat:
-        raise HarnessError("TARGET_MISMATCH", "Unexpected rich destination.", "Check the chat and account.")
+    from ..core.policy import verified_peer
+    peer = await verified_peer(app, effect)
     try:
         from pyrogram.raw.core import TLObject
         request = raw.functions.messages.SendMessage(

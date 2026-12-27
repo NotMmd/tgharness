@@ -25,12 +25,18 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media"}
+        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 35)
+        self.assertEqual(len(full.tools), 36)
+        album = Validator(full.tools["tg_send_album"].input_schema)
+        photo = dict(media_type="photo", file="p.png")
+        for n in (1, 2, 10, 11):
+            self.assertEqual(album.is_valid(dict(account="work", chat_id="1", items=[photo] * n)), 2 <= n <= 10)
+        self.assertFalse(album.is_valid(dict(account="work", chat_id="1", items=[photo, dict(photo, media_type="voice")])))
+        self.assertNotIn("execute", Bridge(["work:1"], "preview").tools["tg_send_album"].input_schema["properties"])
         media = Validator(full.tools["tg_send_media"].input_schema)
         sticker = dict(account="work", chat_id="1", media_type="sticker", file="s.webp")
         self.assertTrue(media.is_valid(sticker))

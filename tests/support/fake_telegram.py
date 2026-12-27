@@ -236,7 +236,8 @@ class OfflineClient:
                 request.rich_message = None
                 return original(request)
             SendMessage.write = omit_body
-        return 456789
+        self.serial = getattr(self, "serial", 456788) + 1
+        return self.serial
 
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
@@ -245,10 +246,88 @@ class OfflineClient:
         assert chat_id == -1001234567890
         return raw.types.InputPeerChannel(channel_id=1234567890, access_hash=1)
 
+    async def save_file(self, stream):
+        from pyrogram.raw import types as r
+        assert stream.read() == (Path("outbox") / stream.name).read_bytes()
+        with Path("uploads").open("a") as log:
+            print(stream.name, file=log)
+        return r.InputFile(id=self.rnd_id(), parts=1, name=stream.name, md5_checksum="")
+
+    def album_rpc(self, query):
+        from io import BytesIO
+        from pyrogram import raw
+        from pyrogram.raw.core import TLObject
+        r = raw.types
+        req = TLObject.read(BytesIO(query.write()))
+        assert req.peer.channel_id == 1234567890
+        if isinstance(req, raw.functions.messages.UploadMedia):
+            media = req.media
+            if isinstance(media, r.InputMediaUploadedPhoto):
+                assert media.file.name == "one.png"
+                obj = r.Photo(id=media.file.id, access_hash=1, file_reference=b"ref", dc_id=2, date=1,
+                              sizes=[r.PhotoSize(type="x", w=512, h=256, size=200)])
+                message = r.MessageMediaPhoto(photo=obj)
+            else:
+                assert media.mime_type == "video/mp4" and media.file.name == "two.mp4"
+                assert media.attributes[0].w == 512 and media.attributes[0].h == 256
+                obj = r.Document(id=media.file.id, access_hash=1, file_reference=b"ref", dc_id=2, date=1,
+                                 mime_type=media.mime_type, size=1024, attributes=media.attributes)
+                message = r.MessageMediaDocument(document=obj, video=True)
+            if not hasattr(self, "uploaded"):
+                self.uploaded = {}
+            self.uploaded[obj.id] = message
+            return message
+        with Path("writes").open("a") as log:
+            print("album", file=log)
+        if Path("album-timeout").exists():
+            raise TimeoutError
+        assert req.silent and req.reply_to.reply_to_msg_id == 42 and req.reply_to.top_msg_id == 7
+        assert [m.message for m in req.multi_media] == ["اول **literal** 👋", "دوم"]
+        assert not any(m.entities for m in req.multi_media)
+        first, second = req.multi_media
+        assert isinstance(first.media, r.InputMediaPhoto) and isinstance(second.media, r.InputMediaDocument)
+        self.album_parts = {101: first, 104: second}
+        updates = [r.UpdateMessageID(id=99, random_id=1), r.UpdateMessageID(id=104, random_id=second.random_id)]
+        if not Path("partial-album").exists():
+            updates.append(r.UpdateMessageID(id=101, random_id=first.random_id))
+        return r.Updates(updates=updates, users=[], chats=[], date=1, seq=1)
+
+    async def read_album(self, ids):
+        from io import BytesIO
+        from pyrogram import types
+        from pyrogram.raw import types as r
+        from pyrogram.raw.core import TLObject
+        from unittest.mock import Mock
+        def decode(obj):
+            return TLObject.read(BytesIO(obj.write()))
+        chat = r.Channel(id=1234567890, title="Group", megagroup=True, forum=True, photo=r.ChatPhotoEmpty(), date=1)
+        reply = r.MessageReplyHeader(reply_to_msg_id=42, reply_to_top_id=7, forum_topic=True)
+        result = []
+        for mid in reversed(ids):
+            part = self.album_parts[mid]
+            group = 9007199254740995
+            text = part.message
+            media = self.uploaded[part.media.id.id]
+            if mid == 104:
+                if Path("bad-album-caption").exists():
+                    text = "changed"
+                if Path("wrong-album-file").exists():
+                    assert isinstance(media, r.MessageMediaDocument)
+                    media.document.id = 123
+                if Path("split-album").exists():
+                    group += 1
+            msg = r.Message(id=mid, out=True, peer_id=r.PeerChannel(channel_id=chat.id), date=1735819200,
+                            from_id=r.PeerUser(user_id=202), message=text, reply_to=reply, media=media, grouped_id=group)
+            result.append(await types.Message._parse(Mock(message_cache={}), decode(msg),
+                users={202: decode(r.User(id=202, first_name="Sender"))}, chats={chat.id: decode(chat)}, replies=0))
+        return result
+
     async def invoke(self, query, *, sleep_threshold, retries):
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.UploadMedia, raw.functions.messages.SendMultiMedia)):
+            return self.album_rpc(query)
         if isinstance(query, raw.functions.messages.SendMessage):
             return self.native_send(query)
         if isinstance(query, (raw.functions.messages.GetFullChat, raw.functions.channels.GetFullChannel,
@@ -318,6 +397,8 @@ class OfflineClient:
 
     async def get_messages(self, chat_id, message_ids, *, replies):
         assert chat_id == -1001234567890 and replies == 0
+        if isinstance(message_ids, list) and hasattr(self, "album_parts"):
+            return await self.read_album(message_ids)
         if message_ids == 108 and hasattr(self, "native"):
             return await self.read_native()
         if message_ids == 101 and hasattr(self, "sent"):

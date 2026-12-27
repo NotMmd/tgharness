@@ -102,7 +102,7 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
         path = pool.config.account(account).session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
-        native_send = writing and command == "agent_write" and args.get("operation") in {"send_rich", "send_media"}
+        native_send = writing and command == "agent_write" and args.get("operation") in {"send_rich", "send_media", "send_album"}
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
                                 extra_reads=limits.review_reads(args) if native_send else 0,
                                 skip=skip, cost=limits.cost(command, args),

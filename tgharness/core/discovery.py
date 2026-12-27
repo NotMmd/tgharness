@@ -33,6 +33,7 @@ READS = {
 }
 WRITES = {
     "send": "Preview a plain text message or reply; execution needs one approved plan.",
+    "send-album": "Preview one ordered outbox album from JSON on stdin; execution needs one approved plan.",
     "send-media": "Preview one staged photo, video, voice or sticker; execution needs one approved plan.",
     "send-rich": "Preview native rich blocks piped as JSON; execution needs one approved plan.",
     "upload": "Preview a staged document; execution needs one approved plan.",
@@ -72,6 +73,7 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "send-album": ("send-album @example --dry-run",),
     "send-media": ("send-media photo @example sample.png --caption Report --dry-run",),
     "send-rich": ("send-rich @example --dry-run",),
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
@@ -83,6 +85,7 @@ RESULTS = {
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
     "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
     "get-messages": "message or message[]", "get-chat": "chat", "methods": "method[]", "describe": "method",
+    "send-album": "pending plan or group receipt with ordered member statuses",
     "send-media": "pending plan or submission receipt",
     "send-rich": "pending plan or submission receipt",
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
@@ -111,6 +114,7 @@ NOTES = {
     "account status": "A session file does not prove authorization. Only --check contacts Telegram; ask permission first.",
     "receipt": "A timeout is not proof of failure. Check the original plan and destination instead of retrying.",
     "send": "Use --text-stdin for multiline UTF-8; trailing newlines count. A preview never sends; approval expires in five minutes.",
+    "send-album": "2–10 photos/videos, 32 MiB total. Requires ffprobe. Do not retry a partial group.",
     "send-media": "Use an outbox basename. Requires ffprobe. No sticker caption. Checks metadata, not remote bytes.",
     "upload": "Use a basename staged in outbox beside the config, not a URL or path. Verification checks document metadata, not remote bytes.",
     "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
@@ -285,6 +289,10 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "send-album":
+        from ..operations import send_album
+        props["items"] = send_album.schema()
+        required.append("items")
     if name == "send-media":
         from ..operations.send_media import KINDS
         props["media_type"]["enum"] = list(KINDS)
@@ -343,6 +351,11 @@ def examples(root, name):
             values["requests"] = [{"id": "recent", "op": "history", "args": {"chat_id": "-1001234567890", "limit": 2}},
                                   {"id": "pins", "op": "pinned", "args": {"chat_id": "-1001234567890", "limit": 1}}]
             item["stdin"] = json.dumps({"requests": values["requests"]}, separators=(",", ":"))
+        if name == "send-album":
+            import json
+            values["items"] = [{"media_type": "photo", "file": "sample.png", "caption": "Overview"},
+                               {"media_type": "video", "file": "clip.mp4", "caption": "Details"}]
+            item["stdin"] = json.dumps({"items": values["items"]}, separators=(",", ":"))
         if name == "send-rich":
             import json
             values["rich_message"] = {"rtl": True, "blocks": [

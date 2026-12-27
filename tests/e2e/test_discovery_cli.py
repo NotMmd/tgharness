@@ -20,7 +20,7 @@ class DiscoveryCLI(OfflineCase):
         filtered = self.invoke("--json", "commands", "search", "--effect", "read")
         self.assertTrue({"search", "search-global"} <= {s["name"] for s in filtered["data"]})
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
-        self.assertEqual([x["name"] for x in writes], ["send", "send-media", "send-rich", "upload"])
+        self.assertEqual([x["name"] for x in writes], ["send", "send-album", "send-media", "send-rich", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
 
     def pipe(self, data, *flags, code=0):
@@ -90,6 +90,7 @@ class DiscoveryCLI(OfflineCase):
         outbox = self.home / "outbox"
         outbox.mkdir()
         from .test_send_media import sample
+        (outbox / "clip.mp4").write_bytes(sample("mp4"))
         (outbox / "sample.png").write_bytes(sample("png"))
         (outbox / "report.pdf").write_bytes(b"offline file")
         key = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")["data"]["plan_id"]

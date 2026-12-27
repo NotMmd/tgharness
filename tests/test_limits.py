@@ -171,6 +171,13 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
 
+    def test_album_cost(self):
+        args = dict(operation="send_album", items=[{}] * 10, topic=7, reply_to_message_id=42)
+        self.assertEqual(limits.cost("agent_write", args), 4)
+        args["execute"] = "approved"
+        self.assertEqual(limits.cost("agent_write", args), 10)
+        self.assertEqual(limits.review_reads(args), 5)
+
     def test_link_cost(self):
         link = "t.me/channel/66?comment=43"
         self.assertEqual(limits.cost("resolve", {"link": "t.me/channel/66"}), 2)

@@ -17,7 +17,7 @@ def check_command(command, *, interactive=False, agent=False):
     if not agent and command in {"serve", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
-                       "Use send, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
+                       "Use send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
 
 
 def single_account(cfg, names, all_accounts):
@@ -60,6 +60,26 @@ def snapshot(cfg, filename):
     return {"name": filename, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}, data
 
 
+async def verified_peer(app, effect):
+    from pyrogram import raw, utils
+    r = raw.types
+    chat = int(effect["chat_id"])
+    peer = await app.resolve_peer(chat)
+    if isinstance(peer, r.InputPeerChannel):
+        resolved = utils.get_channel_id(peer.channel_id)
+    elif isinstance(peer, r.InputPeerChat):
+        resolved = -peer.chat_id
+    elif isinstance(peer, r.InputPeerUser):
+        resolved = peer.user_id
+    elif isinstance(peer, r.InputPeerSelf):
+        resolved = int(effect["sender_id"])
+    else:
+        resolved = None
+    if resolved != chat:
+        raise HarnessError("TARGET_MISMATCH", "Unexpected Telegram destination.", "Check the chat and account.")
+    return peer
+
+
 async def prepare(cfg, app, name, args):
     operation = args["operation"]
     target = args["chat_id"]
@@ -72,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"send", "upload", "send_rich", "send_media"}:
+    if operation not in {"send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -86,6 +106,11 @@ async def prepare(cfg, app, name, args):
             raise invalid()
         file, content = await asyncio.to_thread(snapshot, cfg, args.get("file"))
         details = await asyncio.to_thread(send_media.inspect_file, kind, file["name"], content)
+    if operation == "send_album":
+        from ..operations import send_album
+        if any(x and x >= 2**31 for x in (reply, topic)):
+            raise invalid()
+        manifest, payloads = await asyncio.to_thread(send_album.stage, cfg, args.get("items"))
     user = await app.get_me()
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
@@ -107,6 +132,8 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation == "send_album":
+        return dict(effect, **manifest), (await verified_peer(app, effect), payloads)
     if operation == "send_rich":
         from ..operations import rich_send
         return await rich_send.prepare(app, effect, args.get("rich_message"))

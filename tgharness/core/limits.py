@@ -147,8 +147,11 @@ def review_reads(args):
 
 
 def cost(command, args):
-    if command == "agent_write" and args.get("operation") in {"send_rich", "send_media"} and args.get("execute") is None:
-        return review_reads(args)
+    if command == "agent_write" and args.get("operation") in {"send_rich", "send_media", "send_album"}:
+        if args.get("execute") is None:
+            return review_reads(args)
+        if args["operation"] == "send_album" and isinstance(args.get("items"), list):
+            return max(1, min(10, len(args["items"])))
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
     link = args.get("link") or args.get("ref")

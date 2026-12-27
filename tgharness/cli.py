@@ -9,6 +9,8 @@ from . import __version__
 from .core.accounts import AccountPool
 from .core.auth import login_interactive, setup_interactive
 from .core.config import Config, config
+from .core.errors import HarnessError
+from .core.gateway import error_envelope
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.router import dispatch_request
 from .core.serialization import dumps
@@ -263,9 +265,14 @@ def _selected_accounts(namespace: argparse.Namespace) -> tuple[list[str] | None,
 
 async def _serve() -> None:
     pool = AccountPool(config)
-    startup = await pool.start_enabled()
     server = HarnessIPCServer(pool, dispatch_request)
     await server.start()
+    try:
+        startup = await pool.start_enabled()
+    except BaseException:
+        await server.stop()
+        await pool.close()
+        raise
     ready = {
         "ok": True,
         "data": {
@@ -306,10 +313,15 @@ async def _dispatch_with_transport(
             )
             if ipc_response.get("transport_available", True):
                 response = ipc_response
-        except (ConnectionError, FileNotFoundError, asyncio.TimeoutError, OSError):
-            response = None
+        except HarnessError as exc:
+            response = error_envelope(exc, request_id=request_id, operation=command)
+            response["meta"]["transport"] = "ipc"
 
     if response is None:
+        if config.ipc_socket.exists():
+            return error_envelope(HarnessError("SESSION_BUSY", "A daemon socket exists.",
+                                               "Use IPC without --direct or check the daemon."),
+                                  request_id=request_id, operation=command)
         direct_cfg = Config()
         pool = AccountPool(direct_cfg, persistent=False)
         try:

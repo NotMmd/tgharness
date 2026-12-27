@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from .config import config
+from .errors import HarnessError
 from .serialization import to_jsonable
 
 DOCS_BASE = "https://telegramplayground.github.io/pyrogram/"
@@ -40,7 +41,7 @@ def error_envelope(exc: Exception, *, request_id: str | None = None, operation: 
     return {
         "ok": False,
         "data": None,
-        "error": error,
+        "error": exc.payload() if isinstance(exc, HarnessError) else error,
         "meta": {
             "request_id": request_id or str(uuid.uuid4()),
             **({"operation": operation} if operation else {}),

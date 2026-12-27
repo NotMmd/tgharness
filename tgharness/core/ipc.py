@@ -6,6 +6,19 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 
 from .config import config
+from .errors import HarnessError, unknown_outcome
+from .gateway import error_envelope
+
+FRAME_LIMIT = 2 * 1024 * 1024
+
+
+def _encode(value):
+    return (json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _oversize():
+    return HarnessError("FRAME_TOO_LARGE", "IPC frame exceeds 2 MiB.",
+                        "Use a smaller page or brief view. Verify writes before retrying.")
 
 
 class HarnessIPCServer:
@@ -32,16 +45,25 @@ class HarnessIPCServer:
                 writer.close()
                 await writer.wait_closed()
                 raise RuntimeError(f"IPC server already active at {self.socket_path}")
-        self.server = await asyncio.start_unix_server(self._handle, path=str(self.socket_path))
+        self.server = await asyncio.start_unix_server(self._handle, path=str(self.socket_path), limit=FRAME_LIMIT)
         os.chmod(self.socket_path, 0o600)
         self._owns_socket = True
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        request = {}
         try:
-            line = await asyncio.wait_for(reader.readline(), timeout=config.ipc_timeout)
+            try:
+                line = await asyncio.wait_for(reader.readline(), timeout=config.ipc_timeout)
+            except ValueError:
+                raise _oversize() from None
             if not line:
                 return
-            request = json.loads(line.decode("utf-8"))
+            if len(line) > FRAME_LIMIT:
+                raise _oversize()
+            parsed = json.loads(line)
+            if not isinstance(parsed, dict) or not line.endswith(b"\n"):
+                raise ValueError("Malformed IPC request")
+            request = parsed
             handler_kwargs = {"request_id": request.get("request_id")}
             try:
                 params = inspect.signature(self.handler).parameters
@@ -59,20 +81,18 @@ class HarnessIPCServer:
                 request.get("args") or {},
                 **handler_kwargs,
             )
-            writer.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-            await writer.drain()
+            frame = _encode(response)
+            if len(frame) > FRAME_LIMIT:
+                raise _oversize()
         except Exception as exc:
-            response = {
-                "ok": False,
-                "data": None,
-                "error": {"type": type(exc).__name__, "message": str(exc)},
-                "meta": {"transport": "ipc"},
-            }
-            try:
-                writer.write((json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-                await writer.drain()
-            except (ConnectionError, BrokenPipeError):
-                pass
+            failure = exc if isinstance(exc, HarnessError) else unknown_outcome()
+            rid = request.get("request_id")
+            frame = _encode(error_envelope(failure, request_id=rid, operation=request.get("command")))
+        try:
+            writer.write(frame)
+            await asyncio.wait_for(writer.drain(), timeout=config.ipc_timeout)
+        except (ConnectionError, asyncio.TimeoutError):
+            pass
         finally:
             writer.close()
             try:
@@ -107,24 +127,33 @@ async def send_ipc_command(
     all_accounts: bool = False,
 ) -> dict:
     socket_path = config.ipc_socket
-    if not socket_path.exists():
-        return {"transport_available": False}
-    reader, writer = await asyncio.open_unix_connection(path=str(socket_path))
+    timeout = config.ipc_timeout if timeout is None else timeout
     try:
-        payload = {
-            "request_id": request_id,
-            "command": command,
-            "args": args or {},
-            "account_names": account_names,
-            "all_accounts": bool(all_accounts),
-        }
-        writer.write((json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
-        await writer.drain()
-        line = await asyncio.wait_for(reader.readline(), timeout=timeout or config.ipc_timeout)
-        if not line:
-            raise RuntimeError("Empty IPC response")
-        response = json.loads(line.decode("utf-8"))
-        response.setdefault("meta", {})["transport"] = "ipc"
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_unix_connection(path=str(socket_path), limit=FRAME_LIMIT), timeout)
+    except FileNotFoundError:
+        return {"transport_available": False}
+    except (OSError, asyncio.TimeoutError):
+        raise HarnessError("IPC_UNAVAILABLE", "Cannot connect to the configured socket.",
+                           "Check the daemon and socket ownership.") from None
+    try:
+        frame = _encode({"request_id": request_id, "command": command, "args": args or {},
+                         "account_names": account_names, "all_accounts": bool(all_accounts)})
+        if len(frame) > FRAME_LIMIT:
+            raise _oversize()
+        # After write() even a broken connection cannot prove non-delivery.
+        try:
+            writer.write(frame)
+            await asyncio.wait_for(writer.drain(), timeout)
+            line = await asyncio.wait_for(reader.readline(), timeout)
+            response = json.loads(line)
+            if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
+                    or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
+                    or (request_id and response["meta"].get("request_id") != request_id)):
+                raise ValueError("Invalid IPC response")
+        except (OSError, asyncio.TimeoutError, ValueError):
+            raise unknown_outcome() from None
+        response["meta"]["transport"] = "ipc"
         return response
     finally:
         writer.close()

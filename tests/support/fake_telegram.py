@@ -78,6 +78,8 @@ class OfflineClient:
         return True
 
     async def get_me(self):
+        if Path("switched").exists():
+            return SimpleNamespace(id=999)
         if Path("revoked").exists():
             raise type("SessionRevoked", (Exception,), {})("internal failure")
         return SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
@@ -118,6 +120,8 @@ class OfflineClient:
                                   unread_mark=cid == 21, unread_mentions_count=0, top_message=None)
 
     async def get_chat(self, chat_id, *, force_full):
+        if chat_id == "@example" and Path("renamed").exists():
+            return SimpleNamespace(id=-999)
         if chat_id == "@channel":
             from pyrogram import types as t, enums as e
             return t.Chat(id=-1001111111111, type=e.ChatType.CHANNEL, title="Test channel")
@@ -137,6 +141,8 @@ class OfflineClient:
             other = rich_message(44)
             other.media_group_id = "different"
             return [rich_message(43), other, rich_message(42)]
+        if message_ids == 8:
+            return SimpleNamespace(id=8, chat=rich_message(42).chat)
         if message_ids == 60:
             item = await native_message()
             item.chat = rich_message(60).chat
@@ -190,7 +196,7 @@ class OfflineClient:
             print(self.name, chat_id, file=log)
         self.sent = SimpleNamespace(id=101, text=None, caption=caption, chat=SimpleNamespace(id=chat_id),
                                     from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
-                                    reply_to_message_id=kwargs["reply_to_message_id"],
+                                    reply_to_message_id=getattr(kwargs["reply_parameters"], "message_id", None),
                                     document=SimpleNamespace(file_name=file_name, file_size=len(content)))
         return self.sent
 
@@ -205,10 +211,10 @@ class OfflineClient:
         import inspect
         inspect.signature(Client.send_message).bind(self, chat_id, text, **kwargs)
         assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
-        assert kwargs["disable_web_page_preview"] is True
+        assert kwargs["link_preview_options"].is_disabled is True
         self.sent = SimpleNamespace(id=101, text=text, chat=SimpleNamespace(id=chat_id),
                                     from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
-                                    reply_to_message_id=kwargs["reply_to_message_id"])
+                                    reply_to_message_id=getattr(kwargs["reply_parameters"], "message_id", None))
         return self.sent
 
     async def stop(self):

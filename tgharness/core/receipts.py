@@ -1,7 +1,7 @@
 """Submit a single reviewed action, then verify without retrying the write."""
 from io import BytesIO
 
-from pyrogram import enums
+from pyrogram import enums, types
 
 from . import review
 from .errors import HarnessError, unknown_outcome
@@ -29,12 +29,13 @@ def matches(message, effect, mid):
 async def submit(app, effect, content):
     options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
-                   reply_to_message_id=effect["reply_to"])
+                   reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)
     if effect["operation"] == "upload":
         with BytesIO(content) as stream:
             stream.name = effect["file"]["name"]
             return await app.send_document(document=stream, file_name=stream.name, caption=effect["caption"], **options)
-    return await app.send_message(text=effect["text"], disable_web_page_preview=True, **options)
+    return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),
+                                  **options)
 
 
 async def execute(cfg, app, effect, key, rid, content):
@@ -58,7 +59,11 @@ async def execute(cfg, app, effect, key, rid, content):
     except Exception:
         # An exception is not proof that Telegram did not accept the request.
         pass
-    review.finish(cfg, key, data)
+    try:
+        review.finish(cfg, key, data)
+    except Exception:
+        # A failed local receipt must not turn into a retryable database error.
+        data["receipt_saved"] = False
     if data["status"] == "verified":
         return envelope(data, request_id=rid, meta=meta)
     error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(

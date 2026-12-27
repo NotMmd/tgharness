@@ -87,6 +87,7 @@ def grant(cfg, key, effect):
 def claim(cfg, key, effect):
     _transition(cfg, key, effect, consume=True)
 
+
 def review_local(cfg, key):
     import sys
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
@@ -105,6 +106,7 @@ def review_local(cfg, key):
         raise HarnessError("NOT_APPROVED", "Not approved.", "Do not execute this action.")
     grant(cfg, key, effect)
     return status(cfg, key)
+
 
 def finish(cfg, key, receipt):
     with _ledger(cfg) as db:

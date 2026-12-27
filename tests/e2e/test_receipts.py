@@ -104,3 +104,41 @@ class ReceiptTests(OfflineCase):
         self.assertEqual(receipt["verification"], "document_metadata")
         self.assertNotIn("گزارش", str(receipt))
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
+
+    def test_topic_must_exist_even_if_ordinary_message_exists(self):
+        args = ("--agent", "--account", "work", "send", "@example", "hello", "--topic", "8", "--dry-run")
+        self.assertEqual(self.invoke(*args, code=1)["error"]["code"], "TARGET_MISMATCH")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_changed_identity_and_destination(self):
+        cmd = self.send[:6]
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        for name in ("switched", "renamed"):
+            marker = self.home / name
+            marker.touch()
+            result = self.invoke(*cmd, "--execute", key, code=1)
+            self.assertEqual(result["error"]["code"], "SCOPE_CHANGED")
+            marker.unlink()
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_simultaneous_retry(self):
+        import subprocess
+        import json
+        from concurrent.futures import ThreadPoolExecutor
+        self.start_server()
+        key = self.invoke(*self.send, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        def go(index):
+            p = subprocess.run([*self.cli, "--request-id", str(index), *self.send, "--execute", key],
+                               timeout=20, **self.options)
+            self.assertFalse(p.stderr)
+            result = json.loads(p.stdout)
+            return result["data"]["status"] if result["ok"] else result["error"]["code"]
+        with ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(go, range(2)), ["verified", "ALREADY_CLAIMED"])
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
+
+    def test_unsafe_socket_blocks_preview(self):
+        self.socket.touch()
+        self.assertEqual(self.invoke(*self.send, "--dry-run", code=1)["error"]["code"], "UNSAFE_SOCKET")

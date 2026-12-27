@@ -12,7 +12,7 @@ from .core.auth import login_interactive, setup_interactive
 from .core.config import Config, config
 from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
-from .core.doctor import diagnose, local_status, require_check
+from .core.doctor import diagnose, local_status, require_check, socket_info
 from .core.policy import check_command
 from .core import review
 from .core.ipc import HarnessIPCServer, send_ipc_command
@@ -342,6 +342,8 @@ async def _dispatch_with_transport(
 ) -> dict[str, Any]:
     request_id = namespace.request_id or str(uuid.uuid4())
     response = None
+    if (command == "agent_write" or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
+        raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
             ipc_response = await send_ipc_command(
@@ -542,7 +544,7 @@ async def _run(namespace: argparse.Namespace) -> int:
     action = getattr(namespace, "account_command", None)
     operation = "account_" + action if action else namespace.command.replace("-", "_")
     if not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
-        check_command(operation, interactive=tty and not getattr(namespace, "topic", None), agent=namespace.agent)
+        check_command(operation, interactive=tty and getattr(namespace, "topic", None) is None, agent=namespace.agent)
     if namespace.command == "serve":
         await _serve()
         return 0

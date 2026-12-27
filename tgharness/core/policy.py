@@ -18,6 +18,7 @@ def check_command(command, *, interactive=False, agent=False):
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
                        "Use send or upload with --dry-run for review. Do not bypass the policy.")
 
+
 def single_account(cfg, names, all_accounts):
     if (all_accounts or not isinstance(names, list) or len(names) != 1 or not names[0]
             or not isinstance(names[0], str) or names[0] != names[0].strip()):
@@ -70,16 +71,21 @@ async def prepare(cfg, app, name, args):
     if operation not in {"send", "upload"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
-    if not isinstance(text, str) or (operation == "send" and not text.strip()) or len(text) > (4096 if operation == "send" else 1024):
+    if (not isinstance(text, str) or (operation == "send" and not text.strip())
+            or len(text) > (4096 if operation == "send" else 1024)):
         raise invalid()
     user = await app.get_me()
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
-    if topic is not None and not getattr(chat, "is_forum", False):
-        raise invalid()
-    if reply is not None or topic is not None:
-        mid = reply or topic
+    if topic is not None:
+        if not getattr(chat, "is_forum", False):
+            raise invalid()
+        forum = await app.get_forum_topic(chat.id, topic)
+        if getattr(forum, "message_thread_id", None) != topic or getattr(forum, "is_closed", False):
+            raise HarnessError("TARGET_MISMATCH", "Forum topic missing or closed.", "Check the topic ID.")
+    if reply is not None:
+        mid = reply
         parent = await app.get_messages(chat.id, message_ids=mid, replies=0)
         thread = getattr(parent, "message_thread_id", None)
         if (getattr(parent, "empty", False) or getattr(parent, "id", None) != mid

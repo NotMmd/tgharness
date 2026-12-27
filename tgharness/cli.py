@@ -14,6 +14,7 @@ from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.doctor import diagnose, local_status, require_check
 from .core.policy import check_command
+from .core import review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
@@ -92,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--all-accounts", action="store_true", help="run as every enabled configured account")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    for name, help_text in (("approve", "review one pending plan in a private terminal"),
+                            ("receipt", "look up plan status locally without resending")):
+        sub.add_parser(name, help=help_text).add_argument("plan_id")
     sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
@@ -504,6 +508,18 @@ async def _run(namespace: argparse.Namespace) -> int:
     if interactive and (namespace.agent or not tty):
         raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive authorization requires a terminal.",
                            "Run the command locally in a private terminal without --json. Never share codes or passwords.")
+    if namespace.command in {"approve", "receipt"}:
+        if any(_selected_accounts(namespace)):
+            raise HarnessError("INVALID_ARGUMENT", "Plan IDs identify their own account.", "Omit account flags.")
+        if namespace.command == "approve":
+            if namespace.agent or not tty:
+                raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Operator review required.", "Use a private terminal.")
+            data = review.review_local(config, namespace.plan_id)
+        else:
+            data = review.status(config, namespace.plan_id)
+        print(dumps(envelope(data, request_id=namespace.request_id,
+                             meta={"operation": namespace.command, "transport": "local"}), pretty=not namespace.compact))
+        return 0
     if namespace.command == "setup":
         cfg = setup_interactive(
             api_id=namespace.api_id,

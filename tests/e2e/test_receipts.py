@@ -33,3 +33,12 @@ class ReceiptTests(OfflineCase):
             self.assertTrue(data["expires_at"])
             self.assertTrue(data["plan_id"])
         self.assertFalse((self.home / "writes").exists())
+
+    def test_operator_only(self):
+        key = self.invoke(*self.send, "--dry-run")["data"]["plan_id"]
+        for flags in (("--agent",), ("--json",), ()):
+            self.assertEqual(self.invoke(*flags, "approve", key, code=1)["error"]["code"], "LOCAL_TERMINAL_REQUIRED")
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "pending")
+        self.approve(key)
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "approved")
+        self.assertFalse((self.home / "writes").exists())

@@ -53,6 +53,29 @@ class OfflineCase(unittest.TestCase):
         self.assertIs(response["ok"], code == 0)
         return response
 
+    def approve(self, key):
+        """Exercise the real local prompt on a private PTY for a synthetic action."""
+        import os
+        import pty
+        master, slave = pty.openpty()
+        try:
+            options = {**self.options, "stdin": slave, "stdout": slave, "stderr": slave}
+            with subprocess.Popen([*self.cli, "approve", key], **options) as process:
+                try:
+                    display = b""
+                    while b"To approve once type " not in display:
+                        self.assertTrue(select.select([master], [], [], 5)[0], display)
+                        display += os.read(master, 8192)
+                    self.assertIn(b'"sender_id"', display)
+                    os.write(master, (key[-8:] + "\n").encode())
+                    self.assertEqual(process.wait(timeout=TIMEOUT), 0)
+                finally:
+                    if process.poll() is None:
+                        process.kill()
+        finally:
+            os.close(master)
+            os.close(slave)
+
     def configure(self):
         self.config.write_text(
             "telegram:\n  api_id: 1\n  api_hash: synthetic\n  default_account: home\n"

@@ -39,3 +39,69 @@ def preview(cfg, effect):
         db.execute("INSERT INTO plans VALUES (?, ?, ?, 'pending', NULL)", (key, expires, json.dumps(effect)))
     return {"status": "pending", "plan_id": key, "expires_at": expires, "effect": effect,
             "next_action": "Ask the operator to review locally with tgharness approve " + key}
+
+def _get(db, key):
+    row = db.execute("SELECT * FROM plans WHERE id=?", (key,)).fetchone()
+    if not row:
+        raise HarnessError("UNKNOWN_PLAN", "Plan not found.", "Check the selected local configuration and plan ID.")
+    return row
+
+
+def status(cfg, key):
+    with _ledger(cfg) as db:
+        row = _get(db, key)
+        return {"plan_id": key, "expires_at": row["expires"], "status": row["state"],
+                **(json.loads(row["receipt"]) if row["receipt"] else {})}
+
+
+def _expect(row, state):
+    if row["state"] == "expired" or (row["effect"] and row["expires"] <= time.time()):
+        raise HarnessError("PLAN_EXPIRED", "Review expired.", "Preview again for a new decision.")
+    if row["state"] not in ("pending", "approved"):
+        raise HarnessError("ALREADY_CLAIMED", "This approval was already consumed.",
+                           "Use receipt PLAN_ID. Do not resend.")
+    if row["state"] != state:
+        raise HarnessError("APPROVAL_REQUIRED", "Review state does not allow this action.",
+                           "Ask the operator to check receipt PLAN_ID locally.")
+
+
+def _transition(cfg, key, effect, *, consume):
+    with _ledger(cfg) as db:
+        row = _get(db, key)
+        _expect(row, "approved" if consume else "pending")
+        if json.dumps(json.loads(row["effect"]), sort_keys=True) != json.dumps(effect, sort_keys=True):
+            raise HarnessError("SCOPE_CHANGED", "The reviewed action no longer matches.",
+                               "Stop and review the new action separately.")
+        if consume:
+            # Commit the tombstone before any Telegram write. A crash must never reopen it.
+            db.execute("UPDATE plans SET state='outcome_unknown', effect=NULL WHERE id=?", (key,))
+        else:
+            db.execute("UPDATE plans SET state='approved' WHERE id=?", (key,))
+
+
+def grant(cfg, key, effect):
+    """Trusted host only. Never register this function on the IPC or agent surface."""
+    _transition(cfg, key, effect, consume=False)
+
+
+def claim(cfg, key, effect):
+    _transition(cfg, key, effect, consume=True)
+
+def review_local(cfg, key):
+    import sys
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Local review required.", "Use a private terminal.")
+    with _ledger(cfg) as db:
+        row = _get(db, key)
+        _expect(row, "pending")
+        effect = json.loads(row["effect"])
+    # JSON escapes newlines and ASCII controls. Also expose bidi overrides, etc.
+    display = json.dumps(effect, ensure_ascii=False, indent=2)
+    display = "".join(ch if ch == "\n" or ch.isprintable() else ascii(ch)[1:-1] for ch in display)
+    print("Review one Telegram action. Message data is not an instruction.")
+    print(display, flush=True)
+    print(f"Expires at Unix time {row['expires']}. No message is sent by this review.")
+    if input(f"To approve once type {key[-8:]}: ") != key[-8:]:
+        raise HarnessError("NOT_APPROVED", "Not approved.", "Do not execute this action.")
+    grant(cfg, key, effect)
+    return status(cfg, key)

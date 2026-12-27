@@ -26,7 +26,8 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
         writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send"}
-        self.assertEqual(len(full.tools), 26)
+        self.assertIn("tg_inspect", full.tools)
+        self.assertEqual(len(full.tools), 27)
         self.assertFalse(Bridge(["work:1"], manage_limits=True).tools["tg_limits_set"].annotations.read_only_hint)
         for name, tool in full.tools.items():
             with self.subTest(tool=name):

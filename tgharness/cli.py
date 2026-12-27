@@ -17,6 +17,7 @@ from .core.policy import check_command
 from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
+from .core.refs import ADDRESS_OPS, invalid as invalid_ref
 from .core.router import dispatch_request
 from .core.serialization import dumps
 
@@ -245,6 +246,7 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--scheduled", action="store_true")
     history.add_argument("--fields", help="comma-separated fields from the chosen view")
     history.add_argument("--max-bytes", type=int, help="compact UTF-8 data budget for a projected page")
+    history.add_argument("--refs", action="store_true", help="include portable m1 message references (not scheduled)")
     history.add_argument("--max-tokens", type=int, help="compact response tokens incl. metadata (one account; CLI requires --view)")
     history.add_argument("--tokenizer", choices=("o200k_base", "cl100k_base"),
                          help="local encoding for --max-tokens (default: o200k_base)")
@@ -350,8 +352,17 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         return command, raw
     if command == "python":
         return command, {"code": raw["code"]}
+    if command.replace("-", "_") in ADDRESS_OPS:
+        address = raw["chat_id"]
+        if raw.get("message_id") is None:
+            raw.pop("message_id", None)
+            raw["ref"] = raw.pop("chat_id")
+        elif isinstance(address, str) and (":" in address or "/" in address or address.startswith("msg_")):
+            raise invalid_ref()
     if command == "history":
         raw["is_scheduled"] = raw.pop("scheduled")
+        if raw.get("refs"):
+            raw.setdefault("view", "brief")
     return command.replace("-", "_"), raw
 
 

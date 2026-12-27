@@ -7,9 +7,9 @@ from pathlib import Path
 from ..core.config import config
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, present, project, sid
-from .context import _fetch
+from ..core.refs import target as resolve_target
 from .pages import message_page
-from .threads import checked_chat, checked_id, reference
+from .threads import reference
 
 DEFAULT_BYTES = 64 * 1024**2
 MAX_BYTES = 512 * 1024**2
@@ -125,9 +125,8 @@ async def _save(app, chat, messages, args):
 
 
 async def media_operation(app, command, args, account):
-    mid = checked_id(args["message_id"])
-    chat = await checked_chat(app, args["chat_id"])
-    target = await _fetch(app, chat.id, mid)
+    chat, target, _ = await resolve_target(app, args)
+    mid = target.id
     if command == "media_info":
         restricted = _restricted(target, chat)
         info = project(target, DETAIL)

@@ -129,6 +129,49 @@ class Wire(OfflineCase):
         next_page = self.tool("history", **ref, cursor=meta["next_cursor"], max_tokens=500)
         self.assertEqual(int(next_page["data"][0]["id"]), int(result["data"][-1]["id"]) - 1)
 
+    def test_native_refs_scoped_and_single_download(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        acc = {"account": "work"}
+        page = self.tool("history", **acc, chat_id=CHAT, refs=True, limit=10)
+        self.assertTrue(page["ok"], page)
+        ref = page["data"][7]["ref"]
+        self.assertEqual(ref, "m1:202:-1001234567890:42:7")
+        native = self.tool("inspect", **acc, chat_id=CHAT, message_id=42)
+        self.assertEqual(native["data"], self.tool("inspect", **acc, ref=ref)["data"])
+        self.assertEqual(self.tool("inspect", **acc, ref="t.me/example/7/42")["data"], native["data"])
+        self.assertEqual(self.tool("media_info", **acc, ref=ref)["data"]["file"]["size"], 9000)
+        self.assertEqual(self.tool("replies", **acc, ref=ref)["meta"]["source"]["chat_id"], CHAT)
+        for op in ("inspect", "media_info", "download", "replies"):
+            with self.subTest(op=op):
+                for args in ({"ref": ref, "chat_id": CHAT}, {"chat_id": CHAT}, {"ref": ref, "message_id": 42}):
+                    self.assertEqual(self.tool(op, **acc, **args)["error"]["code"], "INVALID_ARGUMENT")
+                denied = self.tool(op, **acc, ref=ref.replace(CHAT, "12"))
+                self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("download", **acc, ref="t.me/channel/66")["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("download", **acc, ref=ref, max_bytes=3)["error"]["code"], "SIZE_LIMIT")
+        self.assertFalse((self.home / "streams").exists())
+        saved = self.tool("download", **acc, ref=ref)
+        self.assertNotIn("path", saved["data"])
+        self.assertEqual(saved["data"]["size"], 9000)
+
+    def test_short_refs_only_in_this_bridge(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        req = dict(account="work", chat_id=CHAT, short_refs=True, limit=2)
+        first = self.tool("history", **req)
+        self.assertTrue(first["ok"], first)
+        key = first["data"][0]["ref"]
+        self.assertTrue(key.startswith("msg_"))
+        info = self.tool("inspect", account="work", ref=key)
+        self.assertEqual(info["data"]["ref"], "m1:202:-1001234567890:49:7")
+        self.assertEqual(self.tool("history", **req, max_tokens=500)["error"]["code"], "INVALID_ARGUMENT")
+        self.assertEqual(self.tool("media_info", account="work", ref="msg_missing")["error"]["code"], "REF_EXPIRED")
+        (self.home / "switched").touch()
+        self.assertEqual(self.tool("inspect", account="work", ref=key)["error"]["code"], "REF_ACCOUNT_MISMATCH")
+
     def test_agent_limit_controls(self):
         self.configure()
         self.open_mcp("--allow", ALLOW, "--manage-limits")

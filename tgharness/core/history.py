@@ -4,7 +4,8 @@ import hashlib
 import json
 
 from .errors import HarnessError
-from .views import fields_for, peer, project, sender
+from .views import fields_for, peer, project, sender, topic
+from .refs import format_ref
 
 
 def _cursor(scope, last_id):
@@ -57,6 +58,12 @@ async def history_page(app, args, account):
         budget = 256 * 1024
     if not 2 <= budget <= 1024 * 1024:
         raise HarnessError("INVALID_ARGUMENT", "Invalid data budget.", "Use --max-bytes 262144.")
+    owner = None
+    if args.get("refs"):
+        if scheduled or not view:
+            raise HarnessError("INVALID_ARGUMENT", "References require projected, non-scheduled history.",
+                               "Use --view brief and omit --scheduled.")
+        owner = (await app.get_me()).id
     rows, senders = [], {}
     page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
@@ -73,6 +80,10 @@ async def history_page(app, args, account):
             break
         if fields is not None:
             row = project(msg, fields)
+            if owner is not None:
+                if (isinstance(chat, int) and msg.chat.id != chat) or (rows and str(msg.chat.id) != meta["chat"]["id"]):
+                    raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
+                row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
             used += len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + bool(rows)
             if used > budget:
                 if not rows:

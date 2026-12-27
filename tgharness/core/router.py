@@ -7,6 +7,7 @@ from typing import Any
 from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
 from .history import token_options
+from .refs import uses_refs
 from .doctor import check_account, local_status, require_check
 from .errors import HarnessError
 from . import policy, review, receipts, limits
@@ -280,6 +281,8 @@ async def dispatch_request(
             account_names = [args["name"]]
 
         selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
+        if uses_refs(command, args) and (all_accounts or len(selected) != 1):
+            raise HarnessError("INVALID_ARGUMENT", "Message references require one account.", "Select --account NAME.")
         options = token_options(command, args)
         if options is not None:
             from . import budget

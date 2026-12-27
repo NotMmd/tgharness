@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from .refs import inspect_message
 from ..operations.dialogs import list_dialogs
 from ..operations.media import media_operation
 from ..operations.threads import browse_thread, probe_message
@@ -43,21 +44,26 @@ MESSAGE = CHAT + (("message_id", dict(type=int)),)
 
 BUDGET = (("--max-bytes", dict(type=int, help="total file budget, default 64 MiB, maximum 512 MiB")),)
 
+ADDRESS = (("chat_id", dict(help="Chat before message ID, or an m1 reference or t.me message link alone.")),
+           ("message_id", dict(type=int, nargs="?", help="Required with a chat; omit for a link or reference.")))
+
 OPERATIONS = {
+    "inspect": Operation("read one verified message and return a reusable account-bound ref", inspect_message,
+                         ADDRESS, "message", "inspect https://t.me/example/7/42"),
     "album": Operation("inspect visible album members without downloading", media_operation,
-                       MESSAGE, "message[]", "--view detail album @example 42"),
+                       ADDRESS, "message[]", "--view detail album @example 42"),
     "media_info": Operation("inspect file metadata without downloading", media_operation,
-                            MESSAGE, "media", "media-info @example 42", views=False),
+                            ADDRESS, "media", "media-info @example 42", views=False),
     "download": Operation("download one verified file under the downloads root", media_operation,
-                          MESSAGE + BUDGET + (("--file-name", dict(help="file name inside the download directory")),),
+                          ADDRESS + BUDGET + (("--file-name", dict(help="file name inside the download directory")),),
                           "file_receipt", "download @example 42", effect="local_write", views=False),
-    "download_album": Operation("download the visible members of one album", media_operation, MESSAGE + BUDGET,
+    "download_album": Operation("download the visible members of one album", media_operation, ADDRESS + BUDGET,
                                 "album_receipt", "download-album @example 42", effect="local_write", views=False),
     "topics": Operation("list forum topics", browse_thread, CHAT + (("--query", dict(default="")),) + PAGE,
                         "topic[]", "topics @example"),
     "thread": Operation("read a forum topic", browse_thread, CHAT + (("topic_id", dict(type=int)),) + PAGE,
                         "message[]", "thread @example 7"),
-    "replies": Operation("read discussion replies or the linked channel comments", browse_thread, MESSAGE + PAGE,
+    "replies": Operation("read discussion replies or the linked channel comments", browse_thread, ADDRESS + PAGE,
                          "message[]", "replies @example 42"),
     "probe_message": Operation("check visibility without assuming deletion", probe_message,
                                MESSAGE, "visibility", "probe-message @example 42", views=False),

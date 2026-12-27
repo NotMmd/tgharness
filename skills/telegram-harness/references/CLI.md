@@ -110,7 +110,7 @@ tgharness serve
 
 Starts one Unix-domain IPC server and owns one live PyroTGFork Client per enabled authorized account. The socket is mode `0600`.
 
-`--direct` opens a session only if the configured socket is absent. Do not open another client for a busy session. `--json` makes argument errors JSON on stdout, exit 2. `--view brief|detail` applies to history, context, dialogs, unread, mentions, pinned, search, search-global, topics, thread, replies and album. Place it before the command. `--compact` removes pretty JSON indentation. `--request-id` supplies an agent correlation ID echoed in `meta.request_id`.
+`--direct` opens a session only if the configured socket is absent. Do not open another client for a busy session. `--json` makes argument errors JSON on stdout, exit 2. `--view brief|detail` applies to history, inspect, context, dialogs, unread, mentions, pinned, search, search-global, topics, thread, replies and album. Place it before the command. `--compact` removes pretty JSON indentation. `--request-id` supplies an agent correlation ID echoed in `meta.request_id`.
 
 ## Account selectors
 
@@ -186,7 +186,9 @@ tgharness probe-message CHAT MESSAGE_ID
 ### History and message retrieval
 
 ```bash
-tgharness history CHAT [--limit N] [--min-id N] [--max-id N] [--reverse] [--scheduled] [--cursor CURSOR] [--fields LIST] [--max-bytes N] [--max-tokens N [--tokenizer o200k_base|cl100k_base]]
+tgharness inspect CHAT MESSAGE_ID
+tgharness inspect MESSAGE_LINK_OR_REF
+tgharness history CHAT [--refs] [--limit N] [--min-id N] [--max-id N] [--reverse] [--scheduled] [--cursor CURSOR] [--fields LIST] [--max-bytes N] [--max-tokens N [--tokenizer o200k_base|cl100k_base]]
 tgharness resolve MESSAGE_LINK
 tgharness context MESSAGE_LINK [--parents 0..8] [--around 0..10]
 tgharness get-messages MESSAGE_IDS [--chat CHAT] [--replies N]

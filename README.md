@@ -335,6 +335,19 @@ For formatted text or captions, `detail` includes `entities` with Telegram UTF-1
 
 No `--view` on `history` keeps the legacy payload, which can include private fields. With a view, use `meta.senders` to resolve `sender_id`. To continue, repeat the same account, chat, filters and order with `--cursor` set to `meta.next_cursor`. A full page alone says nothing about completeness. See the [JSON contract](skills/telegram-harness/references/JSON_PROTOCOL.md).
 
+### Reuse a message without a lookup database
+
+Use `inspect` for one message and `context` for the surrounding conversation. If you already know the chat and message ID, use them directly. Request `--refs` only for messages you plan to reuse:
+
+```bash
+tgharness --agent --account work inspect https://t.me/example/7/42
+tgharness --agent --account work history @example --refs --limit 5
+tgharness --agent --account work media-info m1:202:-1001234567890:42:7
+tgharness --agent --account work replies m1:202:-1001234567890:42:7
+```
+
+The IDs above are examples. Copy the returned `ref` unchanged. `inspect`, `replies`, `media-info`, `album`, `download` and `download-album` accept a chat and message ID, a Telegram message link or a portable reference. A reference contains numeric IDs, not message text or access rights. It survives a restart but does not switch accounts or grant download permission. CLI agent mode still excludes downloads. See [MCP](docs/mcp.md) for connection-local shortcuts.
+
 ### Optional token budget for history
 
 In the environment that executes the read (daemon for MCP/IPC, local environment for direct mode), install the `tokens` extra and explicitly prepare the public vocabulary once. For a checkout with MCP:

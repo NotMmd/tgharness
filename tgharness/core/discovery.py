@@ -4,6 +4,7 @@ import shlex
 
 from .errors import HarnessError
 from .operations import OPERATIONS
+from .refs import ADDRESS_OPS
 from .views import BRIEF, DETAIL
 
 # Canonical command names, not raw Client methods or aliases.
@@ -58,7 +59,8 @@ SAMPLES = {
     "doctor": ("doctor",), "account status": ("account status work",),
     "receipt": ("receipt 11111111111111111111111111111111",),
     "me": ("me",), "account list": ("account list",),
-    "history": ("--view brief history @example --limit 10", "--view detail history @example --fields id,text,entities"),
+    "history": ("--view brief history @example --limit 10", "--view detail history @example --fields id,text,entities",
+                "--view brief history @example --refs --limit 5"),
     "resolve": ("resolve https://t.me/example/42",),
     "context": ("--view detail context https://t.me/example/7/42 --parents 2 --around 1",),
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
@@ -204,6 +206,11 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name.replace("-", "_") in ADDRESS_OPS:
+        # CLI accepts one address or two positional arguments, never both.
+        inputs["if"] = {"properties": {"chat_id": {"pattern": r"^(?:m1:|(?:https://)?t\.me/)"}}}
+        inputs["then"] = {"not": {"required": ["message_id"]}}
+        inputs["else"] = {"required": ["message_id"]}
     if name == "limits-set":
         from .limits import OPTIONS
         for key, (_, low, high, _) in OPTIONS.items():
@@ -219,7 +226,8 @@ def schema(root, name):
     if name == "history":
         inputs["dependentRequired"] = {"fields": ["view"], "max_bytes": ["view"],
                                        "max_tokens": ["view"], "tokenizer": ["max_tokens"]}
-        inputs["not"] = {"required": ["cursor", "scheduled"], "properties": {"scheduled": {"const": True}}}
+        inputs["not"] = {"required": ["scheduled"], "properties": {"scheduled": {"const": True}},
+                         "anyOf": [{"required": ["cursor"]}, {"required": ["refs"], "properties": {"refs": {"const": True}}}]}
         extra["fields"] = {"brief": sorted(BRIEF), "detail": sorted(DETAIL)}
     output = spec.output if spec else RESULTS[name]
     caveat = NOTES.get(name, "")

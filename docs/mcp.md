@@ -66,6 +66,25 @@ For `tg_history`:
 
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
+### Reuse one message
+
+Use `tg_inspect` for one message. `tg_inspect`, `tg_replies`, `tg_media_info`, `tg_album` and enabled download tools accept **one** address style per call:
+
+```json
+{"account":"work","chat_id":"-1001234567890","message_id":42}
+```
+
+```json
+{"account":"work","ref":"m1:202:-1001234567890:42:7"}
+```
+
+A `t.me` message link also works as `ref`. Keep `account` explicit. `tg_history` defaults to ordinary IDs (lowest overhead). For unscheduled history choose at most one option:
+
+- `refs: true`: portable `m1:account_id:chat_id:message_id[:topic_id]` addresses. They work after restart without storing a mapping. `max_tokens` and `max_bytes` can include this extra field in the budget.
+- `short_refs: true`: prefer `msg_` shortcuts when shorter, only inside the current stdio bridge. No `max_tokens` in this mode. The bridge holds up to 256 aliases in memory for 15 minutes, evicting the least recently used first. It stores addresses, not message bodies. On `REF_EXPIRED`, re-read the original page or inspect the original link; never guess another shortcut.
+
+All addresses are selectors, not credentials. The server checks the current scope and validates the selected Telegram identity for `m1` references, including expanded shortcuts. Never switch accounts to work around a mismatch. Downloads still require an explicit `--download-mib` grant.
+
 ### Optional budget on `tg_history`
 
 ```json

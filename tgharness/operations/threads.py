@@ -45,7 +45,12 @@ def describe_topic(item, detail):
 
 async def browse_thread(app, command, args, account):
     count = window(args)
-    chat = await checked_chat(app, args["chat_id"])
+    source = None
+    if command == "replies" and "ref" in args:
+        from ..core.refs import target
+        chat, source, _ = await target(app, args)
+    else:
+        chat = await checked_chat(app, args["chat_id"])
     detail = args.get("view") == "detail"
     if command in ("topics", "thread") and not chat.is_forum:
         raise HarnessError("NOT_FORUM", "This chat is not a forum.", "Use replies for a message or channel post.")
@@ -70,13 +75,13 @@ async def browse_thread(app, command, args, account):
         root_chat, root_id = chat.id, mid
         extra = {"topic": describe_topic(obj, detail)}
     else:
-        mid = checked_id(args["message_id"])
+        mid = source.id if source is not None else checked_id(args["message_id"])
         if chat.type.name == "CHANNEL":
             root = await app.get_discussion_message(chat.id, mid)
             if not root or root.empty or not root.chat or root.chat.id == chat.id:
                 raise HarnessError("NO_DISCUSSION", "No linked discussion is visible.", "Check access to the group.")
         else:
-            root = await _fetch(app, chat.id, mid)
+            root = source if source is not None else await _fetch(app, chat.id, mid)
         from ..core.mcp_scope import check_chat
         check_chat(root.chat.id, args.get("_allowed"))
         root_chat, root_id = root.chat.id, root.id

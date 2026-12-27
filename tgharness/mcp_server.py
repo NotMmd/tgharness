@@ -3,7 +3,9 @@ import asyncio
 import json
 import logging
 import re
+import time
 import uuid
+from collections import OrderedDict
 
 from jsonschema import Draft202012Validator, validators
 from mcp import types
@@ -18,6 +20,7 @@ from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.ipc import send_ipc_command
 from .core.mcp_scope import READS, denied, check_chat
+from .core.refs import ADDRESS_OPS
 
 
 # Telegram IDs must be real integers even inside arrays (not JSON floats like 42.0).
@@ -67,10 +70,22 @@ def inputs_for(parser, key):
     if "chat_id" in props:
         props["chat_id"] = {"type": "string", "pattern": "^-?[1-9][0-9]{0,18}$",
                             "description": "Numeric chat ID as a string. Use tg_dialogs or tg_resolve."}
+    if key in ADDRESS_OPS:
+        for clause in ("if", "then", "else"):
+            inputs.pop(clause)  # Replace CLI positionals with the named MCP ref.
+        inputs["required"] = ["account"]
+        props["ref"] = {"type": "string", "minLength": 1, "maxLength": 160,
+                        "description": "m1 reference, same-bridge msg_ shortcut or t.me message link. Omit both IDs."}
+        props["message_id"].update(maximum=2147483647, description="Message number in chat_id. Omit with ref.")
+        inputs["oneOf"] = [{"required": ["chat_id", "message_id"], "not": {"required": ["ref"]}},
+                           {"required": ["ref"], "not": {"anyOf": [{"required": ["chat_id"]}, {"required": ["message_id"]}]}}]
     if "limit" in props:
         props["limit"].update(maximum=100, default=10, description="Page size; follow meta.next_cursor.")
     if key == "history":
         inputs["dependentRequired"] = {"tokenizer": ["max_tokens"]}
+        props["short_refs"] = {"type": "boolean", "description": "Prefer temporary msg_ refs for this connection (15 min, 256 entries). Omit refs, max_tokens and scheduled."}
+        inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
+                            "then": {"not": {"anyOf": [{"required": [k]} for k in ("refs", "max_tokens", "scheduled")]}}}]
         props["max_bytes"].update(default=32768, maximum=262144)
     if key in {"send", "upload"}:
         inputs.pop("allOf")
@@ -111,7 +126,7 @@ def catalog(scope, writes, download_mib, manage_limits=False):
         if key == "search_global" and not any("*" in ids for ids in scope.values()):
             continue
         inputs, text = inputs_for(parser, key)
-        single = {"resolve", "context", "probe_message", "media_info", "identity", "chat"}
+        single = {"resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
     if download_mib:
         for key in DOWNLOADS:
@@ -159,6 +174,29 @@ class Bridge:
         self.slots = asyncio.Semaphore(2)
         self.plans = {}  # bounded references only; never retain message bodies or file bytes
 
+        # One bridge per stdio connection. Numeric keys keep token counts low.
+        self.shortcuts = OrderedDict()
+        self.short_id = uuid.uuid4().int % 10**15
+
+    def shorten(self, account, ref):
+        self.short_id += 1
+        key = f"msg_{self.short_id:015d}"
+        self.shortcuts[key] = (account, ref, time.monotonic() + 900)
+        if len(self.shortcuts) > 256:
+            self.shortcuts.popitem(last=False)
+        return key
+
+    def expand(self, account, key):
+        entry = self.shortcuts.get(key)
+        if entry and entry[2] <= time.monotonic():
+            del self.shortcuts[key]
+            entry = None
+        if not entry or entry[0] != account:
+            raise failure("REF_EXPIRED", "Shortcut unavailable on this connection.",
+                          "Reopen the original link or use tg_history with refs=true.")
+        self.shortcuts.move_to_end(key)
+        return entry[1]
+
     async def listing_handler(self, ctx, params):
         return self.listing
 
@@ -185,6 +223,11 @@ class Bridge:
                 else:
                     data = await asyncio.to_thread(limits.status, path)
                 return envelope(data, request_id=rid, meta={"transport": "local", "operation": op, "account": account})
+            short_refs = op == "history" and args.pop("short_refs", False)
+            if short_refs:
+                args["refs"] = True
+            if args.get("ref", "").startswith("msg_"):
+                args["ref"] = self.expand(account, args["ref"])
             if "chat_id" in args:
                 check_chat(args["chat_id"], allowed)
                 args["chat_id"] = int(args["chat_id"])
@@ -215,6 +258,7 @@ class Bridge:
                               "Have the operator check permissions and start tgharness serve.")
             if op in DOWNLOADS:
                 args.setdefault("max_bytes", self.download_mib * 1024**2)
+                args["_allowed"] = allowed
                 command, wire = op, args
             elif op in {"send", "upload"}:
                 key = args.get("execute")
@@ -231,6 +275,11 @@ class Bridge:
                 raise failure("IPC_UNAVAILABLE", "Daemon unavailable.", "Start tgharness serve locally.")
             if reply["meta"].get("account", account if not reply["ok"] else None) != account:
                 raise denied()
+            if short_refs and reply["ok"]:
+                for row in reply["data"]:
+                    # Never enlarge a byte-bounded page for unusually small IDs.
+                    if len(row["ref"]) > 20:
+                        row["ref"] = self.shorten(account, row["ref"])
             if command in DOWNLOADS and reply["ok"]:
                 items = reply["data"]["files"] if command == "download_album" else [reply["data"]]
                 for item in items:

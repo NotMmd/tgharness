@@ -9,6 +9,7 @@ from .config import config
 from .errors import HarnessError, unknown_outcome
 from .gateway import error_envelope
 from .history import token_options
+from .refs import uses_refs
 from .operations import OPERATIONS
 
 FRAME_LIMIT = 2 * 1024 * 1024
@@ -20,6 +21,7 @@ SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
 # Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
 TOKEN_PREFIX = "scoped.tokens.v1."
+REF_PREFIX = "scoped.refs.v1."
 
 
 def _encode(value):
@@ -91,7 +93,10 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            request["command"] = wire.removeprefix(TOKEN_PREFIX if wire.startswith(TOKEN_PREFIX) else PREFIX)
+            for prefix in (REF_PREFIX, TOKEN_PREFIX, PREFIX):
+                if wire.startswith(prefix):
+                    request["command"] = wire.removeprefix(prefix)
+                    break
             handler_kwargs = {"request_id": request.get("request_id")}
             try:
                 params = inspect.signature(self.handler).parameters
@@ -156,6 +161,8 @@ async def send_ipc_command(
                            "Check the daemon and socket ownership.") from None
     try:
         prefix = TOKEN_PREFIX if token_options(command, args or {}) is not None else PREFIX
+        if uses_refs(command, args or {}):
+            prefix = REF_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})

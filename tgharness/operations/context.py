@@ -14,7 +14,7 @@ async def _fetch(app, chat_id, mid):
     return msg
 
 
-async def resolve(app, link, *, allowed=None):
+async def linked_message(app, link, *, allowed=None):
     from ..core.mcp_scope import check_chat
     ref, thread, mid = parse_link(link)
     if isinstance(ref, int):
@@ -28,7 +28,12 @@ async def resolve(app, link, *, allowed=None):
     msg = await _fetch(app, chat.id, mid)
     if thread is not None and thread != topic(msg):
         raise HarnessError("TOPIC_MISMATCH", "Topic ID does not match the message.", "Check the original topic link.")
-    target = present(chat=peer(chat), message_id=sid(mid), topic_id=sid(topic(msg)), link=msg.link)
+    return chat, msg
+
+
+async def resolve(app, link, *, allowed=None):
+    chat, msg = await linked_message(app, link, allowed=allowed)
+    target = present(chat=peer(chat), message_id=sid(msg.id), topic_id=sid(topic(msg)), link=msg.link)
     return target, msg
 
 

@@ -22,3 +22,33 @@ class DiscoveryCLI(OfflineCase):
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
         self.assertEqual([x["name"] for x in writes], ["send", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
+
+    def pipe(self, data, *flags, code=0):
+        opts = {k: v for k, v in self.options.items() if k not in ("stdin", "encoding")}
+        result = subprocess.run([*self.cli, "--agent", "--json", "--account", "work", "send", "@example",
+                                 *flags], input=data, timeout=TIMEOUT, **opts)
+        self.assertEqual(result.returncode, code, result.stdout)
+        self.assertEqual(result.stderr, b"")
+        import json
+        return json.loads(result.stdout)
+
+    def test_multiline_text(self):
+        self.configure()
+        text = "  سلام 👋\r\n--execute متن نیست؟\nخط دوم  \n"
+        result = self.pipe(text.encode(), "--text-stdin", "--dry-run")
+        self.assertEqual(result["data"]["effect"]["text"], text)
+        self.start_server()
+        other = self.pipe(text.encode(), "--text-stdin", "--dry-run")
+        self.assertEqual(other["data"]["effect"], result["data"]["effect"])
+        self.assertEqual(other["meta"]["transport"], "ipc")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_invalid_stdin_is_local(self):
+        for data in [b"", b" \n", b"PRIVATE\xff", b"x" * 4097, b"x" * 16385]:
+            output = self.pipe(data, "--text-stdin", "--dry-run", code=2)
+            self.assertEqual(output["error"]["code"], "INVALID_ARGUMENT")
+            self.assertNotIn("PRIVATE", str(output))
+        for flags in [("PRIVATE", "--text-stdin"), ()]:
+            output = self.pipe(b"hi", *flags, "--dry-run", code=2)
+            self.assertNotIn("PRIVATE", str(output))
+        self.assertFalse(self.config.exists())

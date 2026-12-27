@@ -204,7 +204,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     send = sub.add_parser("send", help="send a text message")
     send.add_argument("chat_id", type=_chat_id)
-    send.add_argument("text")
+    source = send.add_mutually_exclusive_group(required=True)
+    source.add_argument("text", nargs="?", help="plain text, or pipe UTF-8 with --text-stdin")
+    source.add_argument("--text-stdin", action="store_true", help="read up to 4096 characters exactly, including final newline")
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
@@ -271,6 +273,7 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
     for key in {
         "command",
         "agent",
+        "text_stdin",
         "direct",
         "compact",
         "json",
@@ -586,6 +589,17 @@ def main() -> None:
     if "setup" in sys.argv[1:] and any(arg.partition("=")[0] == "--api-hash" for arg in sys.argv[1:]):
         parser.error("Use the private setup prompt instead of --api-hash")
     namespace = parser.parse_args()
+    if getattr(namespace, "text_stdin", False):
+        if sys.stdin.isatty():
+            parser.error("argument --text-stdin: pipe UTF-8 instead of using a terminal")
+        try:
+            # The longest valid UTF-8 code point is four bytes. Do not normalize CRLF.
+            text = sys.stdin.buffer.read(4096 * 4 + 1).decode("utf-8")
+        except (UnicodeError, OSError):
+            parser.error("argument --text-stdin: expected valid UTF-8")
+        if not text.strip() or len(text) > 4096:
+            parser.error("argument --text-stdin: expected 1 to 4096 non-blank characters")
+        namespace.text = text
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))
     if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):
         parser.error("--view is not supported for this command")

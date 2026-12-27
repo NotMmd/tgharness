@@ -101,7 +101,8 @@ tgharness call send_message --params '{
 ## Download media from a known message
 
 ```bash
-tgharness download @chat 123 --file-name ./downloads/
+tgharness media-info @chat 123
+tgharness download @chat 123 --file-name report.pdf
 ```
 
 ## Iterate media as a stream

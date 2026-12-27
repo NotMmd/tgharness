@@ -252,6 +252,29 @@ No `--view` on `history` keeps the legacy payload, which can include private fie
 
 Use a matching CLI and daemon build. If an IPC response is lost, the CLI does not replay the operation directly. On `OUTCOME_UNKNOWN`, verify the destination before doing anything else. A request ID is for tracing, not deduplication.
 
+## Finding chats, replies and media
+
+Choose the account first. These examples use illustrative names and IDs. None of the commands below joins a chat, marks messages as read, or downloads an attachment.
+
+```bash
+tgharness --json --account work --view brief dialogs --folder all
+tgharness --json --account work unread --folder archive
+tgharness --json --account work mentions @example
+tgharness --json --account work pinned @example
+tgharness --json --account work --view brief search @example طرح --from-user @mina_test --topic 7 --media document --since 2025-01-02T03:30:00+03:30 --until 2025-01-03
+tgharness --json --account work search-global report --scope all
+tgharness --json --account work topics @example --query پروژه
+tgharness --json --account work thread @example 7
+tgharness --json --account work replies @channel 66
+tgharness --json --account work probe-message @example 42
+tgharness --json --account work --view detail album @example 42
+tgharness --json --account work media-info @example 42
+```
+
+For unread counts, check `meta.partial` before reporting a total. Pinned chats (`dialogs --pinned-only`) and pinned messages (`pinned CHAT`) are different. `mentions` includes read mentions too. A search result is identified by **both** `chat_id` and `id`. For channel comments, `meta.source` describes the post and `meta.root` identifies the discussion-group message. Forum topics use `thread` rather than `replies`.
+
+When a local copy is requested, inspect file metadata first. `download` and `download-album` stage and size-check the visible attachments before publishing files. Do not supply paths outside the configured download folder. A named file must not already exist. The default total budget is 64 MiB per account and can be set with `--max-bytes` up to 512 MiB. An album may have inaccessible members. See [CLI reference](skills/telegram-harness/references/CLI.md) for details, bounds and compatibility changes.
+
 ## Common Telegram operations
 
 ```bash

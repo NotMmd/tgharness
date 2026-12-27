@@ -225,3 +225,10 @@ A multi-account result uses one child envelope per selected identity:
 ```
 
 The parent `ok` becomes false if any child fails. Keep the child results: they show which identities succeeded and which failed.
+
+## Scoped lists and local receipts
+
+- For new list commands use `--limit 1..100` (default 20). `dialogs` and `search` without new filters or a view retain legacy objects. Choose `--view brief` explicitly to avoid raw objects. Message pages identify every row by `(chat_id, id)` and share `meta.chats` and `meta.senders`. Do not key global results by message ID alone.
+- Pass back the exact `meta.next_cursor` with the same account, command and filters. Cursors for scoped lists validate the previously seen prefix. They are not snapshots. A changed prefix yields `INVALID_CURSOR`; restart, then deduplicate. These lists scan a bounded prefix, not the whole account. Search, forum and reply windows inspect up to 1000 candidates per source. Dialogs use `--scan-limit` per folder. `meta.partial: true` or `has_more: null` means results cannot establish completeness. Increase the scan limit or narrow the query. `truncated` means a compact page hit its 512 KiB data budget, independent of item pagination. History has its own limits described above.
+- For a linked discussion trust `meta.root` for the actual discussion destination, not the source channel ID. Use `probe-message` to check visibility and `media-info` for attachment metadata. An album receipt verifies bytes for visible members only. Never route content marked protected through a different gateway to work around a refusal.
+- `DAEMON_OUTDATED` means the daemon did not recognize a scoped operation. Match the daemon to the client build before trying again. Do not open a second owner for the session.

@@ -335,6 +335,21 @@ For formatted text or captions, `detail` includes `entities` with Telegram UTF-1
 
 No `--view` on `history` keeps the legacy payload, which can include private fields. With a view, use `meta.senders` to resolve `sender_id`. To continue, repeat the same account, chat, filters and order with `--cursor` set to `meta.next_cursor`. A full page alone says nothing about completeness. See the [JSON contract](skills/telegram-harness/references/JSON_PROTOCOL.md).
 
+### Optional token budget for history
+
+In the environment that executes the read (daemon for MCP/IPC, local environment for direct mode), install the `tokens` extra and explicitly prepare the public vocabulary once. For a checkout with MCP:
+
+```bash
+uv sync --locked --extra mcp --extra tokens
+.venv/bin/python -m tgharness.core.budget prepare o200k_base
+.venv/bin/python -m tgharness.core.budget prepare cl100k_base
+.venv/bin/tgharness --agent --compact --account work --view brief history @example --max-tokens 450
+```
+
+Prepare only the encodings you need. Preparation can download public tiktoken ranks; reads never fetch a vocabulary or send text to a tokenizer service. Missing assets yield `TOKENIZER_UNAVAILABLE` before a Telegram read. Re-prepare after recreating the environment. Without the flag there is no tokenizer import. An older daemon must be upgraded before budgeted requests.
+
+`--max-tokens` (1..262144, one account, `--view brief` or `detail`) counts the entire compact JSON **success** envelope, not just the messages. Use `--tokenizer cl100k_base` to override `o200k_base`. Check `meta.tokens`, `meta.tokenizer`, `meta.token_scope`, and `meta.next_cursor`. The budget excludes error responses, indentation, the final newline and host-specific framing. It is not a billing estimate for a different model. `--max-bytes` still independently caps the data array. Neither setting splits a message. For `ITEM_TOO_LARGE` or `BUDGET_TOO_SMALL`, increase the budget or narrow fields without advancing the cursor. Scheduled history cannot resume. Paging the entire chat may cost more overall because each page repeats metadata.
+
 Use a matching CLI and daemon build. If an IPC response is lost, the CLI does not replay the operation directly. On `OUTCOME_UNKNOWN`, verify the destination before doing anything else. A request ID is for tracing, not deduplication.
 
 ## Finding chats, replies and media

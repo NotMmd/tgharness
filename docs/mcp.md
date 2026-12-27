@@ -66,6 +66,14 @@ For `tg_history`:
 
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
+### Optional budget on `tg_history`
+
+```json
+{"account":"work","chat_id":"-1001234567890","max_tokens":450,"tokenizer":"o200k_base"}
+```
+
+The daemon needs [local tokenizer setup](../README.md#optional-token-budget-for-history). MCP defaults to `brief`. Only pass `tokenizer` alongside `max_tokens` (1..262144). `meta.tokens` counts the compact JSON success envelope in `structuredContent`, including metadata. The MCP text fallback, protocol and host conversation are outside this budget. Follow `meta.next_cursor` with the same scope. If the first message cannot fit, keep your cursor and increase the budget; never infer that the chat is empty.
+
 ### Write lifecycle
 
 Call `tg_send` or `tg_upload` without `execute` to preview. Check account, sender, numeric destination, topic, reply and exact content. A `pending` result is **not sent**. The operator reviews on a separate private terminal using `tgharness approve PLAN_ID`. In reviewed mode only, repeat the identical tool inputs with `execute` set to that plan ID, once. Plans expire in five minutes. `tg_receipt` needs the original account, chat ID and plan ID. The bridge remembers up to 128 plan references on the current connection, never the message or file body. On reconnect use the operator CLI `tgharness receipt PLAN_ID`. If a response is lost, timed out, unverified or unknown, inspect the receipt and destination; never send again automatically. Only `verified` means the readback matched.

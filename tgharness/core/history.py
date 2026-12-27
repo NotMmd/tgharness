@@ -13,13 +13,28 @@ def _cursor(scope, last_id):
     return f"h1.{last_id}.{key}"
 
 
+def token_options(command, args):
+    if command == "mcp_read" and args.get("op") == "history":
+        args = args.get("inputs", {})
+    elif command != "history":
+        return None
+    if args.get("max_tokens") is not None or args.get("tokenizer") is not None:
+        return args
+    return None
+
+
+def cursor_scope(account, args):
+    return (account, args["chat_id"], args.get("min_id", 0), args.get("max_id", 0),
+            args.get("reverse", False), args.get("is_scheduled", False))
+
+
 async def history_page(app, args, account):
     chat = args["chat_id"]
     limit = args.get("limit", 20)
     low, high = args.get("min_id", 0), args.get("max_id", 0)
     reverse = args.get("reverse", False)
     scheduled = args.get("is_scheduled", False)
-    scope = (account, chat, low, high, reverse, scheduled)
+    scope = cursor_scope(account, args)
     cursor = args.get("cursor")
     if cursor is not None:
         parts = cursor.split(".") if isinstance(cursor, str) else []
@@ -43,6 +58,7 @@ async def history_page(app, args, account):
     if not 2 <= budget <= 1024 * 1024:
         raise HarnessError("INVALID_ARGUMENT", "Invalid data budget.", "Use --max-bytes 262144.")
     rows, senders = [], {}
+    page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
     meta = {"collect_limit": limit, "truncated": False, "has_more": False, "next_cursor": None}
     if view:
@@ -72,6 +88,11 @@ async def history_page(app, args, account):
             row = msg
         rows.append(row)
         last_id = msg.id
+        if page_ids is not None:
+            page_ids.append(last_id)
+    if page_ids is not None:
+        # Even a text-only projection needs the last retained Telegram ID for paging.
+        meta["_page_ids"] = page_ids
     if senders:
         meta["senders"] = senders
     meta["collected"] = len(rows)

@@ -20,6 +20,7 @@ class ContextTests(OfflineCase):
             self.assertEqual(self.invoke("resolve", url, code=1)["error"]["code"], code)
 
     def test_partial_context_direct_and_daemon(self):
+        (self.home / "context-gap").touch()
         args = ("--json", "--view", "detail", "context", "https://t.me/example/7/42",
                 "--parents", "3", "--around", "2")
         direct = self.invoke("--direct", *args)

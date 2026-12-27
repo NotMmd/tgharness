@@ -8,7 +8,7 @@ import unittest
 class Imports(unittest.TestCase):
     def test_base_lazy(self):
         snippet = "from tgharness.cli import build_parser; import sys; build_parser(); "
-        snippet += "assert 'mcp' not in sys.modules and 'pyrogram' not in sys.modules"
+        snippet += "assert not {'mcp', 'pyrogram', 'tiktoken'} & sys.modules.keys()"
         with tempfile.TemporaryDirectory() as home:
             result = subprocess.run([sys.executable, "-I", "-c", snippet], cwd=home, env={"HOME": home},
                                     capture_output=True, timeout=20)

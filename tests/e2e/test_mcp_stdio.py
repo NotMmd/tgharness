@@ -102,6 +102,33 @@ class Wire(OfflineCase):
         self.assertIsNone(bad["data"])
         self.assertNotIn("PRIVATE", str(self.tool("context", **args, extra="PRIVATE")))
 
+    def test_token_budget_on_wire(self):
+        from pathlib import Path
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        ref = dict(account="work", chat_id=CHAT)
+        for invalid in ({"tokenizer": "o200k_base"}, {"max_tokens": True}, {"max_tokens": 0},
+                        {"max_tokens": 200, "tokenizer": "remote"}):
+            self.assertEqual(self.tool("history", **ref, **invalid)["error"]["code"], "INVALID_ARGUMENT")
+        self.assertEqual(self.tool("history", account="work", chat_id="12", max_tokens=500)["error"]["code"],
+                         "ACCESS_DENIED")
+        result = self.tool("history", **ref, max_tokens=500, tokenizer="cl100k_base")
+        if not (Path(sys.prefix) / "share/tgharness/cl100k_base.json").exists():
+            self.assertEqual(result["error"]["code"], "TOKENIZER_UNAVAILABLE")
+            return
+        from tgharness.core.budget import encoding
+        self.assertTrue(result["ok"], result)
+        meta = result["meta"]
+        self.assertEqual((meta["operation"], meta["tokenizer"], meta["token_scope"]),
+                         ("history", "cl100k_base", "compact_envelope"))
+        serialized = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        self.assertEqual(len(encoding("cl100k_base").encode_ordinary(serialized)), meta["tokens"])
+        self.assertLessEqual(meta["tokens"], 500)
+        self.assertTrue(meta["next_cursor"])
+        next_page = self.tool("history", **ref, cursor=meta["next_cursor"], max_tokens=500)
+        self.assertEqual(int(next_page["data"][0]["id"]), int(result["data"][-1]["id"]) - 1)
+
     def test_agent_limit_controls(self):
         self.configure()
         self.open_mcp("--allow", ALLOW, "--manage-limits")

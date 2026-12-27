@@ -245,6 +245,9 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--scheduled", action="store_true")
     history.add_argument("--fields", help="comma-separated fields from the chosen view")
     history.add_argument("--max-bytes", type=int, help="compact UTF-8 data budget for a projected page")
+    history.add_argument("--max-tokens", type=int, help="compact response tokens incl. metadata (one account; CLI requires --view)")
+    history.add_argument("--tokenizer", choices=("o200k_base", "cl100k_base"),
+                         help="local encoding for --max-tokens (default: o200k_base)")
     history.add_argument("--cursor", help="resume with the same account, chat and filters")
 
     get_messages = sub.add_parser("get-messages", help="get one or more messages")

@@ -70,7 +70,7 @@ def inputs_for(parser, key):
     if "limit" in props:
         props["limit"].update(maximum=100, default=10, description="Page size; follow meta.next_cursor.")
     if key == "history":
-        inputs.pop("dependentRequired", None)
+        inputs["dependentRequired"] = {"tokenizer": ["max_tokens"]}
         props["max_bytes"].update(default=32768, maximum=262144)
     if key in {"send", "upload"}:
         inputs.pop("allOf")

@@ -88,7 +88,7 @@ NOTES = {
     "media-info": "Inspect size and protected-content status before requesting a file. This does not save files.",
     "replies": "A channel discussion can have a different chat and root ID. Inspect meta.root.",
     "thread": "For comments on a post, use replies instead of guessing a forum topic.",
-    "history": "Use brief for scanning and detail for links or formatting. Keep account, chat and filters fixed when paging.",
+    "history": "Use brief for scanning, detail for formatting. Optional max_tokens covers the compact JSON envelope. Keep account, chat and filters fixed.",
     "context": "Use this instead of separate history calls for a link. Inspect meta.partial and data.unavailable for gaps.",
     "resolve": "Use before acting on an unfamiliar link. Use context for surrounding messages.",
     "account status": "A session file does not prove authorization. Only --check contacts Telegram; ask permission first.",
@@ -100,7 +100,8 @@ NOTES = {
     "get-messages": "Prefer context for an unfamiliar link. Message IDs are scoped to a chat.",
     "dialogs": "Use folder to limit scope. Check meta for incomplete scans.",
 }
-BOUNDS = {"parents": (0, 8), "around": (0, 10), "scan_limit": (1, 2000), "max_bytes": (2, 1048576)}
+BOUNDS = {"parents": (0, 8), "around": (0, 10), "scan_limit": (1, 2000), "max_bytes": (2, 1048576),
+          "max_tokens": (1, 262144)}
 HELP = {
     "effect": "Local by default, Telegram reads, or actions requiring a reviewed plan.",
     "name": "Exact configured account alias, not a Telegram username.",
@@ -216,7 +217,8 @@ def schema(root, name):
             inputs["allOf"].append(_either("text", "text_stdin"))
     extra = {}
     if name == "history":
-        inputs["dependentRequired"] = {"fields": ["view"], "max_bytes": ["view"]}
+        inputs["dependentRequired"] = {"fields": ["view"], "max_bytes": ["view"],
+                                       "max_tokens": ["view"], "tokenizer": ["max_tokens"]}
         inputs["not"] = {"required": ["cursor", "scheduled"], "properties": {"scheduled": {"const": True}}}
         extra["fields"] = {"brief": sorted(BRIEF), "detail": sorted(DETAIL)}
     output = spec.output if spec else RESULTS[name]

@@ -8,6 +8,7 @@ from typing import Any, Awaitable, Callable
 from .config import config
 from .errors import HarnessError, unknown_outcome
 from .gateway import error_envelope
+from .history import token_options
 from .operations import OPERATIONS
 
 FRAME_LIMIT = 2 * 1024 * 1024
@@ -17,6 +18,8 @@ SCOPED = set(OPERATIONS) | {"history", "context", "get_messages", "account_statu
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
+# Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
+TOKEN_PREFIX = "scoped.tokens.v1."
 
 
 def _encode(value):
@@ -87,7 +90,8 @@ class HarnessIPCServer:
             if not isinstance(parsed, dict) or not line.endswith(b"\n"):
                 raise ValueError("Malformed IPC request")
             request = parsed
-            request["command"] = request.get("command", "").removeprefix(PREFIX)
+            wire = request.get("command", "")
+            request["command"] = wire.removeprefix(TOKEN_PREFIX if wire.startswith(TOKEN_PREFIX) else PREFIX)
             handler_kwargs = {"request_id": request.get("request_id")}
             try:
                 params = inspect.signature(self.handler).parameters
@@ -151,7 +155,8 @@ async def send_ipc_command(
         raise HarnessError("IPC_UNAVAILABLE", "Cannot connect to the configured socket.",
                            "Check the daemon and socket ownership.") from None
     try:
-        wire_name = PREFIX + command if command in SCOPED else command
+        prefix = TOKEN_PREFIX if token_options(command, args or {}) is not None else PREFIX
+        wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})
         if len(frame) > FRAME_LIMIT:

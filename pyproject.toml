@@ -38,6 +38,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+tokens = ["tiktoken>=0.14,<0.15"]
 mcp = ["mcp>=2.4.1,<2.5; python_version >= '3.11'", "jsonschema>=4.24,<5; python_version >= '3.11'"]
 
 [project.urls]

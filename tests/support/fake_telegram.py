@@ -235,11 +235,13 @@ class OfflineClient:
             return
         if chat_id in ("@example", -1001234567890):
             ids = [i for i in range(30, 50) if i > min_id and (not max_id or i < max_id)]
-            if max_id == 42:  # deleted and off-topic entries do not count as parents
+            # A cursor is not a data mutation. Only the gap scenario has a deleted parent.
+            gap = Path("context-gap").exists()
+            if gap and 40 in ids:
                 ids.remove(40)
             for mid in sorted(ids, reverse=not reverse)[:limit]:
                 msg = rich_message(mid)
-                if max_id == 42 and mid == 39:
+                if gap and mid == 39:
                     msg.message_thread_id = 9
                 yield msg
             return

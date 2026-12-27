@@ -6,6 +6,7 @@ from typing import Any
 
 from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
+from .history import token_options
 from .doctor import check_account, local_status, require_check
 from .errors import HarnessError
 from . import policy, review, receipts, limits
@@ -279,6 +280,15 @@ async def dispatch_request(
             account_names = [args["name"]]
 
         selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
+        options = token_options(command, args)
+        if options is not None:
+            from . import budget
+            encoder = await asyncio.to_thread(budget.validate, options, len(selected))
+            result = await _dispatch_one(pool, selected[0], command, args, request_id=rid)
+            if not result["ok"]:
+                return result
+            return await asyncio.to_thread(budget.fit, result, options, selected[0], encoder,
+                                           "ipc" if pool.persistent else "direct")
         if len(selected) == 1:
             return await _dispatch_one(pool, selected[0], command, args, request_id=rid)
         return await _dispatch_batch(pool, selected, command, args, request_id=rid)

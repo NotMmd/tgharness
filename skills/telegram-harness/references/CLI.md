@@ -186,7 +186,7 @@ tgharness probe-message CHAT MESSAGE_ID
 ### History and message retrieval
 
 ```bash
-tgharness history CHAT [--limit N] [--min-id N] [--max-id N] [--reverse] [--scheduled] [--cursor CURSOR] [--fields LIST] [--max-bytes N]
+tgharness history CHAT [--limit N] [--min-id N] [--max-id N] [--reverse] [--scheduled] [--cursor CURSOR] [--fields LIST] [--max-bytes N] [--max-tokens N [--tokenizer o200k_base|cl100k_base]]
 tgharness resolve MESSAGE_LINK
 tgharness context MESSAGE_LINK [--parents 0..8] [--around 0..10]
 tgharness get-messages MESSAGE_IDS [--chat CHAT] [--replies N]

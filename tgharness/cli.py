@@ -316,9 +316,17 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--scope", required=True, choices=("self", "everyone"),
                         help="self: private/basic chats only; everyone: your own message only.")
 
-    for action in (send, media, upload, rich, send_album, react, change, remove):
+    relay = sub.add_parser("forward-message", help="review forwarding one message with Telegram attribution")
+    duplicate = sub.add_parser("copy-message", help="review sending one copy without the forward header")
+    for action in (relay, duplicate):
+        action.add_argument("chat_id", type=_chat_id, metavar="DEST", help="Destination chat ID or @username.")
+        action.add_argument("from_chat_id", type=_chat_id, metavar="SOURCE", help="Source chat ID or @username.")
+        action.add_argument("message_id", type=int, help="One message ID in SOURCE.")
+        action.add_argument("--silent", dest="disable_notification", action="store_true")
+
+    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
-        review_args = action.add_mutually_exclusive_group(required=action in (rich, send_album, react, change, remove))
+        review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 

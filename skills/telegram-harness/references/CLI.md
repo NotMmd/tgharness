@@ -82,6 +82,23 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Forward or copy one message
+
+Give the **destination first**, then the source and its message ID. These commands preview different actions. Do not run both for the same request.
+
+```bash
+# Preserve Telegram attribution, subject to the author's privacy settings.
+tgharness --agent --json --account work forward-message @example -77 81 --topic 7 --dry-run
+# Omit the forward header. Names, links and filenames in the content remain visible.
+tgharness --agent --json --account work copy-message @example -77 81 --dry-run
+```
+
+Check both numeric chat IDs, source author, text or caption, formatting, file metadata and `attribution` before local approval. `--topic` selects the destination topic; `--silent` requests a silent notification. After separate approval, replace `--dry-run` with `--execute PLAN_ID` once. The account must be able to read the source and post to the destination. Telegram makes the final access decision.
+
+Both commands use Telegram's native forwarding API for a single original text, photo or document. They never download, re-upload or rebuild a rejected message. Protected or ephemeral content, nested forwards, albums, rich blocks, polls and unsupported attachments are refused. A changed source needs fresh review. Telegram cannot make that last check and submission atomic.
+
+A verified receipt requires a matched destination ID, a fresh read of the content and the expected header state. It does not confirm recipient delivery, visibility of the author's profile, or anonymity. If the outcome is unknown or unverified, inspect the receipt and destination; never switch modes or retry automatically.
+
 ## Review an edit or deletion
 
 Use one account, one chat and one message ID. These examples only create plans:
@@ -351,7 +368,9 @@ tgharness edit CHAT MESSAGE_ID TEXT
 tgharness delete CHAT MESSAGE_IDS [--local-only] [--scheduled]
 ```
 
-### Forward / copy
+### Forward / copy (interactive operator only)
+
+Agents use [reviewed transfers](#forward-or-copy-one-message), not the following legacy commands.
 
 ```bash
 tgharness forward TO_CHAT FROM_CHAT MESSAGE_IDS [--silent]

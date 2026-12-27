@@ -17,7 +17,7 @@ def check_command(command, *, interactive=False, agent=False):
     if not agent and command in {"serve", "emoji", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
-                       "Use edit-message, delete-message, react, send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
+                       "Use commands --effect reviewed_write and --dry-run for review. Do not bypass the policy.")
 
 
 def single_account(cfg, names, all_accounts):
@@ -92,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if operation not in {"forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -111,6 +111,9 @@ async def prepare(cfg, app, name, args):
         if any(x and x >= 2**31 for x in (reply, topic)):
             raise invalid()
         manifest, payloads = await asyncio.to_thread(send_album.stage, cfg, args.get("items"))
+    if operation in ("forward_message", "copy_message"):
+        from ..operations import transfer
+        transfer.validate(args)
     user = await app.get_me()
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
@@ -132,6 +135,8 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation in ("forward_message", "copy_message"):
+        return await transfer.prepare(app, effect, args, chat)
     if operation in {"edit_message", "delete_message"}:
         from ..operations import mutations
         return await mutations.prepare(app, effect, args)

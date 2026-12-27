@@ -69,7 +69,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] in {"edit_message", "delete_message"}:
+        if effect["operation"] in ("forward_message", "copy_message"):
+            from ..operations import transfer
+            await transfer.execute(app, effect, content, data)
+            mid = None
+        elif effect["operation"] in {"edit_message", "delete_message"}:
             from ..operations import mutations
             await mutations.execute(app, effect, content, data)
             mid = None
@@ -127,6 +131,9 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     if effect["operation"] in {"edit_message", "delete_message"}:
         error = HarnessError(error.code, "Message change could not be verified.",
                              "Check the receipt and original chat. Do not repeat the action.")
+    if effect["operation"] in ("forward_message", "copy_message"):
+        error = HarnessError(error.code, "Transfer or attribution could not be verified.",
+                             "Inspect the receipt and destination. Do not repeat the transfer.")
     result = error_envelope(error, request_id=rid, operation=effect["operation"])
     result["meta"].update(meta)
     result["data"] = data

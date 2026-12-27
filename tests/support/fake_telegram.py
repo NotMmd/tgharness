@@ -8,6 +8,73 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def transfer_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions, raw.types
+    if isinstance(query, f.users.GetFullUser):
+        assert query.id.user_id == 73
+        full = r.UserFull(id=73, settings=r.PeerSettings(), notify_settings=r.PeerNotifySettings(),
+                          common_chats_count=0, noforwards_my_enabled=Path("my-protection").exists(),
+                          noforwards_peer_enabled=Path("peer-protection").exists(), blocked=Path("blocked").exists(),
+                          send_paid_messages_stars=2 if Path("paid").exists() else None)
+        return TLObject.read(BytesIO(r.users.UserFull(full_user=full, users=[r.User(id=73)], chats=[]).write()))
+    if isinstance(query, f.messages.ForwardMessages):
+        buf = BytesIO(query.write())
+        q = TLObject.read(buf)
+        assert not buf.read() and q.from_peer.chat_id == 77 and q.to_peer.channel_id == 1234567890
+        assert q.id == [81] and len(q.random_id) == 1 and not q.allow_paid_stars and not q.allow_paid_floodskip
+        assert q.top_msg_id in (7, None)
+        with Path("writes").open("a") as log:
+            print("copy" if q.drop_author else "forward", file=log)
+        if Path("transfer-timeout").exists():
+            raise TimeoutError
+        app.transferred = q
+        updates = [r.UpdateMessageID(id=999, random_id=q.random_id[0] + 1)]
+        if not Path("no-map").exists():
+            updates.append(r.UpdateMessageID(id=91, random_id=q.random_id[0]))
+        return TLObject.read(BytesIO(r.Updates(updates=updates, users=[], chats=[], date=110, seq=1).write()))
+    assert len(query.id) == 1 and isinstance(query.id[0], r.InputMessageID)
+    mid = query.id[0].id
+    source = mid == 81
+    header = reply = None
+    if source:
+        assert isinstance(query, f.messages.GetMessages)
+        Path("source-read").touch()
+        peer = r.PeerChat(chat_id=78 if Path("wrong-source").exists() else 77)
+    else:
+        assert mid == 91 and query.channel.channel_id == 1234567890
+        peer = r.PeerChannel(channel_id=1234567890)
+        if app.transferred.top_msg_id:
+            reply = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=app.transferred.top_msg_id)
+        if bool(app.transferred.drop_author) == Path("bad-header").exists():
+            header = r.MessageFwdHeader(from_id=r.PeerUser(user_id=91), date=100)
+    media = None
+    if Path("photo").exists():
+        photo = r.Photo(id=888 if not source and Path("swapped").exists() else 777, access_hash=2,
+                        file_reference=b"private", date=100, sizes=[], dc_id=1)
+        media = r.MessageMediaPhoto(photo=photo)
+    if Path("document").exists():
+        doc = r.Document(id=780, access_hash=3, file_reference=b"private", date=100, mime_type="text/plain",
+                         size=15, dc_id=1, attributes=[r.DocumentAttributeFilename(file_name="note.txt")])
+        media = r.MessageMediaDocument(document=doc)
+    sender = 91 if source or Path("other-sender").exists() else 202
+    msg = r.Message(id=mid, peer_id=peer, from_id=r.PeerUser(user_id=sender),
+                    out=not source, date=100 if source else 110,
+                    message="changed" if Path("changed").exists() else "سلام 🌱",
+                    entities=[r.MessageEntityBold(offset=0, length=4)],
+                    noforwards=source and Path("protected-message").exists())
+    if reply is not None:
+        msg.reply_to = reply
+    if header is not None:
+        msg.fwd_from = header
+    if media is not None:
+        msg.media = media
+    rows: list[raw.base.Message] = [r.MessageEmpty(id=mid)] if source and Path("missing-source").exists() else [msg]
+    return TLObject.read(BytesIO(r.messages.Messages(messages=rows, chats=[], users=[], topics=[]).write()))
+
+
 def mutation_rpc(query):
     from io import BytesIO
     from pyrogram import raw
@@ -429,6 +496,10 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.ForwardMessages, raw.functions.users.GetFullUser)) or (
+                isinstance(query, (raw.functions.messages.GetMessages, raw.functions.channels.GetMessages))
+                and query.id[0].id in (81, 91)):
+            return transfer_rpc(self, query)
         if isinstance(query, (raw.functions.messages.GetMessages, raw.functions.channels.GetMessages,
                               raw.functions.messages.EditMessage, raw.functions.messages.DeleteMessages,
                               raw.functions.channels.DeleteMessages)):
@@ -491,7 +562,8 @@ class OfflineClient:
     async def get_chat(self, chat_id, *, force_full=True):
         if chat_id == -77:
             from pyrogram import types as t, enums as e
-            return t.Chat(id=-77, type=e.ChatType.GROUP, title="Basic")
+            return t.Chat(id=-77, type=e.ChatType.GROUP, title="Basic",
+                          has_protected_content=Path("protected-chat").exists())
         if chat_id in ("@person", 73):
             from pyrogram import types as t, enums as e
             return t.Chat(id=73, type=e.ChatType.PRIVATE, first_name="مینا", username="person",

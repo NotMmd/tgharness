@@ -25,12 +25,17 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_edit_message", "tg_delete_message", "tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
+        writes = {"tg_forward_message", "tg_copy_message", "tg_edit_message", "tg_delete_message", "tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 41)
+        self.assertEqual(len(full.tools), 43)
+        for name in ("tg_forward_message", "tg_copy_message"):
+            transfer = Validator(full.tools[name].input_schema)
+            self.assertTrue(transfer.is_valid(dict(account="work", chat_id="1", from_chat_id="-77", message_id=1)))
+            self.assertFalse(transfer.is_valid(dict(account="work", chat_id="1", from_chat_id="@example", message_id=1)))
+            self.assertNotIn("execute", Bridge(["work:1"], "preview").tools[name].input_schema["properties"])
         for key in ("tg_edit_message", "tg_delete_message"):
             self.assertTrue(full.tools[key].annotations.destructive_hint)
             self.assertNotIn("execute", Bridge(["work:1"], "preview").tools[key].input_schema["properties"])

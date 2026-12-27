@@ -32,6 +32,8 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "forward-message": "Review one native forward with source attribution; destination first.",
+    "copy-message": "Review one native copy without the forward header; destination first.",
     "edit-message": "Review replacing your plain text after comparing before and after.",
     "delete-message": "Review deleting one message for self or everyone; no implicit scope.",
     "react": "Review adding, replacing or removing your own reaction. No paid reactions.",
@@ -76,6 +78,8 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "forward-message": ("forward-message @example -77 81 --topic 7 --dry-run",),
+    "copy-message": ("copy-message @example -77 81 --dry-run",),
     "edit-message": ("edit-message @example 71 'Updated text' --dry-run",),
     "delete-message": ("delete-message -77 71 --scope self --dry-run",),
     "react": ("react @example 42 set 🔥 --dry-run",),
@@ -85,6 +89,8 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "forward-message": "pending plan or content and attribution receipt",
+    "copy-message": "pending plan or content and header removal receipt",
     "edit-message": "pending plan or exact text readback receipt",
     "delete-message": "pending plan or acknowledgement and local visibility receipt",
     "react": "pending plan or receipt verifying own reactions",
@@ -101,6 +107,8 @@ RESULTS = {
 }
 NOTES = {
     "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
+    "forward-message": "Check both peers. Never switch to copy if protected or denied.",
+    "copy-message": "Removes the forward header only. The body can still identify the author.",
     "edit-message": "Plain text only. A changed message invalidates approval; preview again.",
     "delete-message": "self is unavailable in channels and supergroups. Never infer remote visibility or retry.",
     "react": "set replaces all your ordinary choices. Use reactions to check current limits.",
@@ -216,7 +224,7 @@ def _field(action, position, name):
         prop.update(minimum=1, maximum=1000 if name == "history" else 100)
     if key in {"topic", "topic_id", "message_id", "reply_to_message_id"}:
         prop["minimum"] = 1
-        if name in {"edit-message", "delete-message"}:
+        if name in {"edit-message", "delete-message", "forward-message", "copy-message"}:
             prop["maximum"] = 2147483647
     if key in {"plan_id", "execute"}:
         prop["pattern"] = "^[0-9a-f]{32}$"

@@ -171,6 +171,14 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
 
+    def test_transfer_cost(self):
+        for op in ("forward_message", "copy_message"):
+            args = dict(operation=op, topic=7)
+            self.assertEqual(limits.cost("agent_write", args), 7)
+            args.update(execute="x")
+            self.assertEqual(limits.cost("agent_write", args), 1)
+            self.assertEqual(limits.review_reads(args), 8)
+
     def test_mutation_cost(self):
         for op in ("edit_message", "delete_message"):
             args = dict(operation=op)

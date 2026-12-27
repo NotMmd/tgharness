@@ -20,7 +20,8 @@ class DiscoveryCLI(OfflineCase):
         filtered = self.invoke("--json", "commands", "search", "--effect", "read")
         self.assertTrue({"search", "search-global"} <= {s["name"] for s in filtered["data"]})
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
-        self.assertEqual([x["name"] for x in writes], ["delete-message", "edit-message", "react", "send", "send-album", "send-media", "send-rich", "upload"])
+        self.assertEqual([x["name"] for x in writes], ["copy-message", "delete-message", "edit-message",
+                                                       "forward-message", "react", "send", "send-album", "send-media", "send-rich", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
 
     def pipe(self, data, *flags, code=0):
@@ -97,7 +98,7 @@ class DiscoveryCLI(OfflineCase):
         self.start_server()
         # Exercise all examples in one minute on this isolated account. Run the
         # policy-changing example last so it cannot shrink the fixture budget.
-        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "90")
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")
         parser = build_parser()
         for name in sorted(catalog(), key=lambda name: name == "limits-set"):
             for item in examples(parser, name):

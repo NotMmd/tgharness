@@ -27,6 +27,9 @@ from .core.refs import ADDRESS_OPS, SEARCH_OPS
 StrictValidator = validators.extend(Draft202012Validator, type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
     "integer", lambda _, value: type(value) is int))
 
+REVIEWED = {"copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
+            "upload", "send_rich", "send_media", "send_album"}
+
 LOCAL = {"status": "Check local daemon socket state and permissions. This does not verify login.",
          "accounts": "List enabled account aliases and chat grants. Use an exact alias, never infer a default."}
 
@@ -91,7 +94,10 @@ def inputs_for(parser, key):
             "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
         inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
                             "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
-    if key in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if "from_chat_id" in props:
+        props["from_chat_id"] = dict(props["chat_id"], description="Granted numeric source chat ID as a string.")
+        props["chat_id"]["description"] = "Granted numeric destination chat ID as a string."
+    if key in REVIEWED:
         inputs.pop("allOf")
         props.pop("dry_run")
         if key == "send":
@@ -169,7 +175,9 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("edit_message", "replacing your plain text; changed versions invalidate approval"),
+        for key, subject in (("forward_message", "one forward preserving attribution; both chats must be granted"),
+                             ("copy_message", "one copy removing the forward header, not names in the body; both grants required"),
+                             ("edit_message", "replacing your plain text; changed versions invalidate approval"),
                              ("delete_message", "a single deletion; self only in private/basic chats, everyone only for own messages"),
                              ("react", "your selected reaction; set replaces non-paid choices, no Stars"),
                              ("send", "a plain text message or reply"),
@@ -272,9 +280,10 @@ class Bridge:
                 args["refs"] = True
             if args.get("ref", "").startswith("msg_"):
                 args["ref"] = self.expand(account, args["ref"])
-            if "chat_id" in args:
-                check_chat(args["chat_id"], allowed)
-                args["chat_id"] = int(args["chat_id"])
+            for field in ("chat_id", "from_chat_id"):
+                if field in args:
+                    check_chat(args[field], allowed)
+                    args[field] = int(args[field])
             if op == "search_global" and "*" not in allowed:
                 raise denied()
             props = self.tools["tg_" + op].input_schema["properties"]
@@ -323,7 +332,7 @@ class Bridge:
                     args["_inline"] = True
                 args["_allowed"] = allowed
                 command, wire = op, args
-            elif op in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
+            elif op in REVIEWED:
                 key = args.get("execute")
                 if self.writes not in {"reviewed", "preview"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args["chat_id"]))):

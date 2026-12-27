@@ -26,7 +26,7 @@ For a requested Telegram read, use the selected account rather than a web lookup
 
 ## When to Use
 
-Use this for selecting accounts, reading Telegram history and rich messages, examining replies and attachments, and planning user-requested sends, edits and deletions. Hand off setup, login, registry changes and other writes to the local operator. Never bypass a denial through `call`, `python`, `raw`, a PTY, direct IPC or local state edits.
+Use this for selecting accounts, reading Telegram history and rich messages, examining replies and attachments, and planning user-requested sends, forwards, copies, edits and deletions. Hand off setup, login, registry changes and other writes to the local operator. Never bypass a denial through `call`, `python`, `raw`, a PTY, direct IPC or local state edits.
 
 ## Prerequisites
 
@@ -117,6 +117,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 ## Profiles and permissions
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
+
+## Forward or copy
+
+Use `forward-message DEST SOURCE ID` / `tg_forward_message` to preserve attribution. Use `copy-message` / `tg_copy_message` only when the user wants the forward header removed. The body, caption or filename can still identify someone. If intent is unclear, ask. Check both numeric peers, the destination topic, content and attribution before approval. Never use copy or a re-upload to work around protection. [CLI examples](references/CLI.md#forward-or-copy-one-message) · [Receipts](references/JSON_PROTOCOL.md#reviewed-transfers).
 
 ## Change one message
 

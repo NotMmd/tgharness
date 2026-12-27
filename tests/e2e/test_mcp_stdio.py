@@ -667,3 +667,19 @@ class Wire(OfflineCase):
         out = self.tool("delete_message", **args, scope="everyone", execute=key)
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["data"]["verification"], "delete_ack_and_empty")
+
+    def test_transfer_grants(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "work:-77", "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, from_chat_id="-77", message_id=81, topic=7)
+        for name in ("copy_message", "forward_message"):
+            for key in ("chat_id", "from_chat_id"):
+                out = self.tool(name, **{**args, key: "73"})
+                self.assertEqual(out["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "source-read").exists())
+        key = self.tool("copy_message", **args)["data"]["plan_id"]
+        self.approve(key)
+        result = self.tool("copy_message", **args, execute=key)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["attribution"], "remove")

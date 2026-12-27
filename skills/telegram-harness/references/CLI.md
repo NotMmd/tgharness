@@ -225,9 +225,11 @@ tgharness inspect CHAT MESSAGE_ID
 tgharness inspect MESSAGE_LINK_OR_REF
 tgharness history CHAT [--refs] [--limit N] [--min-id N] [--max-id N] [--reverse] [--scheduled] [--cursor CURSOR] [--fields LIST] [--max-bytes N] [--max-tokens N [--tokenizer o200k_base|cl100k_base]]
 tgharness resolve MESSAGE_LINK
-tgharness context MESSAGE_LINK [--parents 0..8] [--around 0..10]
+tgharness context MESSAGE_LINK [--parents 0..8] [--around 0..10] [--bundle]
 tgharness get-messages MESSAGE_IDS [--chat CHAT] [--replies N]
 ```
+
+Use `--bundle` for adjacent messages from one sender and [album and quote evidence](JSON_PROTOCOL.md#conversation-bundle). `--around 0` disables the run expansion, not the album. Omit `--bundle` and set both depths to zero for the target alone. A bundle reserves four read units plus the chosen parent depth.
 
 `MESSAGE_IDS` accepts one integer, comma-separated integers, or a JSON array of integers.
 

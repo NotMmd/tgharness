@@ -76,3 +76,13 @@ class BatchCLI(OfflineCase):
         for flags in ((), ("--all-accounts",), ("--account", "work", "--no-rate-limit")):
             self.pipe([WHO], flags=flags, code=2)
         self.assertFalse(self.home.joinpath("sessions", ".tgharness-limits").exists())
+
+    def test_bundle_batch_quota_and_scope(self):
+        self.start_server()
+        (self.home / "bundle").touch()
+        args = {"link": "https://t.me/example/7/42", "bundle": True, "parents": 1, "around": 10}
+        batch = self.pipe([{"id": "one", "op": "context", "args": args}])
+        self.assertEqual(batch["meta"]["transport"], "ipc")
+        self.assertEqual(batch["data"][0]["data"]["sequence_ids"], ["41", "42", "43"])
+        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["21"])
+        self.assertEqual(limits.status(self.session)["remaining"]["read"], 25)

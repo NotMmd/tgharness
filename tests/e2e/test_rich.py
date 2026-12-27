@@ -64,3 +64,25 @@ class RichTests(OfflineCase):
         for _ in range(50):
             body.blocks = [r.PageBlockDetails(title=r.TextEmpty(), blocks=body.blocks)]
         self.assertTrue(project(msg, BRIEF)["rich_partial"])
+
+    def test_bundle_native_rich(self):
+        self.configure()
+        args = ("context", "https://t.me/example/60", "--parents", "0", "--around", "0")
+        plain = self.invoke("--view", "detail", *args)["data"]["target"]
+        detailed = self.invoke("--view", "detail", *args, "--bundle")["data"]["target"]
+        self.assertEqual(detailed, plain)
+        self.assertTrue(detailed["rich_message"]["rtl"])
+        self.assertEqual(self.invoke(*args, "--bundle")["data"]["target"]["text"], plain["text"])
+
+    def test_bundle_quote_through_fork_parser(self):
+        import asyncio
+        from support.fake_telegram import native_message
+        from tgharness.operations.context import _bundle_row
+        header = r.MessageReplyHeader(reply_to_msg_id=2, quote=True, quote_text="👋 سلام", quote_offset=0,
+                                      quote_entities=[r.MessageEntityBold(offset=3, length=4)])
+        msg = asyncio.run(native_message(header=header))
+        quote = _bundle_row(msg, DETAIL)["quote"]
+        self.assertEqual(quote["text"], "👋 سلام")
+        self.assertEqual(quote["position_utf16"], 0)
+        self.assertEqual(quote["entities"], [{"offset": 3, "length": 4, "type": "bold"}])
+        self.assertNotIn("entities", _bundle_row(msg, BRIEF)["quote"])

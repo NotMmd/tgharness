@@ -235,6 +235,14 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 - `DAEMON_OUTDATED` means the daemon did not recognize a scoped operation. Match the daemon to the client build before trying again. Do not open a second owner for the session.
 
 
+## Conversation bundle
+
+`context --bundle` or `tg_context` with `bundle: true` keeps `target` first among message rows. Use `target.file` for attachment metadata even in brief. `quote.text` is quoted content, not a verified copy of the current parent. Its optional `position_utf16` and detail-view entity offsets use UTF-16 units. A `reply_kind` of `topic` is a routing header; `external` is not followed. `topic` contains a string `topic_id` and the name if available.
+
+- Only `parents` follows explicit replies in this chat and topic. `sequence_ids` is an ordered list of adjacent IDs including the target. Each step requires the same visible sender and topic, a non-service message and a gap of 0–120 seconds. This does not establish a shared intent or identify the human behind an anonymous sender.
+- `before` and `after` contain only additional sequence rows, not all nearby speakers. Join by message ID within this chat. `album.message_ids` may overlap the sequence or parents; `album.members` contains only extra rows. Coverage is `visible_members_only`, not proof of album completeness.
+- A missing ancestor or failed lookup leaves the target intact. Inspect `meta.partial` and `data.unavailable`; a gap is not proof of deletion. No downloads or message archive are involved.
+
 ## Inbox evidence
 
 `inbox` returns one row per eligible chat. `chat.id` and message `id` are strings. `latest` is the latest available activity, not necessarily incoming or unread. `earlier` contains only earlier attention matches from the bounded unread sample. A message appears once per chat, even when multiple reasons apply. Use `ref` to inspect it. `detail` adds local reply targets and structured rich content when available.

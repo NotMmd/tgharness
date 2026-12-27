@@ -427,3 +427,21 @@ class Wire(OfflineCase):
         for hidden in ("user11", "PRIVATE_PARENT", "user12", "access_hash"):
             self.assertNotIn(hidden, str(reply))
         self.assertFalse((self.home / "writes").exists())
+
+    def test_bundle_grants_and_batch(self):
+        self.configure()
+        (self.home / "bundle").touch()
+        url = "https://t.me/example/7/42"
+        direct = self.invoke("--direct", "--account", "work", "context", url, "--bundle")["data"]
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--tools", "tg_context,tg_batch")
+        args = {"link": url, "bundle": True}
+        result = self.tool("context", account="work", **args)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"], direct)
+        batch = self.tool("batch", account="work", requests=[{"id": "one", "op": "context", "args": args}])
+        self.assertEqual(batch["data"][0]["data"], direct)
+        denied = self.tool("context", account="work", link="https://t.me/channel/66", bundle=True)
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertIsNone(denied["data"])
+        self.assertFalse((self.home / "streams").exists())

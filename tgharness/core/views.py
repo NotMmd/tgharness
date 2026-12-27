@@ -77,6 +77,19 @@ def _entity(item):
                    custom_emoji_id=sid(getattr(item, "custom_emoji_id", None)))
 
 
+def message_quote(msg, fields):
+    quote = getattr(msg, "quote", None)
+    header = getattr(getattr(msg, "_raw", None), "reply_to", None)
+    text = getattr(quote, "text", None) or getattr(header, "quote_text", None)
+    if text:
+        position = getattr(quote, "position", getattr(header, "quote_offset", None))
+        manual = getattr(quote, "is_manual", getattr(header, "quote", None))
+        entities = getattr(quote, "entities", None) if "entities" in fields else None
+        return present(text=text, position_utf16=position, is_manual=manual,
+                       entities=[_entity(e) for e in entities] if entities else None)
+    return None
+
+
 def project(msg, fields):
     media = getattr(msg, "media", None)
     kind = media.name.lower() if media else None

@@ -237,6 +237,8 @@ def build_parser() -> argparse.ArgumentParser:
     resolve.add_argument("link")
     context = sub.add_parser("context", help="read a message, its parents and chronological neighbors")
     context.add_argument("link")
+    context.add_argument("--bundle", action="store_true",
+                         help="include quotes, topic, visible album and consecutive same-sender messages, not downloads")
     context.add_argument("--parents", type=int, default=2, help="reply depth (0-8)")
     context.add_argument("--around", type=int, default=2, help="messages to inspect per side (0-10)")
 
@@ -344,6 +346,8 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if command == "context" and not raw.get("bundle"):
+        raw.pop("bundle", None)  # Keep plain context compatible with older daemons.
     if not raw.get("view"):
         raw.pop("view", None)
     if command == "methods":

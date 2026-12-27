@@ -35,8 +35,16 @@ async def _members(app, target):
         raise HarnessError("NOT_ALBUM", "Message has no album ID.", "Use media-info or download instead.")
     # The fork's get_media_group assumes positional results. Deleted or hidden
     # messages can shift that index. Match by chat, group and actual message ID.
-    ids = list(range(max(1, target.id - 9), min(2**31, target.id + 10)))
-    candidates = await app.get_messages(target.chat.id, message_ids=ids, replies=0)
+    candidates = await app.get_messages(target.chat.id, message_ids=list(album_window(target)), replies=0)
+    return album_members(target, candidates)
+
+
+def album_window(target):
+    return range(max(1, target.id - 9), min(2**31, target.id + 10))
+
+
+def album_members(target, candidates):
+    ids = album_window(target)
     found = {m.id: m for m in candidates if m and not m.empty and m.chat and m.chat.id == target.chat.id
              and m.id in ids and m.media_group_id == target.media_group_id}
     if target.id not in found or len(found) > 10:

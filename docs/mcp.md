@@ -58,6 +58,8 @@ For `tg_context`:
 {"account":"work","link":"https://t.me/example/7/42","around":1,"parents":2,"view":"brief"}
 ```
 
+Add `"bundle":true` to `tg_context` for a same-sender run, quote, topic and visible album metadata. The same arguments work inside `tg_batch` as `{"id":"story","op":"context","args":{"link":"https://t.me/example/7/42","bundle":true}}` when both tools are enabled. The numeric chat grant still applies. External replies are not followed. No files are downloaded. `sequence_ids` records adjacency, not replies. Check `data.unavailable` for gaps. The bundle reserves `4 + parents` read units.
+
 For `tg_history`:
 
 ```json

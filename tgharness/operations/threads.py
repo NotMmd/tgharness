@@ -35,6 +35,13 @@ async def probe_message(app, command, args, account):
     return dict(info, status="visible", exists=True, empty=False, **present(topic_id=sid(topic(msg)))), {}
 
 
+async def checked_topic(app, chat_id, mid):
+    obj = await app.get_forum_topic(chat_id, mid)
+    if not obj or obj.is_deleted or obj.message_thread_id != mid:
+        raise HarnessError("TOPIC_UNAVAILABLE", "Cannot verify this topic.", "Check topics in this chat.")
+    return obj
+
+
 def describe_topic(item, detail):
     last = item.last_message
     return present(topic_id=sid(item.message_thread_id), name=item.name, unread=item.unread_count,
@@ -69,9 +76,7 @@ async def browse_thread(app, command, args, account):
 
     if command == "thread":
         mid = checked_id(args["topic_id"])
-        obj = await app.get_forum_topic(chat.id, mid)
-        if not obj or obj.is_deleted or obj.message_thread_id != mid:
-            raise HarnessError("TOPIC_UNAVAILABLE", "Cannot verify this topic.", "Check topics in this chat.")
+        obj = await checked_topic(app, chat.id, mid)
         root_chat, root_id = chat.id, mid
         extra = {"topic": describe_topic(obj, detail)}
     else:

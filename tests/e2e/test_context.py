@@ -48,3 +48,82 @@ class ContextTests(OfflineCase):
         self.assertEqual(result["data"]["parents"], [])
         for arg in ("--parents", "--around"):
             self.assertEqual(self.invoke("context", url, arg, "200", code=1)["error"]["code"], "INVALID_ARGUMENT")
+
+    def test_bundle_scoped_sequence_and_album(self):
+        (self.home / "bundle").touch()
+        args = ("--agent", "--account", "work", "context", "https://t.me/example/7/42", "--bundle", "--around", "4")
+        direct = self.invoke("--direct", *args)
+        self.start_server()
+        reply = self.invoke(*args)
+        self.assertEqual(reply["meta"]["transport"], "ipc")
+        self.assertFalse(reply["meta"]["partial"], reply)
+        d = reply["data"]
+        self.assertEqual(d, direct["data"])
+        self.assertEqual(d["target"]["quote"], {"text": "نقل 👋", "position_utf16": 3, "is_manual": True})
+        self.assertEqual(d["topic"], {"topic_id": "7", "name": "پروژه"})
+        self.assertEqual(d["sequence_ids"], ["41", "42", "43"])
+        self.assertEqual([m["id"] for m in d["parents"]], ["38"])
+        self.assertEqual([m["id"] for m in d["before"] + d["after"]], ["41", "43"])
+        self.assertEqual(d["album"]["message_ids"], ["42", "43", "45"])
+        self.assertEqual([m["id"] for m in d["album"]["members"]], ["45"])
+        self.assertEqual(d["album"]["coverage"], "visible_members_only")
+        self.assertEqual(d["target"]["file"]["size"], 9000)
+        for private in ("FILE_FIXTURE", "PRIVATE_FIXTURE", "PRIVATE_OTHER"):
+            self.assertNotIn(private, str(d))
+        self.assertFalse((self.home / "streams").exists())
+        self.assertFalse((self.home / "writes").exists())
+        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["19", "19"])
+
+    def test_bundle_missing_parent_and_flood(self):
+        args = ("context", "https://t.me/example/7/42", "--bundle", "--around", "4")
+        (self.home / "context-gap").touch()
+        result = self.invoke(*args)
+        d = result["data"]
+        self.assertTrue(result["meta"]["partial"])
+        self.assertIn({"role": "parent", "id": "40", "code": "NOT_FOUND"}, d["unavailable"])
+        self.assertEqual(d["target"]["caption"], "👋 می‌رسیم")
+        self.assertEqual(d["target"]["file"]["name"], "file-42.pdf")
+        self.assertEqual(d["before"], [])  # 41 is already an explicit parent
+        self.assertEqual(d["sequence_ids"][:2], ["41", "42"])
+        (self.home / "bundle-flood").touch()
+        partial = self.invoke(*args)
+        self.assertEqual(partial["meta"]["telegram_wait_seconds"], 45)
+        self.assertEqual(partial["data"]["target"], d["target"])
+        self.assertIn({"role": "topic", "code": "SKIPPED"}, partial["data"]["unavailable"])
+        self.assertFalse((self.home / "streams").exists())
+
+    def test_bundle_forum_header_and_external_parent(self):
+        (self.home / "bundle").touch()
+        for mid, codes in [(46, []), (47, ["EXTERNAL_REPLY"]), (48, ["TOPIC_MISMATCH"])]:
+            result = self.invoke("context", f"https://t.me/example/7/{mid}", "--bundle", "--around", "0")
+            d = result["data"]
+            self.assertEqual(d["parents"], [])
+            self.assertEqual([g["code"] for g in d["unavailable"]], codes)
+            self.assertEqual(d["sequence_ids"], [str(mid)])
+            if mid != 48:
+                self.assertNotIn("reply_to", d["target"])
+            self.assertNotIn("PRIVATE_OTHER", str(d))
+
+    def test_bundle_cost(self):
+        from tgharness.core.limits import cost
+        self.assertEqual(cost("context", {}), 1)
+        self.assertEqual(cost("context", {"bundle": True}), 6)
+        self.assertEqual(cost("mcp_read", {"op": "context", "inputs": {"bundle": True, "parents": 8}}), 12)
+
+    def test_bundle_pause_service_and_unknown_author(self):
+        from datetime import timedelta
+        from support.fake_telegram import rich_message
+        from tgharness.operations.context import _adjacent, _same_source
+        a, b = rich_message(42), rich_message(43)
+        b.date = a.date + timedelta(seconds=120)
+        self.assertTrue(_adjacent(a, b))
+        self.assertFalse(_adjacent(b, a))
+        b.date += timedelta(seconds=1)
+        self.assertFalse(_adjacent(a, b))
+        b.date = a.date
+        b.service = True
+        self.assertFalse(_adjacent(a, b))
+        b.from_user = None
+        self.assertFalse(_same_source(a, b))
+        a.from_user = None
+        self.assertFalse(_same_source(a, b))

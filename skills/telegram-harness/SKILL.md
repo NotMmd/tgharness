@@ -123,6 +123,8 @@ tgharness --agent --json --account work --view detail context https://t.me/examp
 tgharness --agent --json --account work media-info @chat 42
 ```
 
+For split messages, use `context --bundle` or `tg_context` with `bundle: true`. Only `parents` traces replies; `sequence_ids` is adjacency. Check [bundle evidence](references/JSON_PROTOCOL.md#conversation-bundle) before attributing quotes or albums.
+
 Preview only the requested action. A plan ID alone grants no permission:
 
 ```bash

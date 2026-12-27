@@ -24,10 +24,12 @@ def rich_message(mid):
                   username="example", is_forum=True)
     sender = t.User(id=12345678901234567, first_name="مینا", username="mina_test",
                     phone_number="PRIVATE_FIXTURE", is_bot=False)
+    bundle = Path("bundle").exists()
     msg = t.Message(
         id=mid, chat=chat, from_user=sender, date=when, edit_date=when,
-        message_thread_id=7, is_topic_message=True, reply_to_message_id=mid - 1,
-        media=e.MessageMediaType.DOCUMENT, media_group_id="9999999999999999",
+        message_thread_id=7, is_topic_message=True, reply_to_message_id=None if bundle and mid == 38 else mid - 1,
+        media=e.MessageMediaType.DOCUMENT,
+        media_group_id="9999999999999999" if not bundle or mid in (40, 42, 43, 44, 45) else None,
         document=t.Document(file_id="FILE_FIXTURE", file_unique_id="unique", file_name=f"file-{mid}.pdf",
                             mime_type="application/pdf", file_size=9000, date=when),
         caption=("PRIVATE_EDIT" if mid == 47 and Path("edited").exists() else "👋 می‌رسیم"),
@@ -35,6 +37,23 @@ def rich_message(mid):
         forward_origin=t.MessageOriginUser(date=when, sender_user=sender),
         reactions=t.MessageReactions(reactions=[t.Reaction(type=t.ReactionTypeEmoji(emoji="👌"), count=2)]),
     )
+    if bundle:
+        from pyrogram.types.messages_and_media.message import Str
+        if mid == 42:
+            msg.reply_to_message_id = 38
+            msg.quote = t.TextQuote(text=Str("نقل 👋"), position=3, is_manual=True)
+        elif mid == 40:
+            msg.message_thread_id = 9
+            msg.caption = Str("PRIVATE_OTHER")
+        elif mid == 44:
+            msg.from_user = t.User(id=56, first_name="PRIVATE_OTHER")
+        elif mid in (46, 47):
+            msg.reply_to_message_id = 7 if mid == 46 else 41
+            msg._raw = SimpleNamespace(reply_to=SimpleNamespace(
+                forum_topic=mid == 46, reply_to_peer_id=object() if mid == 47 else None))
+        elif mid == 48:
+            msg.reply_to_message_id = 40
+
     if Path("review-window").exists():
         from pyrogram.raw.types import MessageReplies
         count = 3 if mid == 48 and Path("replied").exists() else 1
@@ -45,7 +64,7 @@ def rich_message(mid):
     return msg
 
 
-async def native_message(mid=60):
+async def native_message(mid=60, *, header=None):
     from io import BytesIO
     from pyrogram import types
     from pyrogram.raw import types as r
@@ -69,7 +88,7 @@ async def native_message(mid=60):
             r.PageBlockParagraph(text=r.TextSpoiler(text=plain("تمرین")))]),
     ])
     wire = r.Message(id=mid, peer_id=r.PeerUser(user_id=55), date=1735819200,
-                     message="", rich_message=body)
+                     message="", rich_message=body, reply_to=header)
     user = decode(r.User(id=55, first_name="مینا"))
     from unittest.mock import Mock
     return await types.Message._parse(Mock(message_cache={}), decode(wire),
@@ -172,6 +191,17 @@ class OfflineClient:
                 if Path("review-other").exists():
                     result[0].chat.id -= 1
                 return result
+            if Path("bundle-flood").exists():
+                raise type("FloodPremiumWait", (Exception,), {"value": 45})()
+            if Path("bundle").exists() or Path("context-gap").exists():
+                from pyrogram import Client
+                import inspect
+                inspect.signature(Client.get_messages).bind(self, chat_id, message_ids=message_ids, replies=replies)
+                with Path("bundle-window").open("a") as log:
+                    print(len(message_ids), file=log)
+                return [rich_message(i) for i in reversed(message_ids) if 38 <= i <= 45
+                        and not (i == 40 and Path("context-gap").exists())]
+
             other = rich_message(44)
             other.media_group_id = "different"
             return [rich_message(43), other, rich_message(42)]
@@ -181,7 +211,7 @@ class OfflineClient:
             item = await native_message()
             item.chat = rich_message(60).chat
             return item
-        if message_ids == 40:
+        if message_ids == 40 and not Path("bundle").exists():
             return SimpleNamespace(empty=True)
         item = rich_message(42 if message_ids == 51 else message_ids)
         if message_ids == 52:

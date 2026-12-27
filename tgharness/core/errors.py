@@ -18,7 +18,7 @@ def unknown_outcome():
                         "Verify the destination and request ID before retrying. Do not resend automatically.")
 
 
-READ_ONLY = {"mentions", "pinned", "unread", "history", "get_messages", "search", "get_chat", "dialogs", "me", "context", "resolve"}
+READ_ONLY = {"history", "get_messages", "get_chat", "me", "context", "resolve"}
 
 
 def public_error(exc, operation):
@@ -45,7 +45,9 @@ def public_error(exc, operation):
     elif isinstance(exc, KeyError) and exc.args and str(exc.args[0]).startswith("Unknown tgharness account:"):
         error.update(code="UNKNOWN_ACCOUNT", message="Selected account is missing.", next_action="Run account list.")
     elif isinstance(exc, (TimeoutError, ConnectionError)):
-        if operation not in READ_ONLY:
+        from .operations import OPERATIONS
+        spec = OPERATIONS.get(operation)
+        if operation not in READ_ONLY and (not spec or spec.effect != "read"):
             return unknown_outcome().payload()
         error.update(code="NETWORK_ERROR", message="Read failed.", retryable=True,
                      next_action="Check the connection and retry the read.")

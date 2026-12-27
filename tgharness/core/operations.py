@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from ..operations.dialogs import list_dialogs
-from ..operations.search import search_messages
+from ..operations.search import FILTERS, search_messages
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,18 @@ DIALOGS = PAGE + (
 CHAT = (("chat_id", {}),)
 TOPIC = (("--topic", dict(type=int, help="forum topic ID")),)
 
+MEDIA = (("--media", dict(choices=sorted(FILTERS))),)
+SEARCH = CHAT + (("query", dict(nargs="?", default="")),
+                 ("--from-user", dict(help="user ID, @username or me")),
+                 ("--since", dict(help="UTC date or timestamp with offset")),
+                 ("--until", dict(help="UTC date or timestamp with offset"))) + TOPIC + MEDIA + PAGE
+
 OPERATIONS = {
+    "search": Operation("search one chat with server-side filters", search_messages, SEARCH,
+                        "message[]", "--view brief search @example report --media document"),
+    "search_global": Operation("search messages across explicitly selected folders", search_messages,
+                               (("query", {}), ("--scope", dict(choices=FOLDERS, required=True))) + MEDIA + PAGE,
+                               "message[]", "search-global report --scope main"),
     "mentions": Operation("messages mentioning this account, not just unread ones", search_messages,
                           CHAT + TOPIC + PAGE, "message[]", "mentions @example"),
     "pinned": Operation("pinned messages in a chat", search_messages,

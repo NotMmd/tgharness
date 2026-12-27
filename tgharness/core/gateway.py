@@ -327,11 +327,6 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
             args["from_chat_id"],
             args["message_id"],
         ), {}
-    if command == "search":
-        return await collect_result(
-            app.search_messages(args["chat_id"], query=args.get("query", ""), limit=args.get("limit", 20)),
-            args.get("limit", 20),
-        )
     if command == "get_chat":
         return await app.get_chat(args["chat_id"]), {}
     if command == "join":

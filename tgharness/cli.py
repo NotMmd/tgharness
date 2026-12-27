@@ -236,11 +236,6 @@ def build_parser() -> argparse.ArgumentParser:
     copy.add_argument("from_chat_id", type=_chat_id)
     copy.add_argument("message_id", type=int)
 
-    search = sub.add_parser("search", help="search messages in a chat")
-    search.add_argument("chat_id", type=_chat_id)
-    search.add_argument("query", nargs="?", default="")
-    search.add_argument("--limit", type=int, default=20)
-
     get_chat = sub.add_parser("get-chat", help="get up-to-date chat information")
     get_chat.add_argument("chat_id", type=_chat_id)
 

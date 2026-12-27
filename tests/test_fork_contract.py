@@ -50,7 +50,9 @@ if __name__ == "__main__":
 
     async def check_gateway():
         probe = SignatureProbe()
-        for op in ("me", "dialogs", "history", "get_messages", "send", "upload", "download",
+        inspect.signature(Client.get_dialogs).bind(None, limit=21, pinned_only=True, chat_list=1)
+        inspect.signature(Client.get_dialogs_count).bind(None, chat_list=1)
+        for op in ("me", "history", "get_messages", "send", "upload", "download",
                    "edit", "delete", "forward", "copy", "search", "get_chat", "join", "leave"):
             await dispatch_convenience(probe, op, {
                 "chat_id": 100, "from_chat_id": 101, "message_id": 42, "message_ids": [42],

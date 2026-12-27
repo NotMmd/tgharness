@@ -46,6 +46,41 @@ class OfflineClient:
     async def get_me(self):
         return SimpleNamespace(username=self.name)
 
+    async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
+                              message_thread_id=None, min_date=None, max_date=None):
+        from pyrogram.enums import MessagesFilter
+        if query == "طرح":
+            assert (chat_id, from_user, message_thread_id) == ("@example", "@mina_test", 7)
+            assert filter == MessagesFilter.DOCUMENT and min_date.hour == 0 and max_date.day == 3
+        if query == "empty":
+            return
+        if query == "denied":
+            raise type("ChannelPrivate", (Exception,), {})("private")
+        ids = {MessagesFilter.PINNED: [44], MessagesFilter.MENTION: [45]}.get(filter, [42, 41, 39])
+        for mid in ids[:limit]:
+            yield rich_message(mid)
+
+    async def search_global(self, query, *, filter, limit, chat_list):
+        assert query == "report" and chat_list in (0, 1)
+        item = rich_message(42)
+        item.chat.id -= chat_list
+        if chat_list:
+            item.chat.username = "archive_test"
+        yield item
+        yield item
+
+    async def get_dialogs_count(self, *, chat_list):
+        return (2, 3)[chat_list]  # archive has one unavailable entry
+
+    async def get_dialogs(self, limit, pinned_only=False, chat_list=0):
+        from pyrogram import types as t, enums as e
+        rows = [(11, True, 0), (12, False, 3)] if chat_list == 0 else [(20, True, 1), (21, False, 0)]
+        # As in the fork, True includes pins; it does not exclude ordinary chats.
+        for cid, pin, unread in [x for x in rows if pinned_only or not x[1]][:limit]:
+            chat = t.Chat(id=cid, type=e.ChatType.PRIVATE, first_name=f"Test {cid}")
+            yield SimpleNamespace(chat=chat, is_pinned=pin, unread_messages_count=unread,
+                                  unread_mark=cid == 21, unread_mentions_count=0, top_message=None)
+
     async def get_chat(self, chat_id, *, force_full):
         assert chat_id in ("@example", -1001234567890) and not force_full
         return rich_message(42).chat

@@ -247,8 +247,9 @@ async def dispatch(app: Any, command: str, args: dict | None = None, *, request_
 async def dispatch_convenience(app: Any, command: str, args: dict, *, account: str | None = None) -> tuple[Any, dict]:
     if command == "me":
         return await app.get_me(), {}
-    if command == "dialogs":
-        return await collect_result(app.get_dialogs(limit=args.get("limit", 20)), args.get("limit", 20))
+    from .operations import OPERATIONS
+    if command in OPERATIONS:
+        return await OPERATIONS[command].handler(app, command, args, account)
     if command == "context":
         from ..operations.context import message_context
         return await message_context(app, **args)

@@ -18,7 +18,7 @@ def unknown_outcome():
                         "Verify the destination and request ID before retrying. Do not resend automatically.")
 
 
-READ_ONLY = {"history", "get_messages", "search", "get_chat", "dialogs", "me", "context", "resolve"}
+READ_ONLY = {"mentions", "pinned", "unread", "history", "get_messages", "search", "get_chat", "dialogs", "me", "context", "resolve"}
 
 
 def public_error(exc, operation):

@@ -1,0 +1,52 @@
+"""Shared descriptors for scoped operations. Handlers do not depend on argparse."""
+from dataclasses import dataclass
+from typing import Callable
+
+from ..operations.dialogs import list_dialogs
+from ..operations.search import search_messages
+
+
+@dataclass(frozen=True)
+class Operation:
+    help: str
+    handler: Callable
+    inputs: tuple
+    output: str
+    example: str
+    effect: str = "read"
+    account_required: bool = True
+    views: bool = True
+
+
+FOLDERS = ("main", "archive", "all")
+PAGE = (("--limit", dict(type=int, default=20, help="page size (1-100)")),
+        ("--cursor", dict(help="continue with the same account and filters")))
+DIALOGS = PAGE + (
+    ("--folder", dict(choices=FOLDERS)),
+    ("--type", dict(dest="chat_type", choices=("private", "bot", "group", "supergroup", "channel"))),
+    ("--pinned-only", dict(action="store_true")),
+    ("--scan-limit", dict(type=int, help="maximum candidates per folder (1-2000, default 200)")),
+)
+
+CHAT = (("chat_id", {}),)
+TOPIC = (("--topic", dict(type=int, help="forum topic ID")),)
+
+OPERATIONS = {
+    "mentions": Operation("messages mentioning this account, not just unread ones", search_messages,
+                          CHAT + TOPIC + PAGE, "message[]", "mentions @example"),
+    "pinned": Operation("pinned messages in a chat", search_messages,
+                        CHAT + TOPIC + PAGE, "message[]", "pinned @example"),
+    "dialogs": Operation("list chats, including pins", list_dialogs, DIALOGS, "dialog[]",
+                         "--view brief dialogs --folder all"),
+    "unread": Operation("list chats with unread messages or an unread mark", list_dialogs, DIALOGS,
+                        "dialog[]", "unread --folder archive"),
+}
+
+
+def add_parsers(sub, chat_id):
+    for name, spec in OPERATIONS.items():
+        parser = sub.add_parser(name.replace("_", "-"), help=spec.help, epilog="Example: tgharness " + spec.example)
+        for flag, options in spec.inputs:
+            if flag in {"chat_id", "--from-user"}:
+                options = dict(options, type=chat_id)
+            parser.add_argument(flag, **options)

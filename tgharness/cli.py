@@ -13,6 +13,7 @@ from .core.config import Config, config
 from .core.errors import HarnessError
 from .core.gateway import error_envelope
 from .core.ipc import HarnessIPCServer, send_ipc_command
+from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
 from .core.serialization import dumps
 
@@ -78,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
-    parser.add_argument("--view", choices=("brief", "detail"), help="project history or context for agents")
+    parser.add_argument("--view", choices=("brief", "detail"), help="select a message or chat view")
     parser.add_argument("--compact", action="store_true", help="emit compact JSON")
     parser.add_argument("--request-id", help="request ID to echo in the response envelope")
     parser.add_argument("--version", action="version", version=f"tgharness {__version__}")
@@ -163,8 +164,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("me", help="get the current Telegram identity")
 
-    dialogs = sub.add_parser("dialogs", help="list dialogs")
-    dialogs.add_argument("--limit", type=int, default=20)
+    add_parsers(sub, _chat_id)
 
     resolve = sub.add_parser("resolve", help="verify a t.me message link using the selected account")
     resolve.add_argument("link")
@@ -283,8 +283,6 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         return command, raw
     if command == "python":
         return command, {"code": raw["code"]}
-    if command == "dialogs":
-        return command, {"limit": raw["limit"]}
     if command == "history":
         raw["is_scheduled"] = raw.pop("scheduled")
     return command.replace("-", "_"), raw
@@ -514,8 +512,9 @@ async def _run(namespace: argparse.Namespace) -> int:
 def main() -> None:
     parser = build_parser()
     namespace = parser.parse_args()
-    if namespace.view and namespace.command not in {"history", "context"}:
-        parser.error("--view is supported only for history and context")
+    spec = OPERATIONS.get(namespace.command.replace("-", "_"))
+    if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):
+        parser.error("--view is not supported for this command")
     try:
         raise SystemExit(asyncio.run(_run(namespace)))
     except KeyboardInterrupt:

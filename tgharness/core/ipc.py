@@ -50,6 +50,22 @@ class HarnessIPCServer:
         self._owns_socket = True
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            frame = await self._response_frame(reader)
+            if frame is None:
+                return
+            writer.write(frame)
+            await asyncio.wait_for(writer.drain(), timeout=config.ipc_timeout)
+        except (ConnectionError, asyncio.TimeoutError):
+            pass
+        finally:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except (ConnectionError, BrokenPipeError):
+                pass
+
+    async def _response_frame(self, reader: asyncio.StreamReader) -> bytes | None:
         request = {}
         try:
             try:
@@ -57,7 +73,7 @@ class HarnessIPCServer:
             except ValueError:
                 raise _oversize() from None
             if not line:
-                return
+                return None
             if len(line) > FRAME_LIMIT:
                 raise _oversize()
             parsed = json.loads(line)
@@ -88,17 +104,7 @@ class HarnessIPCServer:
             failure = exc if isinstance(exc, HarnessError) else unknown_outcome()
             rid = request.get("request_id")
             frame = _encode(error_envelope(failure, request_id=rid, operation=request.get("command")))
-        try:
-            writer.write(frame)
-            await asyncio.wait_for(writer.drain(), timeout=config.ipc_timeout)
-        except (ConnectionError, asyncio.TimeoutError):
-            pass
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except (ConnectionError, BrokenPipeError):
-                pass
+        return frame
 
     async def serve_forever(self) -> None:
         if self.server is None:

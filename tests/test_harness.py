@@ -563,6 +563,23 @@ class IPCTests(unittest.IsolatedAsyncioTestCase):
                 __import__("tgharness.core.ipc", fromlist=["config"]).config.ipc_socket = old_socket
                 await server.stop()
 
+    async def test_empty_probe_gets_eof(self):
+        async def handler(*args, **kwargs):
+            self.fail("An empty liveness probe must not be dispatched")
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "probe.sock"
+            server = HarnessIPCServer(FakeApp(), handler, path)
+            await server.start()
+            reader, writer = await asyncio.open_unix_connection(str(path))
+            try:
+                writer.write_eof()
+                self.assertEqual(await asyncio.wait_for(reader.read(), timeout=1), b"")
+            finally:
+                writer.close()
+                await writer.wait_closed()
+                await asyncio.wait_for(server.stop(), timeout=2)
+
     async def test_second_server_does_not_replace_live_socket(self):
         async def handler(app, command, args, request_id=None):
             return {"ok": True, "data": None, "error": None, "meta": {}}

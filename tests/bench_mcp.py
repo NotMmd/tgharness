@@ -35,7 +35,7 @@ def benchmark():
             times = []
             for k in range(105):
                 start = time.perf_counter()
-                result = case.tool(name, **params)
+                result = case.tool(name, **params, **({"no_rate_limit": True} if name != "status" else {}))
                 dt = (time.perf_counter() - start) * 1000
                 case.assertTrue(result["ok"], result)
                 if k >= 5:
@@ -54,6 +54,6 @@ if __name__ == "__main__":
     from importlib.metadata import version
     print(json.dumps({"environment": {"python": sys.version.split()[0], "sdk": version("mcp"),
                                      "platform": sys.platform},
-                      "scope": "Sequential stdio; real IPC, synthetic Telegram. 5 warmups per method excluded. "
+                      "scope": "Sequential stdio; real IPC, synthetic Telegram, local budgets explicitly skipped. 5 warmups per method excluded. "
                                "Memory in KiB for the bridge only; excludes the daemon and benchmark client.",
                       **benchmark()}, indent=2))

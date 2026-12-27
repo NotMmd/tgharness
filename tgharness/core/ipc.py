@@ -14,8 +14,9 @@ FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
 SCOPED = set(OPERATIONS) | {"history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
-# Earlier servers silently discarded native rich bodies.
-PREFIX = "scoped.v2."
+# Do not send agent work to daemons that silently omit the local admission check.
+SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
+PREFIX = "scoped.v3."
 
 
 def _encode(value):

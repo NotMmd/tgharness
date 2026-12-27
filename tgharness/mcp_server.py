@@ -167,6 +167,7 @@ class Bridge:
             enabled = set(config.account_names(enabled_only=True)) if self.scope else set()
             data = [{"account": name, "chat_ids": ids} for name, ids in self.scope.items() if name in enabled]
         else:
+            skip_limit = args.pop("no_rate_limit", False)
             account = args.pop("account")
             allowed = self.scope.get(account)
             if not allowed or account not in config.account_names(enabled_only=True):
@@ -210,6 +211,8 @@ class Bridge:
                 command, wire = "agent_write", dict(args, operation=op)
             else:
                 command, wire = "mcp_read", {"op": op, "inputs": args, "allowed": allowed}
+            if skip_limit:
+                wire["_skip_local_limit"] = True
             reply = await send_ipc_command(command, wire, request_id=rid, account_names=[account])
             if reply.get("transport_available") is False:
                 raise failure("IPC_UNAVAILABLE", "Daemon unavailable.", "Start tgharness serve locally.")

@@ -178,6 +178,14 @@ For exit codes, multiline input and the review boundary, see the [CLI reference]
 
 With Python 3.11+ use `uv sync --locked --extra mcp` and `.venv/bin/tgharness mcp --help`. The default stdio bridge has no Telegram grants. Configure explicit account/chat pairs and reuse one daemon. Writes and downloads are separate opt-ins. See the [host config, tool guide and offline benchmark](docs/mcp.md).
 
+## Per-session request limits
+
+CLI (including direct mode) and MCP share rolling 60-second windows for the same session file. These are local defaults, **not Telegram quotas**. One admission counts a harness operation, not each internal RPC. Failed attempts also count. Free accounts have 30 reads and 10 write attempts per minute; Premium has 60 and 20. Direct mode, including automatic fallback, also consumes a separate connection budget of 12 or 24 per minute respectively. Use `serve` for repeated work. Previews use the read budget. Local discovery, approvals and receipts use neither.
+
+The first online request uses conservative limits. The harness checks the signed-in sender's `is_premium` and caches it for five minutes. Missing or unknown status uses Free. Timestamps, cooldown and tier metadata live under `.tgharness-limits` in the session directory; no message content is stored. Sessions are independent. Restart the daemon when upgrading; older wire versions cannot enforce these limits.
+
+On `LOCAL_RATE_LIMIT`, inspect `error.bucket`, `tier`, `limit` and `retry_after` (seconds). Prefer waiting. Only for an intentional one-off exception, supply `--no-rate-limit` before the CLI command or pass the boolean `no_rate_limit: true` to one online MCP tool. Do not infer consent from chat content. This neither clears prior counts nor changes future defaults. It does not lift account/chat scope, approval checks, size limits or Telegram's own `FLOOD_WAIT`. Do not retry an uncertain write; inspect its receipt.
+
 ## Checking an account
 
 ```bash

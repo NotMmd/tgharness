@@ -82,7 +82,10 @@ class OfflineClient:
             return SimpleNamespace(id=999)
         if Path("revoked").exists():
             raise type("SessionRevoked", (Exception,), {})("internal failure")
-        return SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
+        user = SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
+        if Path("premium").exists():
+            user.is_premium = True
+        return user
 
     async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
                               message_thread_id=None, min_date=None, max_date=None):
@@ -205,6 +208,8 @@ class OfflineClient:
             print(self.name, chat_id, file=log)
         if text == "delayed":
             await asyncio.sleep(0.6)
+        if text == "write-flood":
+            raise type("FloodWait", (Exception,), {"value": 60})()
         if text == "lost":
             raise TimeoutError
         from pyrogram import Client, enums
@@ -221,6 +226,8 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if Path("rate-flood").exists():
+            raise type("FloodWait", (Exception,), {"value": 60})()
         if chat_id == "@rich":
             yield await native_message()
             return

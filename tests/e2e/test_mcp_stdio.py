@@ -102,6 +102,23 @@ class Wire(OfflineCase):
         self.assertIsNone(bad["data"])
         self.assertNotIn("PRIVATE", str(self.tool("context", **args, extra="PRIVATE")))
 
+    def test_shared_limits_and_explicit_bypass(self):
+        from tgharness.core import limits
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        ref = dict(account="work", chat_id=CHAT)
+        for _ in range(29):
+            limits.reserve(self.home / "sessions" / "office.session", "read")
+        self.invoke("--account", "work", "history", CHAT)
+        error = self.tool("history", **ref)["error"]
+        self.assertEqual(error["code"], "LOCAL_RATE_LIMIT")
+        self.assertTrue(self.tool("history", **ref, no_rate_limit=True)["ok"])
+        self.assertEqual(self.tool("history", **ref, no_rate_limit="true")["error"]["code"], "INVALID_ARGUMENT")
+        self.assertEqual(self.tool("history", **ref, no_rate_limit=False)["error"]["code"], "LOCAL_RATE_LIMIT")
+        self.assertEqual(self.tool("history", account="work", chat_id="12", no_rate_limit=True)["error"]["code"],
+                         "ACCESS_DENIED")
+
     def test_scoped_reads(self):
         self.configure()
         self.start_server()

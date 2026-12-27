@@ -138,6 +138,9 @@ def _arguments(root, name):
     global_keys = set()
     if name not in LOCAL and name != "account list":
         global_keys.add("account")
+        global_keys.add("no_rate_limit")
+    if name == "account status":
+        global_keys.add("no_rate_limit")
     if name in {"context", "history"} or (spec and spec.views):
         global_keys.add("view")
     for action in root._actions:

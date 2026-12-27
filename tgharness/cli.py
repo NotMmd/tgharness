@@ -109,9 +109,11 @@ class CLIParser(argparse.ArgumentParser):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = CLIParser(
-        prog="tgharness",
+        prog="tgharness", allow_abbrev=False,
         description="Structured multi-account Telegram Agent Harness powered by PyroTGFork.",
     )
+    parser.add_argument("--no-rate-limit", action="store_true",
+                        help="Skip local limits for this request only. Never overrides Telegram waits or approvals.")
     parser.add_argument("--agent", action="store_true", help="restrict operations to reads and approved actions")
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
@@ -315,6 +317,7 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
     for key in {
         "command",
         "agent",
+        "no_rate_limit",
         "text_stdin",
         "direct",
         "compact",
@@ -390,6 +393,8 @@ async def _dispatch_with_transport(
 ) -> dict[str, Any]:
     request_id = namespace.request_id or str(uuid.uuid4())
     response = None
+    if namespace.no_rate_limit:
+        args = dict(args, _skip_local_limit=True)
     if (command == "agent_write" or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
@@ -633,6 +638,9 @@ def main() -> None:
     if "setup" in sys.argv[1:] and any(arg.partition("=")[0] == "--api-hash" for arg in sys.argv[1:]):
         parser.error("Use the private setup prompt instead of --api-hash")
     namespace = parser.parse_args()
+    if namespace.no_rate_limit and (namespace.command in {"serve", "mcp", "setup", "login"}
+                                    or namespace.accounts or namespace.all_accounts):
+        parser.error("--no-rate-limit applies to one request on one account, not a server or batch")
     if namespace.command == "mcp":
         from importlib.util import find_spec
         if sys.version_info < (3, 11) or find_spec("mcp") is None:

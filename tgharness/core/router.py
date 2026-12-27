@@ -5,9 +5,9 @@ from typing import Any
 
 from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
-from .doctor import check_account
+from .doctor import check_account, local_status, require_check
 from .errors import HarnessError
-from . import policy, review, receipts
+from . import policy, review, receipts, limits
 
 
 def _select_accounts(
@@ -70,22 +70,50 @@ def _batch_envelope(
     }
 
 
-async def _dispatch_one(
-    pool: AccountPool,
-    account: str,
-    command: str,
-    args: dict[str, Any],
-    *,
-    request_id: str,
-) -> dict[str, Any]:
+async def _dispatch_one(pool, account, command, args, *, request_id):
+    args = dict(args)
+    skip = args.pop("_skip_local_limit", False)
+    path = None
     try:
+        path = pool.config.account(account).session_file
+        writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
+                               "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
+        refresh = await asyncio.to_thread(limits.reserve, path, "write" if writing else "read",
+                                          direct=not pool.persistent, skip=skip)
         app = await pool.get(account)
+        if refresh and command != "me":
+            user = await app.get_me()
+            await asyncio.to_thread(limits.set_tier, path, getattr(user, "is_premium", False))
+        if command == "agent_write":
+            effect, content = await policy.prepare(pool.config, app, account, args)
+            if args.get("execute") is not None:
+                result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content)
+            else:
+                result = envelope(review.preview(pool.config, effect), request_id=request_id,
+                                  meta={"operation": args["operation"]})
+        elif command == "account_status":
+            result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
+        elif command in {"account_info", "account_photos"}:
+            result = await _inspect_account_one(pool, account, command, args, request_id=request_id)
+        else:
+            result = await dispatch(app, command, args, request_id=request_id, account=account)
+            if command == "me" and result["ok"]:
+                await asyncio.to_thread(limits.set_tier, path, result["data"].get("is_premium", False))
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
-        result.setdefault("meta", {})["account"] = account
-        return result
-    result = await dispatch(app, command, args, request_id=request_id, account=account)
-    result.setdefault("meta", {})["account"] = account
+    error = result.get("error") or {}
+    delay = result["meta"].get("telegram_wait_seconds")
+    if error.get("code") == "FLOOD_WAIT" and error.get("type") == "FloodWait":
+        delay = error.get("retry_after")
+    if path and delay:
+        try:
+            await asyncio.to_thread(limits.freeze, path, delay)
+        except HarnessError:
+            # Never replace a server wait or an uncertain receipt with a storage error.
+            result["meta"]["cooldown_not_saved"] = True
+    result["meta"]["account"] = account
+    if skip:
+        result["meta"]["local_limit_skipped"] = True
     return result
 
 
@@ -159,42 +187,6 @@ async def _inspect_account_one(
         return result
 
 
-async def _inspect_accounts(
-    pool: AccountPool,
-    command: str,
-    args: dict[str, Any],
-    *,
-    request_id: str,
-    account_names: list[str] | None,
-    all_accounts: bool,
-) -> dict[str, Any]:
-    explicit_name = args.get("name")
-    if explicit_name and (account_names or all_accounts):
-        raise ValueError("Use either an account name or --account/--accounts/--all-accounts, not both")
-    if explicit_name:
-        selected = [pool.config.account(explicit_name).name]
-    else:
-        selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
-
-    if len(selected) == 1:
-        return await _inspect_account_one(pool, selected[0], command, args, request_id=request_id)
-
-    started = time.monotonic()
-    children = await asyncio.gather(
-        *(
-            _inspect_account_one(
-                pool,
-                name,
-                command,
-                args,
-                request_id=f"{request_id}:{name}",
-            )
-            for name in selected
-        )
-    )
-    return _batch_envelope(children, selected, command, request_id=request_id, started=started)
-
-
 async def dispatch_request(
     pool: AccountPool,
     command: str,
@@ -209,21 +201,17 @@ async def dispatch_request(
     rid = request_id or str(uuid.uuid4())
 
     try:
+        skip = args.get("_skip_local_limit", False)
+        if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
+            raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
         if command == "agent_write":
             name = policy.single_account(pool.config, account_names, all_accounts)
-            app = await pool.get(name)
-            effect, content = await policy.prepare(pool.config, app, name, args)
-            if args.get("execute") is not None:
-                return await receipts.execute(pool.config, app, effect, args["execute"], rid, content)
-            data = review.preview(pool.config, effect)
-            return envelope(data, request_id=rid, meta={"operation": args["operation"], "account": name})
+            return await _dispatch_one(pool, name, command, args, request_id=rid)
 
         if command == "account_status":
             if all_accounts or not account_names or len(account_names) != 1:
                 raise HarnessError("INVALID_ARGUMENT", "Expected exactly one account.", "Specify account status NAME.")
-            name = account_names[0]
-            return envelope(await check_account(pool, name), request_id=rid,
-                            meta={"operation": command, "account": name})
+            require_check(local_status(pool.config, account_names[0]))
 
         if command == "account_list":
             return envelope(
@@ -265,15 +253,10 @@ async def dispatch_request(
             data = await pool.remove(args["name"], delete_session=args.get("delete_session", False))
             return envelope(data, request_id=rid, meta={"operation": command})
 
-        if command in {"account_info", "account_photos"}:
-            return await _inspect_accounts(
-                pool,
-                command,
-                args,
-                request_id=rid,
-                account_names=account_names,
-                all_accounts=all_accounts,
-            )
+        if command in {"account_info", "account_photos"} and args.get("name"):
+            if account_names or all_accounts:
+                raise ValueError("Use either an account name or an account selector, not both")
+            account_names = [args["name"]]
 
         selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
         if len(selected) == 1:

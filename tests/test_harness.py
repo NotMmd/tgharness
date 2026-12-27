@@ -408,6 +408,9 @@ class AccountIdentityTests(unittest.IsolatedAsyncioTestCase):
 
 class RouterTests(unittest.IsolatedAsyncioTestCase):
     async def test_routes_one_and_multiple_accounts(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+
         class FakeConfig:
             default_account = "main"
 
@@ -418,7 +421,8 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
                 selected = name or "main"
                 if selected not in {"main", "alt"}:
                     raise KeyError(selected)
-                return pytypes.SimpleNamespace(name=selected, enabled=True)
+                return pytypes.SimpleNamespace(name=selected, enabled=True,
+                                               session_file=Path(tmp.name) / (selected + ".session"))
 
         class RoutedApp(FakeApp):
             def __init__(self, name):
@@ -428,6 +432,8 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
                 return {"account": self.name}
 
         class FakePool:
+            persistent = True
+
             def __init__(self):
                 self.config = FakeConfig()
 
@@ -452,6 +458,7 @@ class AccountInspectionRouterTests(unittest.IsolatedAsyncioTestCase):
                 self.name = name
                 self.enabled = True
                 self.workdir = root
+                self.session_file = root / (name + ".session")
 
             def public_dict(self, default=False):
                 return {
@@ -495,6 +502,8 @@ class AccountInspectionRouterTests(unittest.IsolatedAsyncioTestCase):
                 return {"id": 1 if self.name == "main" else 2, "username": self.name}
 
         class PoolForInfo:
+            persistent = True
+
             def __init__(self, root):
                 self.config = ConfigForInfo(root)
 

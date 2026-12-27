@@ -55,9 +55,10 @@ async def execute(cfg, app, effect, key, rid, content):
                         data.update(verification="document_metadata", file={k: effect["file"][k] for k in ("name", "size")})
                     else:
                         data.update(verification="text")
-    except Exception:
-        # An exception is not proof that Telegram did not accept the request.
-        pass
+    except Exception as exc:
+        # Keep the cooldown separate: an ambiguous submission must never become retryable.
+        if type(exc).__name__ == "FloodWait" and type(getattr(exc, "value", None)) is int and exc.value > 0:
+            meta["telegram_wait_seconds"] = exc.value
     try:
         review.finish(cfg, key, data)
     except Exception:

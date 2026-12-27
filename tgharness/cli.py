@@ -13,6 +13,7 @@ from .core.config import Config, config
 from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.doctor import diagnose, local_status, require_check
+from .core.policy import check_command
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tgharness",
         description="Structured multi-account Telegram Agent Harness powered by PyroTGFork.",
     )
+    parser.add_argument("--agent", action="store_true", help="restrict operations to reads and approved actions")
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
     parser.add_argument("--view", choices=("brief", "detail"), help="select a message or chat view")
@@ -196,6 +198,8 @@ def build_parser() -> argparse.ArgumentParser:
     send = sub.add_parser("send", help="send a text message")
     send.add_argument("chat_id", type=_chat_id)
     send.add_argument("text")
+    send.add_argument("--topic", type=int, help="forum topic ID for a reviewed send")
+    send.add_argument("--dry-run", action="store_true", help="preview without sending")
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
@@ -255,6 +259,7 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
     raw = vars(namespace).copy()
     for key in {
         "command",
+        "agent",
         "direct",
         "compact",
         "json",
@@ -495,7 +500,8 @@ async def _run(namespace: argparse.Namespace) -> int:
         return await _diagnostics(namespace)
     interactive = (namespace.command in {"setup", "login"} or getattr(namespace, "account_command", None) == "login"
                    or getattr(namespace, "login", False))
-    if interactive and (namespace.json or not sys.stdin.isatty() or not sys.stdout.isatty()):
+    tty = sys.stdin.isatty() and sys.stdout.isatty() and not namespace.json
+    if interactive and (namespace.agent or not tty):
         raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive authorization requires a terminal.",
                            "Run the command locally in a private terminal without --json. Never share codes or passwords.")
     if namespace.command == "setup":
@@ -513,6 +519,10 @@ async def _run(namespace: argparse.Namespace) -> int:
         await login_interactive(phone=namespace.phone, account=chosen)
         return 0
 
+    action = getattr(namespace, "account_command", None)
+    operation = "account_" + action if action else namespace.command.replace("-", "_")
+    if not getattr(namespace, "dry_run", False):
+        check_command(operation, interactive=tty and not getattr(namespace, "topic", None), agent=namespace.agent)
     if namespace.command == "serve":
         await _serve()
         return 0
@@ -521,6 +531,9 @@ async def _run(namespace: argparse.Namespace) -> int:
         return await _run_account_command(namespace)
 
     command, args = _command_args(namespace)
+    if args.pop("dry_run", False):
+        args["operation"] = command
+        command = "agent_write"
     selected, all_accounts = _selected_accounts(namespace)
     response = await _dispatch_with_transport(
         command,

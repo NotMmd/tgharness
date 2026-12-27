@@ -7,6 +7,7 @@ from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
 from .doctor import check_account
 from .errors import HarnessError
+from . import policy, review
 
 
 def _select_accounts(
@@ -208,6 +209,13 @@ async def dispatch_request(
     rid = request_id or str(uuid.uuid4())
 
     try:
+        if command == "agent_write":
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            app = await pool.get(name)
+            effect = await policy.prepare(app, name, args)
+            data = review.preview(pool.config, effect)
+            return envelope(data, request_id=rid, meta={"operation": args["operation"], "account": name})
+
         if command == "account_status":
             if all_accounts or not account_names or len(account_names) != 1:
                 raise HarnessError("INVALID_ARGUMENT", "Expected exactly one account.", "Specify account status NAME.")

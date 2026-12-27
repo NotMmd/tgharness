@@ -346,7 +346,15 @@ tgharness --agent --json --account work changes -1001234567890 --consumer report
 tgharness --agent --json --account work changes -1001234567890 --consumer reports --since-last
 ```
 
-Delivery is oldest first. Deduplicate by `ref`: a crash before ACK can replay a page. A pending page fixes the message IDs, not their text. Drain `meta.has_more` before starting another snapshot. This does not mark Telegram messages read, detect edits or prove deletions.
+Delivery is oldest first. Deduplicate by `ref`: a crash before ACK can replay a page. A pending page fixes the message IDs, not their text. Drain `meta.has_more` before starting another snapshot. This does not mark Telegram messages read. By default only new messages are returned.
+
+To monitor recent edits, reactions and replies, initialize a separate managed stream:
+
+```bash
+tgharness --agent --json --account work changes -1001234567890 --consumer monitor --since-last --from-now --recheck 10
+```
+
+Keep `--recheck 10` on every poll and ACK for this stream. Process `meta.updates` even if `data` is empty. Review `meta.coverage` before drawing conclusions. One additional batched read checks up to 32 earlier messages. No message text is archived. A missing message is `unavailable`, not proof of deletion.
 
 Prefer no local checkpoints? Omit `--since-last` and pass `--cursor` with the last successfully processed `meta.next_cursor`, even after an empty page. See [checkpoint limits and recovery](skills/telegram-harness/references/CLI.md#incremental-reads) and [MCP grants](docs/mcp.md#incremental-reads).
 

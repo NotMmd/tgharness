@@ -133,11 +133,14 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
     props = inputs["properties"]
     props.pop("forget")
     props["limit"]["description"] = "Messages scanned before filtering; a pending replay keeps its page."
-    text = "New visible messages only, oldest first. Start with from_now or backfill, then save next_cursor after processing."
+    text = "New visible messages, oldest first. Start with from_now or backfill, then save next_cursor after processing."
     if checkpoints:
         text += " Or use since_last for local progress; ACK meta.ack separately only after processing. Deduplicate by ref."
+        text += " Optional recheck compares prior IDs in meta.updates. Check coverage and partial even with empty data."
+        inputs["dependentSchemas"]["recheck"]["anyOf"].remove({"required": ["forget"]})
     else:
-        for key in ("since_last", "ack", "status"):
+        inputs.pop("dependentSchemas")
+        for key in ("since_last", "ack", "status", "recheck"):
             props.pop(key)
     inputs["oneOf"] = change_modes(props)
     yield descriptor("changes", text, inputs, "array", write=checkpoints)

@@ -191,6 +191,17 @@ Process each `ref` idempotently. If `meta.ack` exists, call `changes` with the s
 
 `--status` shows scope progress, expiry (Unix seconds), version and ledger usage. Use `--forget VERSION` only to intentionally retire that scope, including any pending page. Each sessions directory supports 256 active scopes in a private `.tgharness-checkpoints/streams.json`, outside Telegram databases. No message bodies or per-message rows. Markers expire 30 days after staging or ACK; expired entries are reclaimed on the next change. `START_REQUIRED` needs an explicit starting point. Do not auto-reset after a gap or expiry.
 
+#### Check recent messages for changes
+
+```bash
+tgharness --agent --json --account work changes -1001234567890 --consumer monitor --since-last --from-now --recheck 10
+# After processing both data and meta.updates, if meta.ack exists:
+tgharness --agent --json --account work changes -1001234567890 --consumer monitor --recheck 10 --ack RECEIPT
+tgharness --agent --json --account work changes -1001234567890 --consumer monitor --since-last --recheck 10
+```
+
+`--recheck N` (1–32) is part of the managed scope, including on `--ack`, `--status` and `--forget`. A different N selects a different stream, never a silent reset. Not for portable cursors. `--from-now` samples up to N recent visible messages before filters without returning their bodies. `--backfill` seeds only processed rows. Polls reserve three local read units, covering at most one extra `get_messages` batch with replies disabled. The window rotates after each ACK. Old IDs leaving it are no longer checked. Change notices live in `meta`, outside `--max-bytes` for `data`. Inspect current content by `ref` as needed. This is a snapshot comparison, not a continuous event feed.
+
 ### Independent reads on one account
 
 Pipe a single UTF-8 JSON object (at most 64 KiB) to `tgharness --agent --json --account work batch`. Use `examples batch` for the exact `stdin` string and `schema batch` for operation names. Example: `{"requests":[{"id":"a","op":"history","args":{"chat_id":"@example","limit":2}},{"id":"b","op":"unread","args":{"limit":3}}]}`. Numeric chat IDs are strings; CLI also accepts `@username`. Each read pays its own cost. No local overrides, writes, downloads or nested calls. Keep dependent reads separate.

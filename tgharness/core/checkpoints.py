@@ -68,6 +68,10 @@ def _update(records, scope, op, now, key, page, expected):
         if not pending or key != pending["ack"]:
             raise HarnessError("STALE_ACK", "No matching pending page.", "Poll again with the same scope.")
         record = dict(pos=pending["end"], high=pending["high"], last_ack=key, pending=None)
+        if "review" in pending:
+            # Commit positions and observations together. Discard delivered notices.
+            record["window"] = pending["review"]["window"]
+            record["sampled_at"] = pending["review"]["coverage"]["sampled_at"]
     elif op == "stage":
         if pending and pending == dict(page, ack=pending["ack"]):
             return old

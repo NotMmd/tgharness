@@ -241,6 +241,17 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 
 Portable: persist `meta.next_cursor` after consuming all rows. Managed: `meta.committed` stays at the most recent acknowledged boundary (initially null). Send `meta.ack` separately after processing, even for zero matches. `replayed` indicates a pending retry, not byte-identical content. Acknowledging is local, not a Telegram read receipt. On `CHECKPOINT_CONFLICT` or `STALE_ACK` re-poll; never substitute another job's receipt. On `PAGE_CHANGED` or `HISTORY_GAP`, check budget and visibility before deciding how to recover. Neither means confirmed deletion. No exactly-once guarantee.
 
+## Earlier message evidence
+
+With a managed `recheck` window, handle both `data` and `meta.updates` before ACK. A pending retry repeats the same notices. Deduplicate notices by stream, ACK and notice index, not by `ref` alone: a single ID can change repeatedly. The checkpoint holds bounded fingerprints, IDs, counters and pending notices, not message bodies. Never interpret an empty `data` array as no updates.
+
+- `edited`: the observed content fingerprint changed (text, caption, entities, supported rich blocks, media type or stable file identity); inspect `ref` for the current message. An edit timestamp alone does not establish a content change.
+- `reactions_changed`: observed reaction distribution changed. Totals `before` and `after` can match. `replies_changed`: Telegram's aggregate reply count changed, not evidence of which replies appeared or disappeared.
+- `reply`: a new matching message `reply_ref` points to a previously tracked parent `ref` in this chat. External replies and topic routing headers are not treated as direct replies. Never add this to the aggregate delta.
+- `unavailable` / `available`: visibility in this scope was lost / regained. Neither is a deletion event.
+
+`meta.coverage.checked` lists the prior IDs queried and `tracking` the next window. `baseline_at` and `sampled_at` are Unix seconds, not Telegram event timestamps. Snapshots cannot capture changes reversed between polls. `meta.partial` flags `coverage.unavailable`, `unknown` (incomplete body or counters by ID) or `gap` on recovery. Missing counters are not zero. A failed recheck due to timeout or lost connection returns `RECHECK_GAP` with affected IDs in `error.gap` and no advancement; retry the poll. Never infer deletion from absence.
+
 ## Batch results
 
 `batch` and `tg_batch` keep up to eight reads in input order under `data`. Match each by its unique `id`. Outer success means at least one item succeeded, not that all data is complete. Check `meta.partial`, `meta.failure_count`, each item's `ok`, and its own `meta.next_cursor`. All failed items produce `BATCH_FAILED` with the array still available. Retry only eligible failed items after `retry_after`. Each item's `timeout_ms` includes queue time (50–30000, default 10000); `max_bytes` bounds its compact success JSON (1024–131072, default 32768). Put both outside `args`.

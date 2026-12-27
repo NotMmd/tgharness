@@ -371,3 +371,26 @@ class Wire(OfflineCase):
         page = self.tool("changes", **params, cursor=initial["meta"]["next_cursor"])
         self.assertEqual([x["id"] for x in page["data"]], ["50", "51"])
         self.assertFalse((self.home / "sessions" / ".tgharness-checkpoints").exists())
+
+    def test_recheck_mcp_opt_in_and_rate_budget(self):
+        from tgharness.core import limits
+        self.configure()
+        (self.home / "review-window").touch()
+        session = self.home / "sessions" / "office.session"
+        limits.configure(session, {"burst": 12})
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--checkpoints", "--tools", "tg_changes")
+        params = dict(account="work", chat_id=CHAT, consumer="monitor", recheck=3)
+        self.assertFalse(self.tool("changes", **params, from_now=True)["ok"])
+        first = self.tool("changes", **params, since_last=True, from_now=True)
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(self.tool("changes", **params, ack=first["meta"]["ack"])["ok"])
+        before = limits.status(session)["remaining"]["read"]
+        (self.home / "edited").touch()
+        report = self.tool("changes", **params, since_last=True)
+        self.assertEqual(report["meta"]["updates"][0]["type"], "edited")
+        self.assertEqual(before - limits.status(session)["remaining"]["read"], 3)
+        self.assertNotIn("PRIVATE_EDIT", str(report))
+        denied = self.tool("changes", **dict(params, chat_id="2"), since_last=True)
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual((self.home / "review-reads").read_text(), "47 48 49\n")

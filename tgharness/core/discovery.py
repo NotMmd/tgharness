@@ -80,7 +80,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
-    "changes": "For local progress use since_last with from_now or backfill once; ACK meta.ack separately after processing. Otherwise save meta.next_cursor after processing.",
+    "changes": "For local progress use since_last with from_now or backfill once; ACK meta.ack separately after processing. Optional recheck on a managed stream reports prior message changes in meta.updates. Otherwise save meta.next_cursor after processing.",
     "batch": 'Pipe {"requests":[{"id":"a","op":"identity"}]}. Omit account inside items. Check every item before retrying.',
     "commands": "Filter by keyword before requesting an individual schema.",
     "doctor": "Session files do not prove an active login. Use account status for one account.",
@@ -223,6 +223,9 @@ def schema(root, name):
         required.append("account")
         props["consumer"].update(pattern="^[A-Za-z0-9_-]{1,48}$", maxLength=48)
         props["backfill"].update(minimum=1, maximum=100)
+        props["recheck"].update(minimum=1, maximum=32)
+        inputs["dependentSchemas"] = {"recheck": {"anyOf": [{"required": [k]} for k in
+                                                          ("since_last", "ack", "status", "forget")]}}
         props["max_bytes"].update(maximum=262144, default=32768)
         props["limit"]["description"] = "Visible messages scanned before filters; pending retries replay the original page."
         for key in ("ack", "forget"):
@@ -270,6 +273,8 @@ def schema(root, name):
 def examples(root, name):
     spec = OPERATIONS.get(name.replace("-", "_"))
     recipes = (spec.example,) if spec else SAMPLES[name]
+    if name == "changes":
+        recipes += ("changes -1001234567890 --consumer monitor --since-last --from-now --recheck 10",)
     results = []
     for recipe in recipes:
         argv = ["--agent", "--json"]

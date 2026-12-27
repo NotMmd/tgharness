@@ -49,6 +49,7 @@ ADDRESS = (("chat_id", dict(help="Chat before message ID, or an m1 reference or 
            ("message_id", dict(type=int, nargs="?", help="Required with a chat; omit for a link or reference.")))
 
 CHANGES = CHAT + (("--consumer", dict(required=True, help="stable per-job name (1-48 letters, digits, _ or -)")),
+                  ("--recheck", dict(type=int, help="compare the last 1-32 matched messages; keep this window on ACK/status")),
                   ("--since-last", dict(action="store_true", help="poll a local stream; ACK only after consumption")),
                   ("--ack", dict(help="commit the pending page with meta.ack")),
                   ("--status", dict(action="store_true", help="inspect local progress, version and expiry")),
@@ -59,7 +60,7 @@ CHANGES = CHAT + (("--consumer", dict(required=True, help="stable per-job name (
                   ("--max-bytes", dict(type=int, help="compact page data budget, default 32768, maximum 262144"))) + TOPIC + PAGE
 
 OPERATIONS = {
-    "changes": Operation("poll new visible messages oldest first, not edits or deletions", changes, CHANGES,
+    "changes": Operation("poll new messages oldest first; optionally recheck earlier ones for changes", changes, CHANGES,
                          "message[]", "changes -1001234567890 --consumer reports --from-now"),
     "inspect": Operation("read one verified message and return a reusable account-bound ref", inspect_message,
                          ADDRESS, "message", "inspect https://t.me/example/7/42"),

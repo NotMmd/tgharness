@@ -1,4 +1,4 @@
-"""Incremental delivery of visible new messages, not edits or deletion events."""
+"""Incremental delivery of visible messages with optional bounded rechecks."""
 import asyncio
 import json
 import re
@@ -9,6 +9,7 @@ from ..core.mcp_scope import check_chat
 from ..core.refs import format_ref
 from ..core.views import fields_for, project, sender, topic
 from .threads import checked_chat, checked_id
+from .recheck import compare, matches
 
 
 def invalid():
@@ -44,13 +45,9 @@ def render(messages, owner, chat, args, low, high):
     budget = args.get("max_bytes") or 32768
     data, people = [], {}
     used, through, scanned = 2, low, 0
-    kind = args.get("kind", "all")
     for msg in messages:
         thread = topic(msg)
-        matches = not args.get("topic") or args["topic"] == thread
-        if kind != "all":
-            matches &= bool(getattr(msg, kind, None))
-        if matches:
+        if matches(msg, args):
             row = project(msg, fields)
             row["ref"] = format_ref(owner, chat, msg.id, thread)
             used += len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + bool(data)
@@ -92,6 +89,11 @@ def validate(args):
             raise invalid()
     if args.get("topic") is not None:
         checked_id(args["topic"])
+    size = args.get("recheck")
+    if size is not None and (type(size) is not int or not 1 <= size <= 32 or
+                             not (managed or single in (["status"], ["ack"], ["forget"]))):
+        raise HarnessError("INVALID_ARGUMENT", "Recheck needs a managed checkpoint.",
+                           "Use --since-last --recheck 1..32 and repeat the window for ACK/status/forget.")
     return single[0] if single else "poll"
 
 
@@ -107,6 +109,9 @@ async def changes(app, command, args, account):
     check_chat(chat, allowed)
     owner = checked_id64((await app.get_me()).id)
     scope = cp.digest("changes-v1", args["consumer"], account, owner, chat, args.get("topic"), args.get("kind", "all"))
+    size = args.get("recheck")
+    if size:
+        scope = cp.digest("recheck-v1", scope, size)
     managed = args.get("since_last", False)
     count, backfill = args.get("limit", 20), args.get("backfill")
     if op in ("ack", "forget", "status"):
@@ -123,6 +128,7 @@ async def changes(app, command, args, account):
 
     record = (await asyncio.to_thread(cp.state, args["_root"], scope) or {}) if managed else {}
     pending = record.get("pending")
+    baseline = []
     if pending:
         low, high, end = pending["low"], pending["high"], pending["end"]
         if low == end:
@@ -139,7 +145,9 @@ async def changes(app, command, args, account):
     else:
         if not backfill and not args.get("from_now"):
             raise HarnessError("START_REQUIRED", "No active checkpoint.", "Start with --from-now or --backfill 1..100.")
-        latest = await scan(app, chat, backfill or 1)
+        latest = await scan(app, chat, backfill or size or 1)
+        if size and not backfill:
+            baseline = latest[::-1]
         high = latest[0].id if latest else 0
         low = latest[-1].id - 1 if backfill and latest else high
         rows = latest[::-1][:count] if backfill else []
@@ -150,8 +158,16 @@ async def changes(app, command, args, account):
         return data, meta
 
     meta.update(committed=committed(record), replayed=bool(pending))
-    if pending or not record or through > low:
-        page = dict(low=low, end=through, high=high, ids=cp.digest([row["ref"] for row in data]))
+    page = dict(low=low, end=through, high=high, ids=cp.digest([row["ref"] for row in data]))
+    changed = False
+    if size:
+        # A retry must not change evidence under an already issued ACK.
+        seed = baseline or rows[:meta["scanned"]]
+        review = pending["review"] if pending else await compare(app, chat, owner, scope, record, seed, args)
+        page["review"] = review
+        meta.update({k: review[k] for k in ("coverage", "updates", "partial")})
+        changed = review["window"] != record.get("window")
+    if pending or not record or through > low or changed:
         if pending and pending != dict(page, ack=pending["ack"]):
             raise HarnessError("PAGE_CHANGED", "Cannot replay the entire pending page.",
                                "Restore the page budget and check visibility. No progress saved.")

@@ -72,6 +72,14 @@ Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contain
 
 For durable progress the operator can run `tgharness mcp --allow work:-1001234567890 --checkpoints --tools tg_changes`. This enables local state changes, not Telegram writes. Use `since_last: true` on every poll and an initializer on the first one. After processing, call the same tool with the same scope and `ack: meta.ack` **instead of** polling flags. If present, ACK even an empty filtered page. Use `status: true` alone to inspect progress. `forget` is CLI only. A grant covers all consumer names within its chat; names partition jobs, not trust domains. Never acknowledge a summary in place of full `structuredContent`.
 
+With `--checkpoints`, `tg_changes` can recheck recent messages without a separate tool:
+
+```json
+{"account":"work","chat_id":"-1001234567890","consumer":"monitor","since_last":true,"from_now":true,"recheck":10}
+```
+
+Keep `recheck` (1–32) on every call for that stream, including ACK and status. Look at `structuredContent.meta.updates` and `coverage` even if no new messages arrived. ACK only after handling both `data` and the update notices. A changed count and a visible reply may describe the same activity; do not sum them. To inspect the latest content, pass the notice's `ref` to `tg_inspect` if granted. No cross-chat discussion is fetched. [Evidence and gaps](../skills/telegram-harness/references/JSON_PROTOCOL.md#earlier-message-evidence).
+
 ### Group independent reads
 
 Use `tg_batch` for up to eight reads that need no results from each other. For example, with `--tools tg_batch,tg_history,tg_pinned` and the corresponding account/chat grant:

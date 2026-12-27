@@ -145,6 +145,8 @@ def cost(command, args):
         command, args = args["op"], args["inputs"]
     if command == "changes":
         # A resumed poll may need both a high-water lookup and a forward page.
+        if args.get("since_last") and args.get("recheck"):
+            return 3  # reserve one extra batched lookup, never one per message
         return 2 if args.get("since_last") or args.get("cursor") else 1
     if command in ("dialogs", "unread"):
         scan = args.get("scan_limit") or 200

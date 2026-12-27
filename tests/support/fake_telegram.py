@@ -24,16 +24,25 @@ def rich_message(mid):
                   username="example", is_forum=True)
     sender = t.User(id=12345678901234567, first_name="مینا", username="mina_test",
                     phone_number="PRIVATE_FIXTURE", is_bot=False)
-    return t.Message(
+    msg = t.Message(
         id=mid, chat=chat, from_user=sender, date=when, edit_date=when,
         message_thread_id=7, is_topic_message=True, reply_to_message_id=mid - 1,
         media=e.MessageMediaType.DOCUMENT, media_group_id="9999999999999999",
         document=t.Document(file_id="FILE_FIXTURE", file_unique_id="unique", file_name=f"file-{mid}.pdf",
                             mime_type="application/pdf", file_size=9000, date=when),
-        caption="👋 می‌رسیم", caption_entities=[t.MessageEntity(type=e.MessageEntityType.BOLD, offset=3, length=7)],
+        caption=("PRIVATE_EDIT" if mid == 47 and Path("edited").exists() else "👋 می‌رسیم"),
+        caption_entities=[t.MessageEntity(type=e.MessageEntityType.BOLD, offset=3, length=7)],
         forward_origin=t.MessageOriginUser(date=when, sender_user=sender),
         reactions=t.MessageReactions(reactions=[t.Reaction(type=t.ReactionTypeEmoji(emoji="👌"), count=2)]),
     )
+    if Path("review-window").exists():
+        from pyrogram.raw.types import MessageReplies
+        count = 3 if mid == 48 and Path("replied").exists() else 1
+        msg._raw = SimpleNamespace(replies=MessageReplies(replies=count, replies_pts=8), rich_message=None)
+        if mid == 49 and Path("reacted").exists():
+            msg.reactions = t.MessageReactions(reactions=[t.Reaction(
+                type=t.ReactionTypeCustomEmoji(custom_emoji_id="9007199254740993"), count=2)])
+    return msg
 
 
 async def native_message(mid=60):
@@ -141,6 +150,23 @@ class OfflineClient:
             return self.sent
         if isinstance(message_ids, list):
             assert min(message_ids) > 0
+            if Path("review-window").exists():
+                from pyrogram import Client
+                import inspect
+                inspect.signature(Client.get_messages).bind(self, chat_id, message_ids=message_ids, replies=replies)
+                with Path("review-reads").open("a") as log:
+                    print(*message_ids, file=log)
+                if Path("interrupt-review").exists():
+                    raise TimeoutError("private error")
+                if Path("deny-review").exists():
+                    raise type("ChannelPrivate", (Exception,), {})("private")
+                result = [rich_message(mid) for mid in reversed(message_ids)]
+                if Path("review-gap").exists():
+                    result[0] = SimpleNamespace(id=result[0].id, empty=True)
+                    result.pop()
+                if Path("review-other").exists():
+                    result[0].chat.id -= 1
+                return result
             other = rich_message(44)
             other.media_group_id = "different"
             return [rich_message(43), other, rich_message(42)]

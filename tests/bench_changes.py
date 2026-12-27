@@ -54,5 +54,50 @@ def measure():
         case.doCleanups()
 
 
+def measure_recheck():
+    """Measure notification cost, not an equivalent full-body history read."""
+    enc = encoding("o200k_base")
+
+    def tokens(*responses):
+        assert all(r["ok"] for r in responses)
+        return sum(len(enc.encode_ordinary(json.dumps(r, ensure_ascii=False, separators=(",", ":"))))
+                   for r in responses)
+
+    case = Wire()
+    case.setUp()
+    try:
+        case.configure()
+        sessions = case.home / "sessions"
+        ledger = sessions / ".tgharness-checkpoints" / "streams.json"
+        limits.configure(sessions / "office.session", {"burst": 12})
+        (case.home / "review-window").touch()
+        case.start_server()
+        case.open_mcp("--allow", ALLOW, "--checkpoints")
+        scope = dict(account="work", chat_id=CHAT, consumer="review", recheck=20)
+        baseline = case.tool("changes", **scope, since_last=True, from_now=True)
+        first_ack = case.tool("changes", **scope, ack=baseline["meta"]["ack"])
+        assert first_ack["meta"]["committed"] == "49"
+        for flag in ("edited", "replied", "reacted"):
+            (case.home / flag).touch()
+        page = case.tool("changes", **scope, since_last=True)
+        assert not page["data"] and not page["meta"]["partial"]
+        assert [u["type"] for u in page["meta"]["updates"]] == ["edited", "replies_changed", "reactions_changed"]
+        reads = (case.home / "review-reads").read_text().splitlines()
+        assert len(reads) == 1 and list(map(int, reads[0].split())) == list(range(30, 50))
+        pending_bytes = ledger.stat().st_size
+        ack = case.tool("changes", **scope, ack=page["meta"]["ack"])
+        assert ack["meta"]["committed"] == "49"
+        before = ledger.read_bytes()
+        quiet = case.tool("changes", **scope, since_last=True)
+        assert not quiet["meta"]["updates"] and "ack" not in quiet["meta"]
+        assert ledger.read_bytes() == before
+        return dict(offline=True, metric="o200k_base compact structuredContent", tracked=20,
+                    lookup_batches=len(reads), initialization_with_ack=tokens(baseline, first_ack),
+                    three_notices_with_ack=tokens(page, ack), quiet_poll=tokens(quiet),
+                    pending_bytes=pending_bytes, committed_bytes=len(before))
+    finally:
+        case.doCleanups()
+
+
 if __name__ == "__main__":
-    print(json.dumps(measure(), indent=2))
+    print(json.dumps(measure_recheck() if "--recheck" in sys.argv else measure(), indent=2))

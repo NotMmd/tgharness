@@ -131,7 +131,9 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(app.password, "correct horse")
             self.assertTrue(app.disconnected)
             self.assertIn("Two-Step Verification required", output.getvalue())
-            self.assertIn("Hint: blue cat", output.getvalue())
+            self.assertNotIn("blue cat", output.getvalue())
+            self.assertNotIn("correct horse", output.getvalue())
+            self.assertNotIn("12345", output.getvalue())
 
 
 class SkillPackageTests(unittest.TestCase):

@@ -151,12 +151,24 @@ Phone [+]: +41...
 Code sent: APP · resend in 60s
 Login code: [hidden]
 Two-Step Verification required
-Hint: your Telegram 2FA hint
 2FA password: [hidden]
 ✓ Logged in as Example User (@example) · 123456789
 ```
 
 For an autonomous agent, prefer a **separate Telegram account** on a secondary SIM/number you control instead of your primary account. A reputable long-lived virtual number can also be used, but disposable or recycled numbers are a poor choice because access can be lost or reassigned. Telegram may restrict accounts that behave like spam or abusive automation, so isolating agent activity reduces the blast radius; it does not make automation risk-free.
+
+## Checking an account
+
+```bash
+tgharness --json doctor
+tgharness --json account status work
+# Only with permission to check this account against Telegram:
+tgharness --json account status work --check
+```
+
+The first two commands inspect local configuration and file metadata only. A socket owned by the current user does not prove the daemon is running. A session file does not prove authorization: `auth` stays `unknown`. Only `--check` calls `get_me` for the named account and returns `verified` with its Telegram ID and username. Compare the ID with the intended account; a label is not proof of identity. This is not permission to send messages. Missing sessions are not created by a check.
+
+Run setup and login yourself in a private terminal, without `--json`. Noninteractive attempts fail before registering an account or requesting a code. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
 
 ## Multi-account sessions
 

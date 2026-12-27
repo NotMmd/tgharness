@@ -61,14 +61,14 @@ class OfflineCase(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def start_server(self):
+    def start_server(self, *, work_error=None):
         server = subprocess.Popen([*self.cli, "serve"], **self.options)
         self.addCleanup(self.stop_server, server)
         assert server.stdout is not None
         self.assertTrue(select.select([server.stdout], [], [], TIMEOUT)[0], "no ready event")
         ready = json.loads(server.stdout.readline())
         self.assertEqual(ready["data"]["status"], "ready")
-        self.assertEqual(ready["data"]["startup"], {"home": None, "work": None})
+        self.assertEqual(ready["data"]["startup"], {"home": None, "work": work_error})
         self.assertTrue(self.socket.is_socket())
         self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
 

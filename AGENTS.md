@@ -52,7 +52,7 @@ tgharness account add NAME --login
 tgharness account login NAME
 ```
 
-The interactive wizard displays the Telegram 2FA hint when needed and accepts secret input without echoing it.
+The wizard requires a private local terminal. Do not display the Telegram 2FA hint or echo secret input. Use `doctor` and `account status NAME` for local diagnostics; only `--check` verifies authorization against Telegram.
 
 After authorization, inspect accounts with:
 

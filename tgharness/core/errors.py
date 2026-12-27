@@ -18,7 +18,7 @@ def unknown_outcome():
                         "Verify the destination and request ID before retrying. Do not resend automatically.")
 
 
-READ_ONLY = {"history", "get_messages", "get_chat", "me", "context", "resolve"}
+READ_ONLY = {"account_status", "history", "get_messages", "get_chat", "me", "context", "resolve"}
 
 
 def public_error(exc, operation):
@@ -26,7 +26,21 @@ def public_error(exc, operation):
         return exc.payload()
     kind = type(exc).__name__
     error = {"type": kind, "retryable": False}
-    if kind == "FloodWait":
+    auth_errors = {
+        "PhoneCodeExpired": ("CODE_EXPIRED", "Login code expired."),
+        "PhoneCodeInvalid": ("INVALID_CODE", "Invalid login code."),
+        "PasswordHashInvalid": ("INVALID_2FA", "Invalid two-step password."),
+    }
+    if kind == "OperationalError" and "database is locked" in str(exc).lower():
+        error.update(code="SESSION_BUSY", message="Session database is locked.",
+                     next_action="Check the existing session owner. Do not start a second client.")
+    elif kind in auth_errors:
+        code, message = auth_errors[kind]
+        error.update(code=code, message=message, next_action="Restart login locally; do not share any secrets.")
+    elif kind in {"UserDeactivated", "UserDeactivatedBan"}:
+        error.update(code="ACCOUNT_DEACTIVATED", message="This account is deactivated.",
+                     next_action="Review the account in the official app. Do not retry automatically.")
+    elif kind == "FloodWait":
         delay = getattr(exc, "value", None)
         error.update(code="FLOOD_WAIT", message="Telegram rate limit reached.",
                      next_action="Wait for retry_after seconds before retrying.")

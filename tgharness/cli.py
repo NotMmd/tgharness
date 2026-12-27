@@ -11,7 +11,8 @@ from .core.accounts import AccountPool
 from .core.auth import login_interactive, setup_interactive
 from .core.config import Config, config
 from .core.errors import HarnessError
-from .core.gateway import error_envelope
+from .core.gateway import envelope, error_envelope
+from .core.doctor import diagnose, local_status, require_check
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
@@ -89,9 +90,9 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--all-accounts", action="store_true", help="run as every enabled configured account")
     sub = parser.add_subparsers(dest="command", required=True)
 
+    sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
-    setup.add_argument("--api-hash", help="prefer the interactive prompt or TGHARNESS_API_HASH to avoid shell history")
     setup.add_argument("--session", dest="session_name")
     setup.add_argument("--workdir")
     setup.add_argument("--no-login", action="store_true")
@@ -105,6 +106,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     account = sub.add_parser("account", aliases=["accounts"], help="add, inspect, enable, disable, and manage account sessions")
     account_sub = account.add_subparsers(dest="account_command", required=True)
+    status = account_sub.add_parser("status", help="inspect one account locally")
+    status.add_argument("name")
+    status.add_argument("--check", action="store_true", help="connect to verify this account identity")
     account_sub.add_parser("list", help="list configured accounts and session/runtime state")
 
     account_add = account_sub.add_parser("add", help="register another Telegram account/session")
@@ -462,11 +466,41 @@ async def _run_account_command(namespace: argparse.Namespace) -> int:
     return 0 if response.get("ok") else 1
 
 
+async def _diagnostics(namespace):
+    name = getattr(namespace, "name", None)
+    operation = "doctor" if name is None else "account_status"
+    meta = {"operation": operation, "transport": "local"}
+    try:
+        if any(_selected_accounts(namespace)):
+            raise HarnessError("INVALID_ARGUMENT", "Unexpected account selector.",
+                               "Use doctor or account status NAME without global account flags.")
+        data = diagnose(config) if name is None else local_status(config, name)
+        if name is not None:
+            meta["account"] = name
+        if getattr(namespace, "check", False):
+            require_check(data)
+            result = await _dispatch_with_transport(operation, {}, namespace=namespace, account_names=[name])
+            result["meta"].setdefault("account", name)
+        else:
+            result = envelope(data, request_id=namespace.request_id, meta=meta)
+    except Exception as exc:
+        result = error_envelope(exc, request_id=namespace.request_id, operation=operation)
+        result["meta"].update(meta)
+    print(dumps(result, pretty=not namespace.compact and config.pretty_json))
+    return 0 if result["ok"] else 1
+
+
 async def _run(namespace: argparse.Namespace) -> int:
+    if namespace.command == "doctor" or getattr(namespace, "account_command", None) == "status":
+        return await _diagnostics(namespace)
+    interactive = (namespace.command in {"setup", "login"} or getattr(namespace, "account_command", None) == "login"
+                   or getattr(namespace, "login", False))
+    if interactive and (namespace.json or not sys.stdin.isatty() or not sys.stdout.isatty()):
+        raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive authorization requires a terminal.",
+                           "Run the command locally in a private terminal without --json. Never share codes or passwords.")
     if namespace.command == "setup":
         cfg = setup_interactive(
             api_id=namespace.api_id,
-            api_hash=namespace.api_hash,
             session_name=namespace.session_name,
             workdir=namespace.workdir,
         )
@@ -501,6 +535,8 @@ async def _run(namespace: argparse.Namespace) -> int:
 
 def main() -> None:
     parser = build_parser()
+    if "setup" in sys.argv[1:] and any(arg.partition("=")[0] == "--api-hash" for arg in sys.argv[1:]):
+        parser.error("Use the private setup prompt instead of --api-hash")
     namespace = parser.parse_args()
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))
     if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):

@@ -72,10 +72,15 @@ class OfflineClient:
         self.name = name
 
     async def connect(self):
+        if self.name == "office" and Path("locked-office").exists():
+            import sqlite3
+            raise sqlite3.OperationalError("database is locked PRIVATE_LOCK_DETAIL")
         return True
 
     async def get_me(self):
-        return SimpleNamespace(username=self.name)
+        if Path("revoked").exists():
+            raise type("SessionRevoked", (Exception,), {})("internal failure")
+        return SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
 
     async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
                               message_thread_id=None, min_date=None, max_date=None):

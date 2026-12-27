@@ -302,4 +302,16 @@ class Config:
         return removed
 
 
-config = Config()
+class _InvalidConfig:
+    """Fail closed at use time so even a YAML parser failure can get a safe CLI envelope."""
+
+    def __getattr__(self, name):
+        from .errors import HarnessError
+        raise HarnessError("INVALID_CONFIG", "Cannot load local configuration.",
+                           "Check local YAML, permissions and account settings. Do not share the file.")
+
+
+try:
+    config = Config()
+except (OSError, TypeError, ValueError, yaml.YAMLError):
+    config = _InvalidConfig()

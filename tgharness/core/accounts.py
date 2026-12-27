@@ -5,6 +5,7 @@ from typing import Any
 from .client import start_authorized_client, stop_client
 from .config import AccountConfig, Config, config
 from .serialization import to_jsonable
+from .errors import public_error
 
 
 class AccountPool:
@@ -46,7 +47,7 @@ class AccountPool:
                     allow_disabled=allow_disabled,
                 )
             except Exception as exc:
-                self.start_errors[name] = f"{type(exc).__name__}: {exc}"
+                self.start_errors[name] = public_error(exc, "account_status")["code"]
                 raise
             self.clients[name] = app
             self.start_errors.pop(name, None)
@@ -58,7 +59,7 @@ class AccountPool:
             try:
                 await self.start(name)
             except Exception as exc:
-                results[name] = f"{type(exc).__name__}: {exc}"
+                results[name] = public_error(exc, "account_status")["code"]
             else:
                 results[name] = None
         return results
@@ -82,7 +83,7 @@ class AccountPool:
                 await self.start(name)
                 started = True
             except Exception as exc:
-                error = f"{type(exc).__name__}: {exc}"
+                error = public_error(exc, "account_status")["code"]
         return {
             **account_cfg.public_dict(default=name == self.config.default_account),
             "runtime_active": started,

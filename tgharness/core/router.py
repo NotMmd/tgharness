@@ -5,6 +5,8 @@ from typing import Any
 
 from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
+from .doctor import check_account
+from .errors import HarnessError
 
 
 def _select_accounts(
@@ -206,6 +208,13 @@ async def dispatch_request(
     rid = request_id or str(uuid.uuid4())
 
     try:
+        if command == "account_status":
+            if all_accounts or not account_names or len(account_names) != 1:
+                raise HarnessError("INVALID_ARGUMENT", "Expected exactly one account.", "Specify account status NAME.")
+            name = account_names[0]
+            return envelope(await check_account(pool, name), request_id=rid,
+                            meta={"operation": command, "account": name})
+
         if command == "account_list":
             return envelope(
                 pool.status(),

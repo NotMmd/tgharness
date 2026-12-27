@@ -5,7 +5,7 @@ The harness user-login flow follows PyroTGFork's authorization primitives:
 1. `Client.connect()` determines whether the selected session is already authorized.
 2. `Client.send_code(phone_number)` requests a confirmation code and returns a `phone_code_hash`.
 3. `Client.sign_in(phone_number, phone_code_hash, phone_code)` authorizes the account.
-4. If `SessionPasswordNeeded` is raised, `Client.get_password_hint()` is displayed and `Client.check_password(password)` completes Two-Step Verification.
+4. If `SessionPasswordNeeded` is raised, the user enters their password privately for `Client.check_password(password)`. No hint is printed.
 
 Use:
 

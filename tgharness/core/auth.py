@@ -8,6 +8,7 @@ import yaml
 from pyrogram.errors import SessionPasswordNeeded
 
 from .client import get_client
+from .errors import HarnessError
 from .config import Config, DATA_HOME, DEFAULT_CONFIG_PATH, validate_account_name
 
 
@@ -196,9 +197,8 @@ async def login_interactive(
     active = cfg or Config()
     account_cfg = active.account(account, allow_disabled=True)
     if not sys.stdin.isatty():
-        raise RuntimeError(
-            f"Interactive login needs a TTY. Run `tgharness account login {account_cfg.name}` in your terminal."
-        )
+        raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive login needs a TTY.",
+                           f"Run tgharness account login {account_cfg.name} in a local terminal.")
     app = get_client(cfg=active, account=account_cfg.name, allow_disabled=True)
     connected = False
     _title(f"Telegram login · {account_cfg.name}")
@@ -223,9 +223,7 @@ async def login_interactive(
         try:
             user = await app.sign_in(chosen_phone, sent.phone_code_hash, code)
         except SessionPasswordNeeded:
-            hint = await app.get_password_hint()
             print(_style("Two-Step Verification required", "1;33"))
-            print(f"Hint: {hint or '—'}")
             password = getpass.getpass("2FA password: ")
             if not password:
                 raise ValueError("2FA password is required")
@@ -237,8 +235,10 @@ async def login_interactive(
             )
 
         _ok(f"Logged in as {_display_user(user)}")
-        print(f"Session: {account_cfg.session_file}")
         return user
+    except (EOFError, KeyboardInterrupt) as exc:
+        raise HarnessError("LOGIN_CANCELLED", "Login cancelled.",
+                           "Restart login locally only when requested.") from exc
     finally:
         if connected:
             await app.disconnect()

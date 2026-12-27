@@ -1,0 +1,209 @@
+"""End-to-end stdio tests with a separate process and no Telegram network."""
+import importlib.util
+import json
+import select
+import subprocess
+import sys
+import unittest
+
+from .base import OfflineCase, TIMEOUT
+
+SDK = importlib.util.find_spec("mcp") is not None
+CHAT = "-1001234567890"
+ALLOW = "work:" + CHAT
+
+
+class Entry(OfflineCase):
+    def test_mcp_help_and_lazy_install(self):
+        cmd = [sys.executable, "-I", "-m", "tgharness.cli"]
+        result = subprocess.run([*cmd, "mcp", "--help"], timeout=TIMEOUT, **self.options)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--allow", result.stdout)
+        if not SDK:
+            result = subprocess.run([*cmd, "mcp"], timeout=TIMEOUT, **self.options)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+            self.assertIn("3.11", result.stderr)
+            self.assertIn("tgharness[mcp]", result.stderr)
+
+@unittest.skipUnless(SDK, "install the mcp extra")
+class Wire(OfflineCase):
+    def open_mcp(self, *args):
+        opts = dict(self.options, stdin=subprocess.PIPE)
+        self.proc = subprocess.Popen([sys.executable, "-I", "-m", "tgharness.cli", "mcp", *args], **opts)
+        self.addCleanup(self.close_mcp)
+        self.seq = 0
+
+    def close_mcp(self):
+        try:
+            out, err = self.proc.communicate(timeout=TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.communicate()
+            self.fail("MCP did not exit on EOF")
+        self.assertEqual((self.proc.returncode, out, err), (0, "", ""))
+
+    def rpc(self, method, **params):
+        self.seq += 1
+        params["_meta"] = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                           "io.modelcontextprotocol/clientInfo": {"name": "offline", "version": "1"},
+                           "io.modelcontextprotocol/clientCapabilities": {}}
+        req = {"jsonrpc": "2.0", "method": method, "params": params, "id": self.seq}
+        self.proc.stdin.write(json.dumps(req) + "\n")
+        self.proc.stdin.flush()
+        self.assertTrue(select.select([self.proc.stdout], [], [], TIMEOUT)[0])
+        line = self.proc.stdout.readline()
+        self.assertTrue(line, "MCP closed before responding")
+        result = json.loads(line)
+        self.assertEqual(result["id"], self.seq)
+        return result
+
+    def tool(self, name, **args):
+        reply = self.rpc("tools/call", name="tg_" + name, arguments=args)
+        self.assertIn("result", reply)
+        result = reply["result"]
+        obj = result["structuredContent"]
+        self.assertEqual(result["isError"], not obj["ok"])
+        self.assertTrue(result["content"][0]["text"])
+        return obj
+
+    def test_modern_no_login(self):
+        self.open_mcp()
+        listing = self.rpc("tools/list")["result"]["tools"]
+        self.assertEqual({r["name"] for r in listing}, {"tg_status", "tg_accounts"})
+        self.assertEqual(self.tool("accounts")["data"], [])
+        self.assertEqual(self.tool("status")["data"]["socket"], "absent")
+        self.assertEqual(self.rpc("tools/call", name="tg_raw", arguments={})["error"]["code"], -32602)
+        self.assertFalse(self.config.exists())
+
+    def test_scoped_context(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW)
+        link = "https://t.me/example/7/42"
+        args = dict(account="work", link=link, around=1)
+        self.assertEqual(self.tool("accounts")["data"], [{"account": "work", "chat_ids": [CHAT]}])
+        self.assertEqual(self.tool("context", **args)["error"]["code"], "IPC_UNAVAILABLE")
+        self.assertFalse(list(self.home.rglob("*.session*")))
+        cmd = ["--account", "work", "--view", "brief", "context", link, "--around", "1"]
+        direct = self.invoke("--direct", *cmd)
+        self.start_server()
+        ipc = self.invoke(*cmd)
+        result = self.tool("context", **args)
+        self.assertTrue(result["ok"], result)
+        for doc in (direct, ipc, result):
+            self.assertEqual(doc["data"], direct["data"])
+            self.assertTrue(doc["meta"]["partial"])
+            self.assertEqual(doc["meta"]["account"], "work")
+        self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertEqual(self.tool("resolve", link=link, account="work")["data"]["message_id"], "42")
+        self.assertEqual(self.tool("context", link=link, account="home")["error"]["code"], "ACCESS_DENIED")
+        bad = self.tool("context", account="work", link="https://t.me/channel/66")
+        self.assertEqual(bad["error"]["code"], "ACCESS_DENIED")
+        self.assertIsNone(bad["data"])
+        self.assertNotIn("PRIVATE", str(self.tool("context", **args, extra="PRIVATE")))
+
+    def test_scoped_reads(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "work:12", "--allow", "home:*")
+        account = {"account": "work"}
+        ref = dict(account, chat_id=CHAT)
+        for name in ("dialogs", "unread"):
+            result = self.tool(name, **account)
+            self.assertEqual([row["id"] for row in result["data"]], ["12"])
+            self.assertNotIn("folders", result["meta"])
+        for name, extra in [("topics", {}), ("thread", {"topic_id": 7}), ("replies", {"message_id": 42}),
+                            ("mentions", {}), ("pinned", {}), ("search", {"query": "test"}),
+                            ("media_info", {"message_id": 42}), ("album", {"message_id": 42}),
+                            ("probe_message", {"message_id": 42}), ("chat", {}),
+                            ("messages", {"message_ids": [42, 43]})]:
+            with self.subTest(tool=name):
+                doc = self.tool(name, **ref, **extra)
+                self.assertTrue(doc["ok"] and doc["data"], doc)
+                self.assertNotIn("PRIVATE_FIXTURE", str(doc))
+                self.assertNotIn("FILE_FIXTURE", str(doc))
+        self.assertEqual(self.tool("identity", **account)["data"]["id"], "202")
+        first = self.tool("history", **ref, limit=2)
+        self.assertEqual([row["id"] for row in first["data"]], ["49", "48"])
+        second = self.tool("history", **ref, cursor=first["meta"]["next_cursor"], limit=1)
+        self.assertEqual(second["data"][0]["id"], "47")
+        rich = self.tool("context", **account, view="detail", link="https://t.me/example/60")
+        self.assertIn("برنامه", rich["data"]["target"]["text"])
+        self.assertTrue(rich["data"]["target"]["rich_message"]["rtl"])
+        self.assertEqual(self.tool("search_global", **account, query="report", scope="main")["error"]["code"],
+                         "ACCESS_DENIED")
+        self.assertTrue(self.tool("search_global", account="home", query="report", scope="all")["ok"])
+        for x in (0, 101, True, "20", 1.0):
+            self.assertEqual(self.tool("history", **ref, limit=x)["error"]["code"], "INVALID_ARGUMENT")
+        for name in ("search", "history"):
+            result = self.tool(name, **account, chat_id="13")
+            self.assertEqual(result["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_preview_only(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "preview")
+        ref = dict(account="work", chat_id=CHAT, text="خط ۱\nخط ۲\n")
+        result = self.tool("send", **ref)
+        self.assertEqual(result["data"]["status"], "pending")
+        self.assertEqual(result["data"]["effect"]["text"], ref["text"])
+        self.assertFalse(self.tool("send", **ref, execute=result["data"]["plan_id"])["ok"])
+        self.assertFalse(self.tool("upload", account="work", chat_id=CHAT, file="../test.yaml")["ok"])
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_reviewed_once(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        ref = dict(account="work", chat_id=CHAT)
+        (self.home / "outbox").mkdir()
+        (self.home / "outbox" / "report.pdf").write_bytes(b"original")
+        for op, data in [("send", dict(text="سلام", reply_to_message_id=42, topic=7)),
+                         ("upload", dict(file="report.pdf", caption="گزارش"))]:
+            plan = self.tool(op, **ref, **data)["data"]["plan_id"]
+            denied = self.tool(op, **ref, **data, execute=plan)
+            self.assertEqual(denied["error"]["code"], "APPROVAL_REQUIRED")
+            self.approve(plan)
+            changed = dict(data, disable_notification=True)
+            self.assertEqual(self.tool(op, **ref, **changed, execute=plan)["error"]["code"], "SCOPE_CHANGED")
+            result = self.tool(op, **ref, **data, execute=plan)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["data"]["status"], "verified")
+            self.assertEqual(self.tool("receipt", **ref, plan_id=plan)["data"]["status"], "verified")
+            self.assertFalse(self.tool(op, **ref, **data, execute=plan)["ok"])
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 2)
+        self.assertFalse(self.tool("receipt", **ref, plan_id="a" * 32)["ok"])
+        self.assertFalse(self.tool("send", account="work", chat_id="12", text="no")["ok"])
+
+    def test_bounded_download(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        ref = dict(account="work", chat_id=CHAT, message_id=42)
+        for extra in ({"max_bytes": 1048577}, {"file_name": "../bad"}):
+            self.assertFalse(self.tool("download", **ref, **extra)["ok"])
+        self.assertEqual(self.tool("download", **dict(ref, message_id=54))["error"]["code"], "PROTECTED_MEDIA")
+        self.assertFalse((self.home / "streams").exists())
+        self.assertEqual(self.tool("download", **ref, max_bytes=3)["error"]["code"], "SIZE_LIMIT")
+        album = self.tool("download_album", **ref)
+        self.assertTrue(album["ok"], album)
+        self.assertNotIn(str(self.home), str(album))
+        self.assertEqual(len(album["data"]["files"]), 2)
+        for item in album["data"]["files"]:
+            self.assertEqual((self.home / "downloads" / item["name"]).read_bytes(), bytes([int(item["message_id"])]) * 9000)
+        self.assertEqual(self.tool("download", **ref)["error"]["code"], "FILE_EXISTS")
+        self.assertEqual(self.tool("download", **dict(ref, message_id=49))["data"]["size"], 9000)
+
+    def test_minimal_tools_and_budget(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", "work:*", "--tools", "tg_history,tg_context")
+        names = {t["name"] for t in self.rpc("tools/list")["result"]["tools"]}
+        self.assertEqual(names, {"tg_history", "tg_context", "tg_accounts", "tg_status"})
+        self.assertIn("error", self.rpc("tools/call", name="tg_search", arguments={}))
+        big = self.rpc("tools/call", name="tg_history", arguments={"account": "work", "chat_id": "70000",
+                                                                  "max_bytes": 80000})["result"]
+        self.assertEqual(len(big["structuredContent"]["data"][0]["text"]), 70000)
+        self.assertLess(len(big["content"][0]["text"]), 4096)
+        self.assertIn("structuredContent", big["content"][0]["text"])

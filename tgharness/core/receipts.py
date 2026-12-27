@@ -1,8 +1,6 @@
 """Submit a single reviewed action, then verify without retrying the write."""
 from io import BytesIO
 
-from pyrogram import enums, types
-
 from . import review
 from .errors import HarnessError, unknown_outcome
 from .gateway import envelope, error_envelope
@@ -27,6 +25,7 @@ def matches(message, effect, mid):
 
 
 async def submit(app, effect, content):
+    from pyrogram import enums, types
     options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
                    reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)

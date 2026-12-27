@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import asyncio
 import inspect
 from contextlib import asynccontextmanager
-from typing import Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
-from pyrogram import Client
+if TYPE_CHECKING:
+    from pyrogram import Client
 
 from .config import AccountConfig, Config, config
 
@@ -15,6 +18,8 @@ def get_client(
     allow_disabled: bool = False,
     **overrides: Any,
 ) -> Client:
+    from pyrogram import Client
+
     active = cfg or config
     active.validate_credentials()
     account_cfg = active.account(account, allow_disabled=allow_disabled)

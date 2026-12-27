@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pyrogram.errors import SessionPasswordNeeded
 
 from .client import get_client
 from .errors import HarnessError
@@ -220,6 +219,7 @@ async def login_interactive(
         if not code:
             raise ValueError("Login code is required")
 
+        from pyrogram.errors import SessionPasswordNeeded
         try:
             user = await app.sign_in(chosen_phone, sent.phone_code_hash, code)
         except SessionPasswordNeeded:

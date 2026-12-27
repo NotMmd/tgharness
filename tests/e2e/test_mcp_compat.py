@@ -1,0 +1,34 @@
+"""Use the official SDK as an independent stdio client, not an in-process handler."""
+import asyncio
+import importlib.util
+import sys
+import unittest
+
+from .base import OfflineCase
+
+
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
+class Compatibility(OfflineCase):
+    def test_sdk_client(self):
+        self.configure()
+        self.start_server()
+        for mode in ("2026-07-28", "legacy"):
+            with self.subTest(mode=mode):
+                asyncio.run(self.connect(mode))
+
+    async def connect(self, mode):
+        from mcp import Client
+        from mcp.client.stdio import StdioServerParameters
+        spec = StdioServerParameters(command=sys.executable, cwd=self.home, env=self.options["env"],
+                                     args=["-I", "-m", "tgharness.cli", "mcp", "--allow", "work:-1001234567890"])
+        async with asyncio.timeout(20), Client(spec, mode=mode, read_timeout_seconds=10) as client:
+            tools = (await client.list_tools()).tools
+            self.assertIn("tg_history", {tool.name for tool in tools})
+            self.assertNotIn("tg_send", {tool.name for tool in tools})
+            self.assertEqual(client.protocol_version, "2025-11-25" if mode == "legacy" else mode)
+            result = await client.call_tool("tg_history", {"account": "work", "chat_id": "-1001234567890", "limit": 1})
+            self.assertFalse(result.is_error)
+            self.assertEqual(result.structured_content["data"][0]["id"], "49")
+            error = await client.call_tool("tg_history", {"account": "work", "chat_id": "1"})
+            self.assertTrue(error.is_error)
+            self.assertEqual(error.structured_content["error"]["code"], "ACCESS_DENIED")

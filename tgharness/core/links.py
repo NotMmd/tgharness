@@ -1,8 +1,6 @@
 """Accept only unambiguous Telegram message URLs; never fetch or follow URLs."""
 import re
 
-from pyrogram import utils
-
 from .errors import HarnessError
 
 _LINK = re.compile(
@@ -23,5 +21,6 @@ def parse_link(link):
     thread = int(match["topic"]) if match["topic"] else None
     if mid >= 2**31 or (thread and thread >= 2**31):
         raise invalid
+    from pyrogram import utils
     chat = utils.get_channel_id(int(match["channel"])) if match["channel"] else "@" + match["name"]
     return chat, thread, mid

@@ -1,12 +1,12 @@
 import re
 from datetime import datetime, timezone
 
-from pyrogram.enums import MessagesFilter
-
 from ..core.errors import HarnessError
 from .pages import message_page, window
 
-FILTERS = {kind.name.lower().replace("_", "-"): kind for kind in MessagesFilter if kind.name != "EMPTY"}
+# Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
+FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
+           "photo", "photo-video", "pinned", "poll", "url", "video", "video-note", "voice-note", "voice-video-note")
 
 
 def _date(value):
@@ -29,7 +29,8 @@ async def search_messages(app, command, args, account):
     if topic is not None and topic < 1:
         raise HarnessError("INVALID_ARGUMENT", "Invalid topic.", "Provide a positive topic ID.")
     media = {"mentions": "mention", "pinned": "pinned"}.get(command, args.get("media"))
-    kind = FILTERS[media] if media else MessagesFilter.EMPTY
+    from pyrogram.enums import MessagesFilter
+    kind = MessagesFilter[media.upper().replace("-", "_")] if media else MessagesFilter.EMPTY
     query = args.get("query", "")
     streams = []
     if command == "search_global":
@@ -53,6 +54,8 @@ async def search_messages(app, command, args, account):
             if getattr(msg, "empty", False) or not getattr(msg, "chat", None):
                 partial = True
                 continue
+            if isinstance(args.get("chat_id"), int) and msg.chat.id != args["chat_id"]:
+                raise HarnessError("TARGET_MISMATCH", "Unexpected search peer.", "Verify the destination.")
             key = (msg.chat.id, msg.id)
             if key in items:
                 partial = True

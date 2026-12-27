@@ -37,6 +37,9 @@ dependencies = [
     "pyyaml>=6.0"
 ]
 
+[project.optional-dependencies]
+mcp = ["mcp>=2.4.1,<2.5; python_version >= '3.11'", "jsonschema>=4.24,<5; python_version >= '3.11'"]
+
 [project.urls]
 Homepage = "https://github.com/NotMmd/tgharness"
 Repository = "https://github.com/NotMmd/tgharness.git"

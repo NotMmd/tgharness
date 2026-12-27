@@ -50,6 +50,8 @@ async def history_page(app, args, account):
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
     async for msg in app.get_chat_history(chat, limit=limit + 1, min_id=low, max_id=high,
                                           reverse=reverse, is_scheduled=scheduled):
+        if args.get("_strict_chat") and getattr(getattr(msg, "chat", None), "id", None) != chat:
+            raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
         if len(rows) == limit:
             meta["has_more"] = True
             break

@@ -32,3 +32,23 @@ jobs:
       - run: python -m pip install .
       - run: python -I -m unittest discover -s tests -v
       - run: python -m compileall -q tgharness
+
+  mcp:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: python -m pip install uv==0.11.19
+      - run: uv sync --locked --extra mcp --python "${{ matrix.python-version }}" --no-editable
+      - name: Test installed MCP and refuse skips
+        run: |
+          .venv/bin/python -I -c '
+          import mcp, unittest, sys
+          suite = unittest.defaultTestLoader.discover("tests", pattern="test_mcp*.py")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.testsRun or not result.wasSuccessful() or bool(result.skipped))'

@@ -249,5 +249,5 @@ if __name__ == "__main__":
     sys.addaudithook(deny_network)
     from tgharness.cli import main
 
-    with patch("tgharness.core.client.Client", OfflineClient):
+    with patch("pyrogram.Client", OfflineClient):
         main()

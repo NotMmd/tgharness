@@ -14,9 +14,14 @@ async def _fetch(app, chat_id, mid):
     return msg
 
 
-async def resolve(app, link):
+async def resolve(app, link, *, allowed=None):
+    from ..core.mcp_scope import check_chat
     ref, thread, mid = parse_link(link)
+    if isinstance(ref, int):
+        check_chat(ref, allowed)
     chat = await app.get_chat(ref, force_full=False)
+    if chat:
+        check_chat(chat.id, allowed)
     if (not chat or getattr(getattr(chat, "type", None), "name", "") not in {"SUPERGROUP", "CHANNEL"}
             or (isinstance(ref, int) and chat.id != ref)):
         raise HarnessError("TARGET_MISMATCH", "Unexpected peer for this link.", "Check the chat and account.")
@@ -27,12 +32,12 @@ async def resolve(app, link):
     return target, msg
 
 
-async def message_context(app, link, parents=2, around=2, view="brief"):
+async def message_context(app, link, parents=2, around=2, view="brief", *, allowed=None):
     if not 0 <= parents <= 8 or not 0 <= around <= 10:
         raise HarnessError("INVALID_ARGUMENT", "Context depth out of range.",
                            "Use --parents 0..8 and --around 0..10.")
     fields = fields_for(view, None)
-    location, target = await resolve(app, link)
+    location, target = await resolve(app, link, allowed=allowed)
     chat_id = target.chat.id
     people, missing = {}, []
     seen = set()

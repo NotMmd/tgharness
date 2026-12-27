@@ -250,6 +250,9 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
     from .operations import OPERATIONS
     if command in OPERATIONS:
         return await OPERATIONS[command].handler(app, command, args, account)
+    if command == "mcp_read":
+        from .mcp_scope import scoped_read
+        return await scoped_read(app, args, account)
     if command == "context":
         from ..operations.context import message_context
         return await message_context(app, **args)

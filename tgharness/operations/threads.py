@@ -77,6 +77,8 @@ async def browse_thread(app, command, args, account):
                 raise HarnessError("NO_DISCUSSION", "No linked discussion is visible.", "Check access to the group.")
         else:
             root = await _fetch(app, chat.id, mid)
+        from ..core.mcp_scope import check_chat
+        check_chat(root.chat.id, args.get("_allowed"))
         root_chat, root_id = root.chat.id, root.id
         extra = {"source": reference(chat.id, mid), "root": reference(root_chat, root_id)}
 

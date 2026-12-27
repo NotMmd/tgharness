@@ -33,6 +33,8 @@ async def list_dialogs(app, command, args, account):
         stats[name] = {"reported": reported, "scanned": scanned}
         partial |= scanned != reported or len(found) > cap
         for dialog in list(found.values())[:cap]:
+            if "_allowed" in args and str(dialog.chat.id) not in args["_allowed"]:
+                continue
             if args.get("pinned_only") and not dialog.is_pinned:
                 continue
             if args.get("chat_type") and dialog.chat.type.name.lower() != args["chat_type"]:
@@ -58,5 +60,7 @@ async def list_dialogs(app, command, args, account):
             top_message=project(top, DETAIL) if top and args.get("view") == "detail" else None))
 
     data, meta = page(command, args, account, items, render, partial=partial)
-    meta.update(folders=stats, scan_limit=cap, view="legacy" if legacy else args.get("view", "brief"))
+    if "_allowed" not in args:
+        meta["folders"] = stats
+    meta.update(scan_limit=cap, view="legacy" if legacy else args.get("view", "brief"))
     return data, meta

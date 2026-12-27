@@ -1,0 +1,75 @@
+import importlib.util
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+class Imports(unittest.TestCase):
+    def test_base_lazy(self):
+        snippet = "from tgharness.cli import build_parser; import sys; build_parser(); "
+        snippet += "assert 'mcp' not in sys.modules and 'pyrogram' not in sys.modules"
+        with tempfile.TemporaryDirectory() as home:
+            result = subprocess.run([sys.executable, "-I", "-c", snippet], cwd=home, env={"HOME": home},
+                                    capture_output=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_filter_contract(self):
+        from pyrogram.enums import MessagesFilter
+        from tgharness.operations.search import FILTERS
+        self.assertEqual(set(FILTERS), {f.name.lower().replace("_", "-") for f in MessagesFilter if f.name != "EMPTY"})
+
+@unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
+class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_schemas_and_annotations(self):
+        from jsonschema import Draft202012Validator as Validator
+        from tgharness.mcp_server import Bridge
+        full = Bridge(["work:*"], "reviewed", 8)
+        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send"}
+        self.assertEqual(len(full.tools), 25)
+        for name, tool in full.tools.items():
+            with self.subTest(tool=name):
+                self.assertTrue(tool.description)
+                self.assertTrue(tool.name.startswith("tg_"))
+                Validator.check_schema(tool.input_schema)
+                Validator.check_schema(tool.output_schema)
+                self.assertFalse(tool.input_schema["additionalProperties"])
+                self.assertEqual(tool.annotations.read_only_hint, name not in writes)
+                self.assertNotIn("file_name", tool.input_schema["properties"])
+                if name not in ("tg_status", "tg_accounts"):
+                    self.assertIn("account", tool.input_schema["required"])
+                self.assertFalse(Validator(tool.input_schema).is_valid({"unknown": "x"}))
+        minimal = Bridge(["work:123"])
+        self.assertFalse(set(minimal.tools) & (writes | {"tg_receipt", "tg_search_global", "tg_raw", "tg_call",
+                                                       "tg_approve", "tg_python", "tg_login", "tg_exec"}))
+        for grant in ("", "work:", "work:0", "work:a", " :1", "work:1:2", "work:1,2", "*:*", "work:01"):
+            with self.assertRaises(ValueError):
+                Bridge([grant])
+        with self.assertRaises(ValueError):
+            Bridge(["work:123"], tools="tg_download")
+
+    async def test_cross_chat_stops_before_replies(self):
+        from types import SimpleNamespace as Obj
+        from unittest.mock import AsyncMock
+        from tgharness.core.mcp_scope import scoped_read
+        from tgharness.core.errors import HarnessError
+        client = Obj(get_chat=AsyncMock(return_value=Obj(id=12, type=Obj(name="CHANNEL"))),
+                     get_discussion_message=AsyncMock(return_value=Obj(id=42, chat=Obj(id=13), empty=False)),
+                     get_discussion_replies=AsyncMock())
+        req = {"op": "replies", "allowed": ["12"], "inputs": {"chat_id": 12, "message_id": 1}}
+        with self.assertRaises(HarnessError) as caught:
+            await scoped_read(client, req, "work")
+        self.assertEqual(caught.exception.code, "ACCESS_DENIED")
+        client.get_discussion_replies.assert_not_called()
+
+    async def test_capacity_and_strict_validation(self):
+        from mcp.types import CallToolRequestParams as Params
+        from tgharness.mcp_server import Bridge
+        bridge = Bridge(["work:12"])
+        async with bridge.slots, bridge.slots:
+            result = await bridge.call(None, Params(name="tg_status"))
+            self.assertTrue(result.is_error)
+            self.assertEqual(result.structured_content["error"]["code"], "BUSY")
+        result = await bridge.call(None, Params(name="tg_messages", arguments={"account": "work", "chat_id": "12",
+                                                                             "message_ids": [42.0]}))
+        self.assertEqual(result.structured_content["error"]["code"], "INVALID_ARGUMENT")

@@ -125,6 +125,13 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--accounts", type=_account_list, help="run as comma-separated configured accounts")
     target.add_argument("--all-accounts", action="store_true", help="run as every enabled configured account")
     sub = parser.add_subparsers(dest="command", required=True)
+    mcp = sub.add_parser("mcp", help="serve scoped MCP tools on stdio (Python 3.11+, optional extra)")
+    mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
+                     help="repeat for each permitted chat; ACCOUNT:* grants all chats including global search")
+    mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--tools", help="expose only these comma-separated tg_ names plus local status/accounts")
+    mcp.add_argument("--writes", choices=("off", "preview", "reviewed"), default="off",
+                     help="allow local previews or submissions after separate local approval")
 
     for name, help_text in (("approve", "review one pending plan in a private terminal"),
                             ("receipt", "look up plan status locally without resending")):
@@ -626,6 +633,26 @@ def main() -> None:
     if "setup" in sys.argv[1:] and any(arg.partition("=")[0] == "--api-hash" for arg in sys.argv[1:]):
         parser.error("Use the private setup prompt instead of --api-hash")
     namespace = parser.parse_args()
+    if namespace.command == "mcp":
+        from importlib.util import find_spec
+        if sys.version_info < (3, 11) or find_spec("mcp") is None:
+            parser.error("MCP needs Python 3.11+ and the tgharness[mcp] extra. Install with pip install '.[mcp]'.")
+        if namespace.account or namespace.accounts or namespace.all_accounts or namespace.direct or namespace.view:
+            parser.error("MCP uses the daemon and explicit --allow ACCOUNT:CHAT_ID grants only.")
+        if not 0 <= namespace.download_mib <= 64:
+            parser.error("--download-mib must be 0 (off) or 1 to 64")
+        try:
+            from .mcp_server import serve
+            asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools))
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
+        except (ValueError, ImportError):
+            print("Check --allow ACCOUNT:CHAT_ID, enabled --tools and the tgharness[mcp] extra.", file=sys.stderr)
+            raise SystemExit(2) from None
+        except Exception:
+            print("MCP stopped. Check the stdio transport and SDK installation.", file=sys.stderr)
+            raise SystemExit(1) from None
+        return
     if getattr(namespace, "text_stdin", False):
         if sys.stdin.isatty():
             parser.error("argument --text-stdin: pipe UTF-8 instead of using a terminal")

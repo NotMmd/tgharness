@@ -445,3 +445,72 @@ class Wire(OfflineCase):
         self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
         self.assertIsNone(denied["data"])
         self.assertFalse((self.home / "streams").exists())
+
+    def test_search_window_grants_and_shortcuts(self):
+        self.configure()
+        (self.home / "persian-search").touch()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "home:*")
+        args = dict(account="work", chat_id=CHAT, query="میکنم", local=True, scan_limit=5)
+        result = self.tool("search", **args, refs=True)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([r["id"] for r in result["data"]], ["49", "47", "45"])
+        self.assertEqual(result["data"][2]["caption"], "ميكنم")
+        self.assertEqual(self.tool("search", **dict(args, chat_id="11"))["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("search_global", account="work", scope="all", query="report", refs=True)
+                         ["error"]["code"], "ACCESS_DENIED")
+        item = {"id": "fa", "op": "search", "args": {k: v for k, v in args.items() if k != "account"}}
+        item["args"]["refs"] = True
+        batch = self.tool("batch", account="work", requests=[item])
+        self.assertEqual(batch["data"][0]["data"], result["data"])
+        short = self.tool("search", **args, short_refs=True)
+        self.assertTrue(short["ok"], short)
+        ref = short["data"][0]["ref"]
+        self.assertTrue(ref.startswith("msg_"))
+        self.assertEqual(self.tool("inspect", account="work", ref=ref)["data"]["id"], "49")
+        bad = self.tool("search", **args, short_refs=True, max_tokens=450)
+        self.assertEqual(bad["error"]["code"], "INVALID_ARGUMENT")
+
+    def test_search_global_budget_on_wire(self):
+        from tgharness.core.budget import ROOT, encoding
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", "work:*")
+        args = dict(account="work", query="report", scope="all", refs=True, explain=True, view="detail")
+        result = self.tool("search_global", **args, max_tokens=560, tokenizer="cl100k_base")
+        if not (ROOT / "cl100k_base.json").exists():
+            self.assertEqual(result["error"]["code"], "TOKENIZER_UNAVAILABLE")
+            return
+        self.assertTrue(result["ok"], result)
+        meta = result["meta"]
+        self.assertEqual(meta["operation"], "search_global")
+        payload = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+        self.assertEqual(meta["tokens"], len(encoding("cl100k_base").encode_ordinary(payload)))
+        self.assertLessEqual(meta["tokens"], 560)
+        self.assertTrue(meta["truncated"], meta)
+        self.assertNotIn("archive_test", payload)
+        self.assertEqual(list(meta["chats"]), [CHAT])
+        rest = self.tool("search_global", **args, cursor=meta["next_cursor"], max_tokens=1300)
+        self.assertTrue(rest["ok"], rest)
+        self.assertEqual(rest["data"][0]["ref"], "m1:202:-1001234567891:42:7")
+
+    def test_near_local_topic_grants_and_batch(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        args = dict(chat_id=CHAT, query="میکنم", near=42, local=True, before=2, after=2, topic=7)
+        for override in [dict(before=50), dict(after=-1), dict(local=False), dict(scan_limit=4),
+                         dict(before=0, after=0), dict(since="2025-01-01"), dict(near=0)]:
+            bad = self.tool("search", account="work", **{**args, **override})
+            self.assertEqual(bad["error"]["code"], "INVALID_ARGUMENT")
+        denied = self.tool("search", account="work", **dict(args, chat_id="11"))
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "near-reads").exists())
+        result = self.tool("search", account="work", **args)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([r["id"] for r in result["data"]], ["68"])
+        item = {"id": "near", "op": "search", "args": args}
+        batch = self.tool("batch", account="work", requests=[item])
+        self.assertEqual(batch["data"][0]["data"], result["data"])
+        mismatch = self.tool("search", account="work", **dict(args, topic=9))
+        self.assertEqual(mismatch["error"]["code"], "TOPIC_MISMATCH")

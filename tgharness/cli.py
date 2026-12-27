@@ -17,7 +17,7 @@ from .core.policy import check_command
 from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
-from .core.refs import ADDRESS_OPS, invalid as invalid_ref
+from .core.refs import ADDRESS_OPS, SEARCH_OPS, invalid as invalid_ref
 from .core.router import dispatch_request
 from .core.serialization import dumps
 
@@ -367,6 +367,12 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
             raw["ref"] = raw.pop("chat_id")
         elif isinstance(address, str) and (":" in address or "/" in address or address.startswith("msg_")):
             raise invalid_ref()
+    if command.replace("-", "_") in SEARCH_OPS:
+        for key in ("local", "scan_limit", "near", "before", "after", "refs", "explain", "max_tokens", "tokenizer"):
+            if raw.get(key) is None or raw.get(key) is False:
+                raw.pop(key, None)
+        if any(k in raw for k in ("local", "refs", "explain", "max_tokens")):
+            raw.setdefault("view", "brief")
     if command == "history":
         raw["is_scheduled"] = raw.pop("scheduled")
         if raw.get("refs"):

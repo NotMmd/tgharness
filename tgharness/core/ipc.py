@@ -9,7 +9,7 @@ from .config import config
 from .errors import HarnessError, unknown_outcome
 from .gateway import error_envelope
 from .history import token_options
-from .refs import uses_refs
+from .refs import SEARCH_OPS, uses_refs
 from .operations import OPERATIONS
 
 FRAME_LIMIT = 2 * 1024 * 1024
@@ -26,18 +26,30 @@ BATCH_PREFIX = "scoped.batch.v1."
 DELTA_PREFIX = "scoped.delta.v1."
 INBOX_PREFIX = "scoped.inbox.v1."
 BUNDLE_PREFIX = "scoped.bundle.v1."
+SEARCH_PREFIX = "scoped.search.v1."
 RECHECK_PREFIX = "scoped.delta.v2."
 
 
-def _uses_bundle(command, args):
-    if not isinstance(args, dict):
-        return False
-    if command == "mcp_read":
-        return args.get("op") == "context" and _uses_bundle("context", args.get("inputs"))
+def _read_prefix(command, args, default):
+    # A mixed batch requires the newest feature used by any of its children.
     if command in {"batch", "mcp_batch"}:
-        return any(isinstance(r, dict) and r.get("op") == "context" and _uses_bundle("context", r.get("args"))
-                   for r in args.get("requests", []))
-    return command == "context" and args.get("bundle") is True
+        reads = ((r.get("op"), r.get("args", {})) for r in args.get("requests", []) if isinstance(r, dict))
+    elif command == "mcp_read":
+        reads = [(args.get("op"), args.get("inputs", {}))]
+    else:
+        reads = [(command, args)]
+    prefix = default
+    for op, opts in reads:
+        if not isinstance(op, str) or not isinstance(opts, dict):
+            continue
+        if op in SEARCH_OPS and any(opts.get(k) is not None and opts[k] is not False
+                                    for k in ("local", "scan_limit", "near", "before", "after", "refs", "explain", "max_tokens", "tokenizer")):
+            return SEARCH_PREFIX
+        if op == "context" and opts.get("bundle"):
+            prefix = BUNDLE_PREFIX
+        if op == "inbox" and prefix != BUNDLE_PREFIX:
+            prefix = INBOX_PREFIX
+    return prefix
 
 
 def _encode(value):
@@ -109,7 +121,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (BUNDLE_PREFIX, INBOX_PREFIX, RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX,
+            for prefix in (SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX, RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX,
                            REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)
@@ -184,12 +196,7 @@ async def send_ipc_command(
             prefix = BATCH_PREFIX
         if command == "changes":
             prefix = RECHECK_PREFIX if (args or {}).get("recheck") is not None else DELTA_PREFIX
-        if (command == "inbox" or command == "mcp_read" and (args or {}).get("op") == "inbox" or
-                command in {"batch", "mcp_batch"} and any(
-                    isinstance(r, dict) and r.get("op") == "inbox" for r in (args or {}).get("requests", []))):
-            prefix = INBOX_PREFIX
-        if _uses_bundle(command, args):
-            prefix = BUNDLE_PREFIX
+        prefix = _read_prefix(command, args or {}, prefix)
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})

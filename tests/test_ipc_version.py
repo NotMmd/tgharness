@@ -78,3 +78,14 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                             await send_ipc_command(op, args, request_id="bundle")
                         self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                         self.assertEqual(received[-1], ("scoped.bundle.v1." if args else "scoped.v4.") + op)
+
+                    for op, args in [("search", {"near": 42}), ("search", {"before": 0}),
+                                     ("search", {"local": True}), ("search_global", {"refs": True}),
+                                     ("pinned", {"max_tokens": 300}), ("mentions", {"explain": True}),
+                                     ("mcp_read", {"op": "search", "inputs": {"local": True}}),
+                                     ("batch", {"requests": [{"op": "search", "args": {"local": True}}]}),
+                                     ("mcp_batch", {"requests": [{"op": "pinned", "args": {"refs": True}}]})]:
+                        with self.assertRaises(HarnessError) as err:
+                            await send_ipc_command(op, args, request_id="search")
+                        self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.search.v1." + op)

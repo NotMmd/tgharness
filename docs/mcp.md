@@ -60,6 +60,22 @@ For `tg_context`:
 
 Add `"bundle":true` to `tg_context` for a same-sender run, quote, topic and visible album metadata. The same arguments work inside `tg_batch` as `{"id":"story","op":"context","args":{"link":"https://t.me/example/7/42","bundle":true}}` when both tools are enabled. The numeric chat grant still applies. External replies are not followed. No files are downloaded. `sequence_ids` records adjacency, not replies. Check `data.unavailable` for gaps. The bundle reserves `4 + parents` read units.
 
+For `tg_search` with local Persian matching:
+
+```json
+{"account":"work","chat_id":"-1001234567890","query":"میرسیم","local":true,"scan_limit":50,"refs":true}
+```
+
+To look around a previous hit, reuse its account and `chat_id`, pass its message ID as an integer in `near`, and omit `scan_limit`:
+
+```json
+{"account":"work","chat_id":"-1001234567890","query":"آدرس","local":true,"near":42,"before":0,"after":15}
+```
+
+This searches only later neighbors. Each side accepts 0–49 (default 10); at least one must be positive. Optional `topic` filters the fetched window and must match the anchor. Do not add server filters. This also works inside `tg_batch` when `tg_search` is enabled.
+
+Only the comparison runs locally. Check `meta.scan_incomplete` before interpreting an empty sample. `tg_search`, `tg_search_global`, `tg_mentions` and `tg_pinned` support `explain`, `refs`, `short_refs` and token budgets. Local search includes match evidence automatically. The same reference restrictions as history apply. Global search never accepts `local`.
+
 For `tg_history`:
 
 ```json
@@ -103,7 +119,7 @@ Use `tg_batch` for up to eight reads that need no results from each other. For e
 ```
 
 - `op` is the granted read tool name without `tg_`. Its fields go in `args`, without `account`. A tool hidden by `--tools` cannot be invoked through a batch. The daemon also checks chat scope, including linked discussions. No writes, downloads, nested batches, local operations or rate overrides.
-- Use unique IDs (1–32 ASCII letters, digits, `_` or `-`). The request array is limited to 64 KiB of compact UTF-8 JSON. Default page size 10, maximum 100. Default view `brief`. Use `refs` for portable history addresses. Existing `msg_` shortcuts work as inputs on the same bridge. Use standalone history for `short_refs`, `max_tokens` and `tokenizer`.
+- Use unique IDs (1–32 ASCII letters, digits, `_` or `-`). The request array is limited to 64 KiB of compact UTF-8 JSON. Default page size 10, maximum 100. Default view `brief`. Use `refs` for portable history and search addresses. Existing `msg_` shortcuts work as inputs on the same bridge. Use standalone history or search for `short_refs`, `max_tokens` and `tokenizer`.
 - Set `max_bytes` on the item, not inside `args`: 1024–131072 bytes, default 32768, for the compact successful item including metadata. Oversized items can return `ITEM_TOO_LARGE` rather than cut text. `timeout_ms` is 50–30000, default 10000, including admission; the daemon reserves part of its IPC deadline for the response. Each read uses its normal quota. Eight items do not guarantee eight slots or sufficient burst budget.
 - Inspect ordered `structuredContent.data` items (`id`, `op`, `ok`, `data`, `error`, `meta`). Mixed success keeps outer `ok: true` with `meta.partial: true`. All failed reads return `BATCH_FAILED` with the item results. Invalid envelopes can fail before execution. Check `next_cursor` on the individual item. Never replay the entire batch to fix one failure.
 
@@ -119,14 +135,14 @@ Use `tg_inspect` for one message. `tg_inspect`, `tg_replies`, `tg_media_info`, `
 {"account":"work","ref":"m1:202:-1001234567890:42:7"}
 ```
 
-A `t.me` message link also works as `ref`. Keep `account` explicit. `tg_history` defaults to ordinary IDs (lowest overhead). For unscheduled history choose at most one option:
+A `t.me` message link also works as `ref`. Keep `account` explicit. `tg_history` defaults to ordinary IDs (lowest overhead). For unscheduled history and search choose at most one option:
 
 - `refs: true`: portable `m1:account_id:chat_id:message_id[:topic_id]` addresses. They work after restart without storing a mapping. `max_tokens` and `max_bytes` can include this extra field in the budget.
 - `short_refs: true`: prefer `msg_` shortcuts when shorter, only inside the current stdio bridge. No `max_tokens` in this mode. The bridge holds up to 256 aliases in memory for 15 minutes, evicting the least recently used first. It stores addresses, not message bodies. On `REF_EXPIRED`, re-read the original page or inspect the original link; never guess another shortcut.
 
 All addresses are selectors, not credentials. The server checks the current scope and validates the selected Telegram identity for `m1` references, including expanded shortcuts. Never switch accounts to work around a mismatch. Downloads still require an explicit `--download-mib` grant.
 
-### Optional budget on `tg_history`
+### Optional budget on history and search
 
 ```json
 {"account":"work","chat_id":"-1001234567890","max_tokens":450,"tokenizer":"o200k_base"}

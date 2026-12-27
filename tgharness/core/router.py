@@ -300,8 +300,9 @@ async def dispatch_request(
             result = await _dispatch_one(pool, selected[0], command, args, request_id=rid)
             if not result["ok"]:
                 return result
+            operation = args["op"] if command == "mcp_read" else command
             return await asyncio.to_thread(budget.fit, result, options, selected[0], encoder,
-                                           "ipc" if pool.persistent else "direct")
+                                           "ipc" if pool.persistent else "direct", operation=operation)
         if len(selected) == 1:
             return await _dispatch_one(pool, selected[0], command, args, request_id=rid)
         return await _dispatch_batch(pool, selected, command, args, request_id=rid)

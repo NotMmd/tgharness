@@ -2,11 +2,31 @@ import re
 from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
+from ..core.views import BRIEF, project
 from .pages import message_page, window
 
 # Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
 FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
            "photo", "photo-video", "pinned", "poll", "url", "video", "video-note", "voice-note", "voice-video-note")
+
+
+_FOLD = str.maketrans({"ي": "ی", "ك": "ک", "\u200c": None})
+
+
+def _key(text):
+    return text.translate(_FOLD).casefold()
+
+
+def _match(row, query, needle):
+    # Never project offsets from a length-changing comparison onto the source.
+    fields = ("text", "caption", "rich_text")
+    for field in fields:
+        if query in row.get(field, ""):
+            return {"field": field, "kind": "literal"}
+    for field in fields:
+        if needle in _key(row.get(field, "")):
+            return {"field": field, "kind": "normalized"}
+    return None
 
 
 def _date(value):
@@ -23,6 +43,44 @@ def _date(value):
                            "Use YYYY-MM-DD (UTC) or 2025-01-02T03:30:00+03:30.") from None
 
 
+async def _nearby(app, args):
+    from pyrogram import raw, utils
+    from ..core.views import topic
+    from .threads import checked_chat, checked_id
+
+    mid = checked_id(args["near"])
+    before, after = args.get("before", 10), args.get("after", 10)
+    if not all(type(n) is int and 0 <= n <= 49 for n in (before, after)) or before + after == 0:
+        raise HarnessError("INVALID_ARGUMENT", "Invalid neighborhood size.", "Use 0..49 on each side; request at least one message.")
+    chat = args["chat_id"]
+    if not isinstance(chat, int):
+        chat = (await checked_chat(app, chat)).id
+    # GetHistory offsets count visible messages, not contiguous IDs. Include the anchor
+    # so a missing message never silently shifts the neighborhood to a different one.
+    response = await app.invoke(raw.functions.messages.GetHistory(
+        peer=await app.resolve_peer(chat), offset_id=mid, offset_date=0, add_offset=-(after + 1),
+        limit=before + after + 1, max_id=0, min_id=0, hash=0), sleep_threshold=0, retries=0)
+    rows = await utils.parse_messages(app, response, replies=0)
+    visible = {}
+    for msg in rows:
+        if not msg or msg.empty:
+            continue
+        if not msg.chat or msg.chat.id != chat:
+            raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
+        visible[msg.id] = msg
+    if mid not in visible:
+        raise HarnessError("NOT_FOUND", "Anchor not visible in this chat.", "Check the search result and chat; do not assume deletion.")
+    tid = args.get("topic")
+    if tid is not None and topic(visible[mid]) != tid:
+        raise HarnessError("TOPIC_MISMATCH", "Anchor is outside this topic.", "Check the topic of the original hit.")
+    newer = sorted(i for i in visible if i > mid)[:after]
+    older = sorted((i for i in visible if i < mid), reverse=True)[:before]
+    ids = list(reversed(newer)) + older
+    items = {(chat, i): visible[i] for i in ids if tid is None or topic(visible[i]) == tid}
+    return items, dict(source="local_near", anchor_id=str(mid), scanned=len(ids), scan_limit=before + after,
+                       before=len(older), after=len(newer), scan_incomplete=len(ids) < before + after)
+
+
 async def search_messages(app, command, args, account):
     count = window(args)
     topic = args.get("topic")
@@ -32,8 +90,27 @@ async def search_messages(app, command, args, account):
     from pyrogram.enums import MessagesFilter
     kind = MessagesFilter[media.upper().replace("-", "_")] if media else MessagesFilter.EMPTY
     query = args.get("query", "")
+    needle = _key(query)
+    local = args.get("local", False)
+    scan = args.get("scan_limit")
+    if local:
+        count = 50 if scan is None else scan
+        if command != "search" or not needle.strip() or type(count) is not int or not 1 <= count <= 100:
+            raise HarnessError("INVALID_ARGUMENT", "Local search needs text and a bounded sample.",
+                               "Use search CHAT QUERY --local --scan-limit 1..100.")
+    elif scan is not None:
+        raise HarnessError("INVALID_ARGUMENT", "Scan limit requires local search.", "Add --local or omit --scan-limit.")
     streams = []
-    if command == "search_global":
+    items, partial, neighborhood = {}, False, None
+    if args.get("near") is not None:
+        if not local or any(args.get(k) is not None for k in ("scan_limit", "from_user", "media", "since", "until")):
+            raise HarnessError("INVALID_ARGUMENT", "Near requires local history only.",
+                               "Use search CHAT QUERY --local --near ID [--before N] [--after N] [--topic ID].")
+        items, neighborhood = await _nearby(app, args)
+        partial = neighborhood["scan_incomplete"]
+    elif args.get("before") is not None or args.get("after") is not None:
+        raise HarnessError("INVALID_ARGUMENT", "Missing anchor.", "Use --local --near ID with --before or --after.")
+    elif command == "search_global":
         scope = args.get("scope")
         if not query.strip() or scope not in ("main", "archive", "all"):
             raise HarnessError("INVALID_ARGUMENT", "Query and scope required.", "Provide text and --scope main|archive|all.")
@@ -44,9 +121,14 @@ async def search_messages(app, command, args, account):
                  if args.get(key) is not None}
         if len(dates) == 2 and dates["min_date"] >= dates["max_date"]:
             raise HarnessError("INVALID_DATE", "Empty or reversed date range.", "Use --since earlier than --until.")
-        streams.append(app.search_messages(args["chat_id"], query=query, filter=kind, limit=count,
-                                           from_user=args.get("from_user"), message_thread_id=topic, **dates))
-    items, partial = {}, False
+        if local and not (dates or media or topic or args.get("from_user")):
+            streams.append(app.get_chat_history(args["chat_id"], limit=count, min_id=0, max_id=0,
+                                                reverse=False, is_scheduled=False))
+        else:
+            streams.append(app.search_messages(args["chat_id"], query="" if local else query, filter=kind,
+                                               limit=count, from_user=args.get("from_user"),
+                                               message_thread_id=topic, **dates))
+    owner = (await app.get_me()).id if args.get("refs") else None
     for stream in streams:
         seen = 0
         async for msg in stream:
@@ -60,12 +142,33 @@ async def search_messages(app, command, args, account):
             if key in items:
                 partial = True
             items[key] = msg
-        partial |= seen == 1000
+        partial |= seen == 1000 or (local and seen >= count)
+    matches = None
+    if local or args.get("explain"):
+        matches = {}
+        for key, msg in items.items():
+            row = project(msg, BRIEF)
+            partial |= bool(row.get("rich_partial"))
+            hit = _match(row, query, needle) if needle.strip() else None
+            if not hit and not local:
+                hit = {"kind": "telegram"}
+            if hit:
+                if media and hit["kind"] == "telegram":
+                    hit["filter"] = media
+                matches[key] = hit
+        if local:
+            items = {key: items[key] for key in matches}
     if len(streams) > 1:
         items = dict(sorted(items.items(), key=lambda pair: pair[1].date, reverse=True))
-    legacy = command == "search" and not any(args.get(k) for k in (
+    legacy = command == "search" and matches is None and owner is None and not any(args.get(k) for k in (
         "view", "media", "topic", "from_user", "since", "until"))
-    data, meta = message_page(command, args, account, items, partial=partial, legacy=legacy)
+    data, meta = message_page(command, args, account, items, partial=partial, legacy=legacy, matches=matches, owner=owner)
+    if neighborhood is not None:
+        meta.update(neighborhood)
+    elif local:
+        meta.update(source="local_window", scanned=seen, scan_limit=count, scan_incomplete=seen >= count)
+    elif not legacy:
+        meta["source"] = "telegram_global" if command == "search_global" else "telegram_chat"
     if command == "search_global":
         meta["scope"] = scope
     return data, meta

@@ -277,11 +277,18 @@ tgharness copy TO_CHAT FROM_CHAT MESSAGE_ID
 
 ```bash
 tgharness search CHAT [QUERY] [--from-user USER] [--topic ID] [--media KIND] [--since DATE] [--until DATE] [--limit N] [--cursor TOKEN]
+tgharness search CHAT QUERY --local [--scan-limit N | --near MESSAGE_ID [--before N] [--after N]]
 tgharness search-global QUERY --scope main|archive|all [--media KIND] [--limit N] [--cursor TOKEN]
 tgharness get-chat CHAT
 tgharness join CHAT_OR_INVITE
 tgharness leave CHAT [--delete]
 ```
+
+For `search CHAT QUERY --local`, `--scan-limit` bounds the candidate window (default 50, range 1–100); `--limit` bounds returned matches. Telegram supplies the recent messages or applies the sender, media, topic and date filters first. The text query stays local. A cursor continues within the same window, not into older history. Narrow filters if the window is incomplete. Do not use `--local` for `search-global`.
+
+Use `--local --near MESSAGE_ID` with the same chat and account as a previous hit. It makes one bounded GetHistory request per page, excluding the anchor from matches. `--before` and `--after` each default to 10 and accept 0–49, with at least one positive. These are counts of visible messages, not ID distances. Set `--before 0` for later messages only. `--topic ID` verifies the anchor and filters this chat window locally; it does not extend the window to fill the topic. Omit `--scan-limit`, `--media`, `--from-user`, `--since` and `--until` in this mode. A missing anchor returns `NOT_FOUND`, not a fallback to recent messages.
+
+`search`, `search-global`, `mentions` and `pinned` accept `--explain`, `--refs`, `--max-tokens N` and `--tokenizer o200k_base|cl100k_base` (only with a budget). These options select projected output. Use one account for references or a budget. Keep `--view brief` explicit when removing a budget on later pages; reuse the original query, flags and cursor. See [search evidence](JSON_PROTOCOL.md#search-evidence).
 
 Dates are `YYYY-MM-DD` at UTC midnight or explicit ISO timestamps with an offset, normalized to UTC for the fork's `min_date` and `max_date`. Use the following midnight as the upper bound for a day. `--media` accepts the installed fork's filters, such as `document`, `photo`, `video`, `audio` and `voice-note`; see `search --help`. Global search does not support the single-chat sender, topic or date flags. It searches only the specified folder scope on the chosen account, not the entire public internet.
 

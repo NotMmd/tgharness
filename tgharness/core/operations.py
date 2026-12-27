@@ -37,10 +37,21 @@ CHAT = (("chat_id", {}),)
 TOPIC = (("--topic", dict(type=int, help="forum topic ID")),)
 
 MEDIA = (("--media", dict(choices=sorted(FILTERS))),)
+SEARCH_PAGE = PAGE + (
+    ("--max-tokens", dict(type=int, help="compact response token cap including metadata; implies a projected view")),
+    ("--tokenizer", dict(choices=("o200k_base", "cl100k_base"), help="local tokenizer for --max-tokens")),
+    ("--refs", dict(action="store_true", help="include account-bound m1 message addresses")),
+    ("--explain", dict(action="store_true", help="show text evidence or mark Telegram-only matches")),
+)
 SEARCH = CHAT + (("query", dict(nargs="?", default="")),
+                 ("--local", dict(action="store_true", help="match text locally in a bounded single-chat sample")),
+                 ("--scan-limit", dict(type=int, help="local candidates to check before text matching (1-100, default 50)")),
+                 ("--near", dict(type=int, help="local search around this message ID, excluding the message itself")),
+                 ("--before", dict(type=int, help="older visible messages near the anchor (0-49, default 10)")),
+                 ("--after", dict(type=int, help="newer visible messages near the anchor (0-49, default 10)")),
                  ("--from-user", dict(help="user ID, @username or me")),
                  ("--since", dict(help="UTC date or timestamp with offset")),
-                 ("--until", dict(help="UTC date or timestamp with offset"))) + TOPIC + MEDIA + PAGE
+                 ("--until", dict(help="UTC date or timestamp with offset"))) + TOPIC + MEDIA + SEARCH_PAGE
 
 MESSAGE = CHAT + (("message_id", dict(type=int)),)
 
@@ -90,15 +101,15 @@ OPERATIONS = {
                          "message[]", "replies @example 42"),
     "probe_message": Operation("check visibility without assuming deletion", probe_message,
                                MESSAGE, "visibility", "probe-message @example 42", views=False),
-    "search": Operation("search one chat with server-side filters", search_messages, SEARCH,
+    "search": Operation("search one chat via Telegram or match locally in recent history or near a hit", search_messages, SEARCH,
                         "message[]", "--view brief search @example report --media document"),
     "search_global": Operation("search messages across explicitly selected folders", search_messages,
-                               (("query", {}), ("--scope", dict(choices=FOLDERS, required=True))) + MEDIA + PAGE,
+                               (("query", {}), ("--scope", dict(choices=FOLDERS, required=True))) + MEDIA + SEARCH_PAGE,
                                "message[]", "search-global report --scope main"),
     "mentions": Operation("messages mentioning this account, not just unread ones", search_messages,
-                          CHAT + TOPIC + PAGE, "message[]", "mentions @example"),
+                          CHAT + TOPIC + SEARCH_PAGE, "message[]", "mentions @example"),
     "pinned": Operation("pinned messages in a chat", search_messages,
-                        CHAT + TOPIC + PAGE, "message[]", "pinned @example"),
+                        CHAT + TOPIC + SEARCH_PAGE, "message[]", "pinned @example"),
     "dialogs": Operation("list chats, including pins", list_dialogs, DIALOGS, "dialog[]",
                          "--view brief dialogs --folder all"),
     "unread": Operation("list chats with unread messages or an unread mark", list_dialogs, DIALOGS,

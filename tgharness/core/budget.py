@@ -86,21 +86,26 @@ def _measure(page, encoder):
     raise HarnessError("TOKEN_COUNT_FAILED", "Unstable token count.", "Try a smaller page.")
 
 
-def fit(result, options, account, encoder, transport):
+def fit(result, options, account, encoder, transport, *, operation="history"):
     """Fit one finalized logical response, without mutating a shared daemon read."""
     from .history import _cursor, cursor_scope
 
     cap = options["max_tokens"]
     rows = result["data"]
-    meta = dict(result["meta"], operation="history", transport=transport, tokenizer=encoder.name,
+    meta = dict(result["meta"], operation=operation, transport=transport, tokenizer=encoder.name,
                 max_tokens=cap, token_scope="compact_envelope")
-    ids = meta.pop("_page_ids")
+    if operation == "history":
+        ids = meta.pop("_page_ids")
+        scope = cursor_scope(account, options)
+    else:
+        from ..operations.pages import _token, page_scope
+        identity, keys = meta.pop("_page_resume")
+        scope = page_scope(operation, options, identity)
     full = {**result, "meta": meta}
     if _measure(full, encoder) <= cap:
         return full
 
     # Try only complete prefixes. No extra Telegram call, no re-encoding every row prefix.
-    scope = cursor_scope(account, options)
     scheduled = options.get("is_scheduled", False)
     low, high, best = 1, len(rows) - 1, None
     while low <= high:
@@ -109,8 +114,12 @@ def fit(result, options, account, encoder, transport):
         info = dict(meta, collected=n, truncated=True, has_more=True, warning="Token budget reached.")
         if scheduled:
             info.update(next_cursor=None, warning="Scheduled history cannot resume; increase the limit or budget.")
-        else:
+        elif operation == "history":
             info["next_cursor"] = _cursor(scope, ids[n - 1])
+        else:
+            info["next_cursor"] = _token(scope, keys, len(keys) - len(rows) + n)
+            chats = {row["chat_id"] for row in prefix}
+            info["chats"] = {k: v for k, v in meta["chats"].items() if k in chats}
         if "senders" in info:
             seen = {row.get("sender_id") for row in prefix}
             info["senders"] = {k: v for k, v in meta["senders"].items() if k in seen}

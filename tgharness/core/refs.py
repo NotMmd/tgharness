@@ -4,13 +4,14 @@ import re
 from .errors import HarnessError
 from .views import fields_for, peer, project, sender, topic
 
+SEARCH_OPS = {"search", "search_global", "mentions", "pinned"}
 ADDRESS_OPS = {"inspect", "replies", "media_info", "download", "album", "download_album"}
 
 
 def uses_refs(command, args):
     if command == "mcp_read":
         command, args = args.get("op"), args.get("inputs", {})
-    return (command == "inspect" or (command == "history" and args.get("refs"))
+    return (command == "inspect" or ((command == "history" or command in SEARCH_OPS) and args.get("refs"))
             or (command in ADDRESS_OPS and "ref" in args))
 
 

@@ -5,7 +5,7 @@ import json
 
 from .errors import HarnessError
 from .views import fields_for, peer, project, sender, topic
-from .refs import format_ref
+from .refs import SEARCH_OPS, format_ref
 
 
 def _cursor(scope, last_id):
@@ -15,9 +15,9 @@ def _cursor(scope, last_id):
 
 
 def token_options(command, args):
-    if command == "mcp_read" and args.get("op") == "history":
-        args = args.get("inputs", {})
-    elif command != "history":
+    if command == "mcp_read":
+        command, args = args.get("op"), args.get("inputs", {})
+    if command != "history" and command not in SEARCH_OPS:
         return None
     if args.get("max_tokens") is not None or args.get("tokenizer") is not None:
         return args

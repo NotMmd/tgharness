@@ -123,6 +123,8 @@ tgharness --agent --json --account work --view detail context https://t.me/examp
 tgharness --agent --json --account work media-info @chat 42
 ```
 
+Choose the search strategy, not an automatic retry loop. Use Telegram search for broad recall. For recent messages or Persian spelling variants use `search CHAT QUERY --local`. To find another term around a hit, reuse its account and chat with `--local --near ID --before 5 --after 15` (`tg_search`: `local: true, near: ID, before: 5, after: 15`). Use `--topic` to stay in the hit’s topic. Check [search evidence](references/JSON_PROTOCOL.md#search-evidence); an empty window says nothing about the rest of the chat.
+
 For split messages, use `context --bundle` or `tg_context` with `bundle: true`. Only `parents` traces replies; `sequence_ids` is adjacency. Check [bundle evidence](references/JSON_PROTOCOL.md#conversation-bundle) before attributing quotes or albums.
 
 Preview only the requested action. A plan ID alone grants no permission:

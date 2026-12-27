@@ -193,7 +193,7 @@ tgharness --agent --account work limits-set --reset
 `limits` returns configured and effective budgets, remaining read/write/connection and burst capacity, estimated refill times, cooldown and recovery. Apply only the fields you need. Changes take effect at the next admission. Reset restores defaults, not spent quota. The private `.tgharness-limits` ledger stores settings, timing and hashed destination keys, not message bodies. Inspect bounds with `tgharness --agent schema limits-set`.
 
 - **Rolling minute:** 30 read units, 10 write attempts, 12 direct connections (including automatic fallback). Previews count as reads. Reviewed submissions also allow 3 attempts per destination per minute. Local discovery, approvals, receipts and limit controls are free. An admitted attempt can consume quota even if it fails.
-- **Cost:** history uses one unit per started 100 requested messages, dialogs and unread one per started 100 scanned per folder, global search three. Inbox reserves its requested RPC ceiling (default five); managed changes polls reserve two or three with recheck. `context --bundle` reserves four plus the requested parent depth (six by default). Other reads cost one. These estimates count harness work, not individual Telegram RPCs. On `PAGE_OVER_BUDGET`, reduce the page size.
+- **Cost:** history uses one unit per started 100 requested messages, dialogs and unread one per started 100 scanned per folder, chat search (including mentions and pins) starts at one and global search at three. Search adds one per extra 100 candidates per folder including cursor replay and lookahead, plus one for account-bound references. Inbox reserves its requested RPC ceiling (default five); managed changes polls reserve two or three with recheck. `context --bundle` reserves four plus the requested parent depth (six by default). Other reads cost one. These estimates count harness work, not individual Telegram RPCs. On `PAGE_OVER_BUDGET`, reduce the page size.
 - **Pacing:** 3 immediate admissions, refilling one per second, with 2 concurrent operations per session. The MCP bridge separately caps concurrency at 2. Identical in-flight reads such as history and context can share a daemon request. Short local burst or concurrency waits on reads are queued for up to 1000 ms by default (`--wait-ms 0` disables waiting). No automatic resubmission of writes.
 - **Backoff:** on `LOCAL_RATE_LIMIT` inspect `bucket`, `limit` and `retry_after` in seconds. Honor `FLOOD_WAIT` and `FLOOD_PREMIUM_WAIT` even after reset. After the server wait, minute and burst budgets start at half capacity (minimum one) and recover over five minutes. For an uncertain write check its receipt instead of retrying.
 
@@ -422,6 +422,7 @@ tgharness --json --account work mentions @example
 tgharness --json --account work pinned @example
 tgharness --json --account work --view brief search @example طرح --from-user @mina_test --topic 7 --media document --since 2025-01-02T03:30:00+03:30 --until 2025-01-03
 tgharness --json --account work search-global report --scope all
+tgharness --agent --compact --account work --view brief search @example میرسیم --local --scan-limit 50 --refs
 tgharness --json --account work topics @example --query پروژه
 tgharness --json --account work thread @example 7
 tgharness --json --account work replies @channel 66
@@ -429,6 +430,18 @@ tgharness --json --account work probe-message @example 42
 tgharness --json --account work --view detail album @example 42
 tgharness --json --account work media-info @example 42
 ```
+
+For Persian spelling variants, `search CHAT QUERY --local` fetches up to 50 candidates by default (maximum 100), then compares text locally. It can find `مي‌رسيم` with `میرسیم` without changing the caption. It still contacts Telegram and does not build a local archive. A full sample is not proof that there are no older matches.
+
+To find a second term around a hit, reuse its account, `chat_id` and `id`. For example, if a search for a meeting found message 42, look for “address” in the next 15 messages only:
+
+```bash
+tgharness --agent --compact --account work search -1001234567890 آدرس --local --near 42 --before 0 --after 15
+```
+
+This reads a bounded history window, not Telegram Search. The anchor and nonmatches stay out of the result. By default it checks up to 10 messages on either side. Add `--topic ID` to restrict matches within that window.
+
+Use `--explain` for match evidence on Telegram results and `--refs` for an address you can pass to `inspect`. `search`, `search-global`, `mentions` and `pinned` also accept the [optional token budget](#optional-token-budget-for-history). Keep the same filters and view when resuming with `--cursor`.
 
 For unread counts, check `meta.partial` before reporting a total. Pinned chats (`dialogs --pinned-only`) and pinned messages (`pinned CHAT`) are different. `mentions` includes read mentions too. A search result is identified by **both** `chat_id` and `id`. For channel comments, `meta.source` describes the post and `meta.root` identifies the discussion-group message. Forum topics use `thread` rather than `replies`.
 

@@ -4,7 +4,7 @@ import shlex
 
 from .errors import HarnessError
 from .operations import OPERATIONS
-from .refs import ADDRESS_OPS
+from .refs import ADDRESS_OPS, SEARCH_OPS
 from .views import BRIEF, DETAIL
 
 # Canonical command names, not raw Client methods or aliases.
@@ -104,6 +104,7 @@ NOTES = {
     "send": "Use --text-stdin for multiline UTF-8; trailing newlines count. A preview never sends; approval expires in five minutes.",
     "upload": "Use a basename staged in outbox beside the config, not a URL or path. Verification checks document metadata, not remote bytes.",
     "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
+    "search": "Local mode checks a bounded sample, not the entire chat. Match keys fold ي/ك and ignore ZWNJ. Use local with near for neighbors only, or explain for server results.",
     "search-global": "Prefer search for a single chat. Pair each message ID with its chat ID.",
     "get-messages": "Prefer context for an unfamiliar link. Message IDs are scoped to a chat.",
     "inbox": "Read-only. Check latest, earlier, reasons and gaps. Absence is not proof of no replies.",
@@ -221,6 +222,21 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name.replace("-", "_") in SEARCH_OPS:
+        inputs["dependentRequired"] = {"tokenizer": ["max_tokens"]}
+    if name == "search":
+        props["scan_limit"].update(maximum=100)
+        props["query"]["description"] = "Telegram query, or a nonempty substring for local mode."
+        inputs["if"] = {"required": ["local"], "properties": {"local": {"const": True}}}
+        inputs["then"] = {"required": ["query"], "properties": {"query": {"pattern": r"[^\s\u200c]"}}}
+        inputs["else"] = {"not": {"anyOf": [{"required": [k]} for k in ("scan_limit", "near")]}}
+        props["near"].update(minimum=1, maximum=2147483647)
+        for side in ("before", "after"):
+            props[side].update(minimum=0, maximum=49)
+            inputs["dependentRequired"][side] = ["near"]
+        conflicts = [{"required": [k]} for k in ("scan_limit", "from_user", "media", "since", "until")]
+        conflicts.append({"required": ["before", "after"], "properties": {"before": {"const": 0}, "after": {"const": 0}}})
+        inputs["then"].update({"if": {"required": ["near"]}, "then": {"not": {"anyOf": conflicts}}})
     if name == "inbox":
         props["scan_limit"].update(minimum=1, maximum=100)
         props["rpc_limit"].update(minimum=2, maximum=8)
@@ -280,6 +296,9 @@ def schema(root, name):
 def examples(root, name):
     spec = OPERATIONS.get(name.replace("-", "_"))
     recipes = (spec.example,) if spec else SAMPLES[name]
+    if name == "search":
+        recipes += ("search -1001234567890 میرسیم --local --scan-limit 20 --refs --limit 3",
+                    "search -1001234567890 میکنم --local --near 42 --before 2 --after 2")
     if name == "changes":
         recipes += ("changes -1001234567890 --consumer monitor --since-last --from-now --recheck 10",)
     results = []

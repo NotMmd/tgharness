@@ -9,6 +9,7 @@ import tempfile
 from time import time as now
 
 from .errors import HarnessError
+from .refs import SEARCH_OPS
 
 WINDOW = 60
 RECOVERY = 300
@@ -162,8 +163,13 @@ def cost(command, args):
         return min(20, max(1, (scan + 99) // 100)) * (2 if args.get("folder") == "all" else 1)
     if command == "history":
         return max(1, min(10, ((args.get("limit") or 20) + 99) // 100))
-    if command == "search_global":
-        return 3
+    if command in SEARCH_OPS:
+        from ..operations.pages import window
+        # Replaying a prefix for cursor validation can require multiple pages per folder.
+        chunks = 1 if args.get("local") else math.ceil(window(args) / 100)
+        base = 3 if command == "search_global" else 1
+        folders = 2 if command == "search_global" and args.get("scope") == "all" else 1
+        return base + (chunks - 1) * folders + int(bool(args.get("refs")))
     return 1
 
 

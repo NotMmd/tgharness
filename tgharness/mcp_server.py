@@ -20,7 +20,7 @@ from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.ipc import send_ipc_command
 from .core.mcp_scope import READS, denied, check_chat
-from .core.refs import ADDRESS_OPS
+from .core.refs import ADDRESS_OPS, SEARCH_OPS
 
 
 # Telegram IDs must be real integers even inside arrays (not JSON floats like 42.0).
@@ -83,10 +83,13 @@ def inputs_for(parser, key):
         props["limit"].update(maximum=100, default=10, description="Page size; follow meta.next_cursor.")
     if key == "history":
         inputs["dependentRequired"] = {"tokenizer": ["max_tokens"]}
-        props["short_refs"] = {"type": "boolean", "description": "Prefer temporary msg_ refs for this connection (15 min, 256 entries). Omit refs, max_tokens and scheduled."}
-        inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
-                            "then": {"not": {"anyOf": [{"required": [k]} for k in ("refs", "max_tokens", "scheduled")]}}}]
         props["max_bytes"].update(default=32768, maximum=262144)
+    if key == "history" or key in SEARCH_OPS:
+        conflicts = [k for k in ("refs", "max_tokens", "scheduled") if k in props]
+        props["short_refs"] = {"type": "boolean", "description":
+            "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
+        inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
+                            "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
     if key in {"send", "upload"}:
         inputs.pop("allOf")
         props.pop("dry_run")
@@ -248,7 +251,7 @@ class Bridge:
                 else:
                     data = await asyncio.to_thread(limits.status, path)
                 return envelope(data, request_id=rid, meta={"transport": "local", "operation": op, "account": account})
-            short_refs = op == "history" and args.pop("short_refs", False)
+            short_refs = (op == "history" or op in SEARCH_OPS) and args.pop("short_refs", False)
             if short_refs:
                 args["refs"] = True
             if args.get("ref", "").startswith("msg_"):

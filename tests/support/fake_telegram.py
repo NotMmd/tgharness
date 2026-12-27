@@ -98,6 +98,7 @@ async def native_message(mid=60, *, header=None):
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
+        self.message_cache = {}
 
     async def connect(self):
         if self.name == "office" and Path("locked-office").exists():
@@ -118,7 +119,9 @@ class OfflineClient:
     async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
                               message_thread_id=None, min_date=None, max_date=None):
         from pyrogram.enums import MessagesFilter
-        if query == "طرح":
+        if Path("filtered-search").exists():
+            assert query == ""  # Let the local matcher see alternate spellings.
+        if query == "طرح" or Path("filtered-search").exists():
             assert (chat_id, from_user, message_thread_id) == ("@example", "@mina_test", 7)
             assert filter == MessagesFilter.DOCUMENT and min_date.hour == 0 and max_date.day == 3
         if query == "empty":
@@ -138,9 +141,33 @@ class OfflineClient:
         yield item
         yield item
 
+    async def resolve_peer(self, chat_id):
+        from pyrogram import raw
+        assert chat_id == -1001234567890
+        return raw.types.InputPeerChannel(channel_id=1234567890, access_hash=1)
+
     async def invoke(self, query, *, sleep_threshold, retries):
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
+        from pyrogram import raw
+        if isinstance(query, raw.functions.messages.GetHistory) and isinstance(query.peer, raw.types.InputPeerChannel):
+            from io import BytesIO
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            assert query.peer.channel_id == 1234567890 and 1 <= query.limit <= 100
+            with Path("near-reads").open("a") as out:
+                print(query.offset_id, query.add_offset, query.limit, file=out)
+            texts = {90: "میکنم", 68: "📚 مي‌کنم!  ", 57: "other", 42: "PRIVATE_ANCHOR میکنم",
+                     37: "other", 21: "میکنم", 12: "میکنم"}
+            ids = list(texts)
+            start = max(0, sum(mid >= query.offset_id for mid in ids) + query.add_offset)
+            rows = [r.Message(id=mid, date=1735819200+mid, message=texts[mid], from_id=r.PeerUser(user_id=83),
+                              peer_id=r.PeerChannel(channel_id=1234567890),
+                              reply_to=r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=9 if mid == 21 else 7))
+                    for mid in ids[start:start+query.limit]]
+            channel = r.Channel(id=1234567890, title="forum", photo=r.ChatPhotoEmpty(), date=1, forum=True, megagroup=True)
+            data = r.messages.Messages(messages=rows, users=[r.User(id=83, first_name="مینا")], chats=[channel], topics=[])
+            return TLObject.read(BytesIO(data.write()))
         return run_path(str(Path(__file__).with_name("inbox_fixture.py")))["respond"](query)
 
     async def get_dialogs_count(self, *, chat_list):
@@ -305,6 +332,9 @@ class OfflineClient:
                 ids.remove(40)
             for mid in sorted(ids, reverse=not reverse)[:limit]:
                 msg = rich_message(mid)
+                if Path("persian-search").exists():
+                    from pyrogram.types.messages_and_media.message import Str
+                    msg.caption = Str({49: "📚 مي‌کنم!  ", 47: "میکنم", 45: "ميكنم"}.get(mid, "irrelevant"))
                 if gap and mid == 39:
                     msg.message_thread_id = 9
                 yield msg

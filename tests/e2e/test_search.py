@@ -35,3 +35,112 @@ class SearchTests(OfflineCase):
                      ("--since", "2025-01-03", "--until", "2025-01-01")]:
             result = self.invoke("search", "@example", "q", *args, code=1)
             self.assertEqual(result["error"]["code"], "INVALID_DATE")
+
+    def test_local_persian_preserves_caption_and_bounds(self):
+        (self.home / "persian-search").touch()
+        args = ("--agent", "--account", "work", "search", "@example", "میکنم", "--local", "--scan-limit", "4")
+        direct = self.invoke("--direct", *args)
+        self.start_server()
+        result = self.invoke(*args)
+        self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertEqual(result["data"], direct["data"])
+        self.assertEqual(result["meta"]["source"], "local_window")
+        self.assertEqual(result["meta"]["scanned"], 4)
+        self.assertTrue(result["meta"]["partial"])
+        self.assertIsNone(result["meta"]["has_more"])
+        self.assertEqual([r["id"] for r in result["data"]], ["49", "47"])
+        first, second = result["data"]
+        self.assertEqual(first["caption"], "📚 مي‌کنم!  ")
+        self.assertEqual(first["match"], {"field": "caption", "kind": "normalized"})
+        self.assertEqual(second["match"], {"field": "caption", "kind": "literal"})
+        self.assertNotIn("PRIVATE_FIXTURE", str(result))
+        self.assertNotIn("FILE_FIXTURE", str(result))
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_search_refs_and_explanations(self):
+        self.start_server()
+        args = ("--account", "work", "search-global", "report", "--scope", "all", "--refs", "--explain")
+        result = self.invoke(*args)
+        self.assertEqual(result["meta"]["source"], "telegram_global")
+        self.assertEqual([r["ref"] for r in result["data"]],
+                         ["m1:202:-1001234567890:42:7", "m1:202:-1001234567891:42:7"])
+        # The server found these; no lexical evidence for 'report' in the caption.
+        self.assertEqual([r["match"] for r in result["data"]], [{"kind": "telegram"}] * 2)
+        first = self.invoke(*args, "--limit", "1")
+        cursor = first["meta"]["next_cursor"]
+        err = self.invoke(*args, "--media", "document", "--cursor", cursor, code=1)
+        self.assertEqual(err["error"]["code"], "INVALID_CURSOR")
+        next_page = self.invoke(*args, "--cursor", cursor)
+        self.assertEqual(first["data"] + next_page["data"], result["data"])
+
+    def test_filtered_local_refs_and_cursor(self):
+        (self.home / "filtered-search").touch()
+        args = ("--account", "work", "search", "@example", "میرسیم", "--local", "--refs", "--from-user",
+                "@mina_test", "--topic", "7", "--media", "document", "--since", "2025-01-02", "--until", "2025-01-03")
+        self.start_server()
+        page = self.invoke(*args, "--limit", "1")
+        first = page["data"][0]
+        self.assertEqual(first["match"], {"field": "caption", "kind": "normalized"})
+        self.assertEqual(self.invoke("--account", "work", "inspect", first["ref"])["data"]["id"], first["id"])
+        cursor = page["meta"]["next_cursor"]
+        err = self.invoke(*args, "--cursor", cursor, "--scan-limit", "3", code=1)
+        self.assertEqual(err["error"]["code"], "INVALID_CURSOR")
+        (self.home / "switched").touch()
+        err = self.invoke(*args, "--cursor", cursor, code=1)
+        self.assertEqual(err["error"]["code"], "INVALID_CURSOR")
+
+    def test_local_input_and_rich_body(self):
+        self.start_server()
+        for params in [("q", "--scan-limit", "20"), ("q", "--local", "--scan-limit", "101"),
+                       ("q", "--local", "--scan-limit", "0"), ("\u200c ", "--local")]:
+            err = self.invoke("search", "@example", *params, code=1)
+            self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")
+        row = self.invoke("search", "@rich", "رياضي", "--local")["data"][0]
+        self.assertEqual(row["match"]["kind"], "normalized")
+        self.assertIn("ریاضی", row["text"])
+        self.assertNotIn("رياضي", row["text"])
+
+    def test_telegram_filters_not_local_claims(self):
+        for op, kind in [("mentions", "mention"), ("pinned", "pinned")]:
+            result = self.invoke(op, "@example", "--refs", "--explain")
+            self.assertEqual(result["data"][0]["match"], {"kind": "telegram", "filter": kind})
+            self.assertEqual(result["meta"]["source"], "telegram_chat")
+        err = self.invoke("--all-accounts", "search", "@example", "q", "--refs", code=1)
+        self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")
+
+    def test_near_uses_history_not_id_arithmetic(self):
+        self.start_server()
+        found = self.invoke("--view", "brief", "search", "@example", "report")["data"][0]
+        args = ("--agent", "--account", "work", "search", found["chat_id"], "میکنم", "--local",
+                "--near", found["id"], "--before", "2", "--after", "2", "--refs")
+        page = self.invoke(*args)
+        self.assertEqual((self.home / "near-reads").read_text().splitlines(), ["42 -3 5"])
+        self.assertEqual([m["id"] for m in page["data"]], ["68", "21"])
+        self.assertEqual(page["data"][0]["text"], "📚 مي‌کنم!  ")
+        self.assertEqual(page["meta"]["source"], "local_near")
+        self.assertEqual(page["meta"]["anchor_id"], "42")
+        self.assertEqual(page["meta"]["scanned"], 4)
+        self.assertFalse(page["meta"]["scan_incomplete"])
+        self.assertNotIn("PRIVATE_ANCHOR", str(page))
+        first = self.invoke(*args, "--limit", "1")
+        cursor = first["meta"]["next_cursor"]
+        rest = self.invoke(*args, "--cursor", cursor)
+        self.assertEqual(first["data"] + rest["data"], page["data"])
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_near_bounds_and_missing_anchor(self):
+        self.start_server()
+        cmd = ("--agent", "search", "@example", "میکنم", "--local", "--near", "42")
+        for extra in [("--before", "-1"), ("--after", "50"), ("--before", "0", "--after", "0"),
+                      ("--scan-limit", "10"), ("--media", "document"), ("--from-user", "me")]:
+            err = self.invoke(*cmd, *extra, code=1)
+            self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")
+        self.assertFalse((self.home / "near-reads").exists())
+        err = self.invoke(*cmd[:-1], "41", code=1)
+        self.assertEqual(err["error"]["code"], "NOT_FOUND")
+        page = self.invoke(*cmd, "--before", "0", "--after", "4")
+        self.assertEqual([m["id"] for m in page["data"]], ["90", "68"])
+        self.assertTrue(page["meta"]["scan_incomplete"])
+        self.assertEqual(page["meta"]["before"], 0)
+        self.assertEqual(page["meta"]["after"], 3)
+        self.assertIsNone(page["meta"]["has_more"])

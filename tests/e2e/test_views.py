@@ -55,3 +55,38 @@ class ViewTests(OfflineCase):
         self.assertIn("warning", page["meta"])
         second = self.invoke(*cmd, "--cursor", page["meta"]["next_cursor"])
         self.assertEqual(page["data"] + second["data"], self.invoke(*cmd)["data"])
+
+    def test_search_token_budget_continues_without_loss(self):
+        from tgharness.core.budget import ROOT, encoding
+        cmd = ("--agent", "--account", "work", "search", "@example", "میرسیم", "--local", "--refs")
+        if not (ROOT / "o200k_base.json").exists():
+            err = self.invoke(*cmd, "--max-tokens", "600", code=1)
+            self.assertEqual(err["error"]["code"], "TOKENIZER_UNAVAILABLE")
+            return
+        self.start_server()
+        full = self.invoke(*cmd)["data"]
+        collected = []
+        for _ in range(2):
+            cursor = [] if not collected else ["--cursor", page["meta"]["next_cursor"]]
+            bypass = [] if collected else ["--no-rate-limit"]
+            page = self.invoke(*bypass, *cmd, *cursor, "--max-tokens", "600")
+            meta = page["meta"]
+            payload = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+            actual = len(encoding("o200k_base").encode_ordinary(payload))
+            self.assertEqual(meta["tokens"], actual)
+            self.assertLessEqual(actual, 600)
+            self.assertEqual(meta["operation"], "search")
+            self.assertNotIn("_page", payload)
+            self.assertTrue(meta["next_cursor"].startswith("p1."))
+            self.assertTrue(meta["truncated"])
+            collected.extend(page["data"])
+        rest = self.invoke(*cmd, "--cursor", meta["next_cursor"])
+        self.assertEqual(collected + rest["data"], full)
+        self.assertEqual(len(full), 20)
+        err = self.invoke(*cmd, "--max-tokens", "10", code=1)
+        self.assertEqual(err["error"]["code"], "ITEM_TOO_LARGE")
+
+    def test_search_budget_validation(self):
+        for flags in [("--tokenizer", "cl100k_base"), ("--max-tokens", "0"), ("--max-tokens", "262145")]:
+            err = self.invoke("search", "@example", "q", *flags, code=1)
+            self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")

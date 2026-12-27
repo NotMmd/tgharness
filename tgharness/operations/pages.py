@@ -4,7 +4,8 @@ import json
 
 from ..core.errors import HarnessError
 from ..core.serialization import to_jsonable
-from ..core.views import fields_for, peer, project, sender
+from ..core.refs import format_ref
+from ..core.views import fields_for, peer, project, sender, topic
 
 PAGE_BYTES = 512 * 1024
 
@@ -22,10 +23,15 @@ def _token(scope, keys, position):
     return f"p1.{position}.{hashlib.sha256(data).hexdigest()[:24]}"
 
 
+def page_scope(command, args, account):
+    ignored = {"cursor", "limit", "max_tokens", "tokenizer", "_skip_local_limit"}
+    return [command, account, {k: v for k, v in args.items() if k not in ignored}]
+
+
 def page(command, args, account, items, render, *, partial=False):
     limit = bounds(args)
     keys = list(items)
-    scope = [command, account, {k: v for k, v in args.items() if k not in ("cursor", "limit")}]
+    scope = page_scope(command, args, account)
     cursor = args.get("cursor")
     start = 0
     if cursor is not None:
@@ -50,6 +56,10 @@ def page(command, args, account, items, render, *, partial=False):
     meta = dict(collected=len(data), collect_limit=limit, truncated=cut, partial=partial,
                 has_more=True if more else (None if partial else False),
                 next_cursor=_token(scope, keys, end) if more else None)
+    if args.get("max_tokens") is not None:
+        # Private continuation state consumed by budget.fit before serialization.
+        # Include prior pages: p1 fingerprints the entire ordered prefix.
+        meta["_page_resume"] = (account, keys[:end])
     if partial:
         meta["warning"] = "Incomplete source or scan cap reached. Do not claim completeness."
     return data, meta
@@ -62,12 +72,21 @@ def window(args):
     return min(1000, bounds(args) + offset + 1)
 
 
-def message_page(command, args, account, items, *, partial=False, legacy=False):
+def message_page(command, args, account, items, *, partial=False, legacy=False, matches=None, owner=None):
     fields = fields_for(args.get("view", "brief"), None)
 
     def render(msg):
-        return msg if legacy else {"chat_id": str(msg.chat.id), **project(msg, fields)}
+        if legacy:
+            return msg
+        row = {"chat_id": str(msg.chat.id), **project(msg, fields)}
+        if owner is not None:
+            row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
+        if matches is not None:
+            row["match"] = matches[(msg.chat.id, msg.id)]
+        return row
 
+    if owner is not None:
+        account = (account, owner)
     data, meta = page(command, args, account, items, render, partial=partial)
     if not legacy:
         chats, senders = {}, {}

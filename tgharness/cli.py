@@ -209,11 +209,6 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     upload.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    download = sub.add_parser("download", help="download media from a message")
-    download.add_argument("chat_id", type=_chat_id)
-    download.add_argument("message_id", type=int)
-    download.add_argument("--file-name")
-
     edit = sub.add_parser("edit", help="edit message text")
     edit.add_argument("chat_id", type=_chat_id)
     edit.add_argument("message_id", type=int)

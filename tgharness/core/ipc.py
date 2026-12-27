@@ -8,8 +8,13 @@ from typing import Any, Awaitable, Callable
 from .config import config
 from .errors import HarnessError, unknown_outcome
 from .gateway import error_envelope
+from .operations import OPERATIONS
 
 FRAME_LIMIT = 2 * 1024 * 1024
+# A previous daemon understands e.g. "download", but silently ignores max_bytes.
+# Use new wire names so it rejects these calls instead of doing unbounded work.
+SCOPED = set(OPERATIONS) | {"history"}
+PREFIX = "scoped.v1."
 
 
 def _encode(value):
@@ -80,6 +85,7 @@ class HarnessIPCServer:
             if not isinstance(parsed, dict) or not line.endswith(b"\n"):
                 raise ValueError("Malformed IPC request")
             request = parsed
+            request["command"] = request.get("command", "").removeprefix(PREFIX)
             handler_kwargs = {"request_id": request.get("request_id")}
             try:
                 params = inspect.signature(self.handler).parameters
@@ -143,7 +149,8 @@ async def send_ipc_command(
         raise HarnessError("IPC_UNAVAILABLE", "Cannot connect to the configured socket.",
                            "Check the daemon and socket ownership.") from None
     try:
-        frame = _encode({"request_id": request_id, "command": command, "args": args or {},
+        wire_name = PREFIX + command if command in SCOPED else command
+        frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})
         if len(frame) > FRAME_LIMIT:
             raise _oversize()
@@ -159,6 +166,9 @@ async def send_ipc_command(
                 raise ValueError("Invalid IPC response")
         except (OSError, asyncio.TimeoutError, ValueError):
             raise unknown_outcome() from None
+        if wire_name != command and response["meta"].get("operation") == wire_name:
+            raise HarnessError("DAEMON_OUTDATED", "The daemon cannot honor this operation.",
+                               "Use a matching daemon version. Do not bypass session ownership.")
         response["meta"]["transport"] = "ipc"
         return response
     finally:

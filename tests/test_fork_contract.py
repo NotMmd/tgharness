@@ -52,7 +52,7 @@ if __name__ == "__main__":
         probe = SignatureProbe()
         inspect.signature(Client.get_dialogs).bind(None, limit=21, pinned_only=True, chat_list=1)
         inspect.signature(Client.get_dialogs_count).bind(None, chat_list=1)
-        for op in ("me", "history", "get_messages", "send", "upload", "download",
+        for op in ("me", "history", "get_messages", "send", "upload",
                    "edit", "delete", "forward", "copy", "search", "get_chat", "join", "leave"):
             await dispatch_convenience(probe, op, {
                 "chat_id": 100, "from_chat_id": 101, "message_id": 42, "message_ids": [42],
@@ -64,6 +64,9 @@ if __name__ == "__main__":
                 "reply_to_message_id": 42,
             })
         # Probe the optional features required by the next slices, without any calls.
+        inspect.signature(Client.get_messages).bind(None, 100, message_ids=[1, 2], replies=0)
+        inspect.signature(Client.stream_media).bind(None, object())
+        inspect.signature(Client.get_chat).bind(None, 100, force_full=False)
         inspect.signature(Client.get_chat_history).bind(None, 100, offset_id=42, is_scheduled=True)
         inspect.signature(Client.search_messages).bind(None, 100, message_thread_id=42, offset_id=1)
         inspect.signature(Client.send_message).bind(None, 100, "text", reply_parameters=None, message_thread_id=42)

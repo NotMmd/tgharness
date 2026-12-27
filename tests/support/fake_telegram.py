@@ -90,9 +90,27 @@ class OfflineClient:
 
     async def get_messages(self, chat_id, message_ids, *, replies):
         assert chat_id == -1001234567890 and replies == 0
+        if isinstance(message_ids, list):
+            assert min(message_ids) > 0
+            other = rich_message(44)
+            other.media_group_id = "different"
+            return [rich_message(43), other, rich_message(42)]
         if message_ids == 40:
             return SimpleNamespace(empty=True)
-        return rich_message(42 if message_ids == 51 else message_ids)
+        item = rich_message(42 if message_ids == 51 else message_ids)
+        if message_ids == 52:
+            item.media_group_id = None
+        if message_ids == 54:
+            item.has_protected_content = True
+        if message_ids == 57:
+            item.document.file_size = None
+        return item
+
+    async def stream_media(self, message):
+        with Path("streams").open("a") as log:
+            print(message.id, file=log)
+        yield bytes([message.id]) * 5000
+        yield bytes([message.id]) * {55: 3000, 56: 5000}.get(message.id, 4000)
 
     async def get_forum_topic(self, chat_id, message_thread_ids):
         if message_thread_ids == 7:

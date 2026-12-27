@@ -295,15 +295,6 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
             reply_to_message_id=args.get("reply_to_message_id"),
             disable_notification=args.get("disable_notification", False),
         ), {}
-    if command == "download":
-        message = await app.get_messages(
-            chat_id=args["chat_id"],
-            message_ids=args["message_id"],
-            replies=0,
-        )
-        file_name = args.get("file_name") or str(config.download_dir) + "/"
-        path = await app.download_media(message, file_name=file_name, in_memory=False)
-        return {"path": path, "chat_id": args["chat_id"], "message_id": args["message_id"]}, {}
     if command == "edit":
         return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}
     if command == "delete":

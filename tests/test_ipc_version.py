@@ -1,0 +1,36 @@
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tgharness.core.errors import HarnessError
+from tgharness.core.ipc import config, send_ipc_command
+
+
+class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_old_daemon_cannot_silently_ignore_scope_or_download_budget(self):
+        received = []
+
+        async def old_daemon(reader, writer):
+            request = json.loads(await reader.readline())
+            received.append(request["command"])
+            # An old daemon recognizes unversioned operations only.
+            payload = {"ok": False, "error": {"type": "ValueError"}, "data": None,
+                       "meta": {"request_id": request["request_id"], "operation": request["command"]}}
+            writer.write(json.dumps(payload).encode() + b"\n")
+            await writer.drain()
+            writer.close()
+            await writer.wait_closed()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "legacy.sock"
+            server = await asyncio.start_unix_server(old_daemon, str(path))
+            async with server:
+                with patch.object(config, "ipc_socket", path):
+                    for command in ("download", "search", "dialogs", "history"):
+                        with self.assertRaises(HarnessError) as raised:
+                            await send_ipc_command(command, {"view": "brief"}, request_id="one")
+                        self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
+                        self.assertNotEqual(received[-1], command)

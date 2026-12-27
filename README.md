@@ -260,6 +260,20 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Review an edit or deletion
+
+Use one account, one chat and one message ID. These examples only create plans:
+
+```bash
+tgharness --agent --json --account work edit-message @example 71 'Updated text' --dry-run
+tgharness --agent --json --account work delete-message -77 71 --scope self --dry-run
+```
+
+- Compare `before` and `after`, the author, numeric chat, message and topic. Add `--topic ID` to require a particular forum topic. Editing replaces your own plain text and disables link previews. Both commands reject formatted, rich, forwarded and media messages instead of discarding content.
+- Choose the deletion scope explicitly. `self` is for private chats and basic groups only. Channels and supergroups cannot delete for self alone. `everyone` requests revocation of your own message only, subject to Telegram permissions. Never widen a failed request.
+- Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
+- `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
+
 ## Custom emoji and reactions
 
 Start with `reactions` to identify the artwork. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.

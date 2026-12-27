@@ -17,6 +17,7 @@ class AccountPool:
         self.clients: dict[str, Any] = {}
         self.start_errors: dict[str, str] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self.mutation_locks: dict[str, asyncio.Lock] = {}
 
     def _lock(self, name: str) -> asyncio.Lock:
         return self._locks.setdefault(name, asyncio.Lock())

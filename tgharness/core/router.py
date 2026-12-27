@@ -111,7 +111,12 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
             if command == "agent_write":
-                effect, content = await policy.prepare(pool.config, app, account, args)
+                try:
+                    effect, content = await policy.prepare(pool.config, app, account, args)
+                except HarnessError:
+                    if writing and args.get("operation") in review.MUTATIONS:
+                        review.invalidate_mutation(pool.config, args["execute"], account, args["operation"])
+                    raise
                 if args.get("execute") is not None:
                     result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content,
                                                     skip_limit=skip)
@@ -240,6 +245,10 @@ async def dispatch_request(
             return await batch.run(pool, name, command, args, rid, _perform)
         if command == "agent_write":
             name = policy.single_account(pool.config, account_names, all_accounts)
+            if args.get("operation") in review.MUTATIONS and args.get("execute") is not None:
+                # Do not let two approved plans race the same local version check.
+                async with pool.mutation_locks.setdefault(name, asyncio.Lock()):
+                    return await _dispatch_one(pool, name, command, args, request_id=rid)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
 
         if command == "account_status":

@@ -649,3 +649,21 @@ class Wire(OfflineCase):
         self.assertTrue(receipt["ok"], receipt)
         self.assertEqual(receipt["data"]["mine"], [args["reaction"]])
         self.assertEqual(receipt["data"]["status"], "verified")
+
+    def test_mutation(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, message_id=71)
+        denied = self.tool("delete_message", **dict(args, chat_id="-77"), scope="self")
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        edit = self.tool("edit_message", **args, text="updated")
+        self.assertTrue(edit["ok"], edit)
+        self.assertEqual(edit["data"]["effect"]["before"], "سلام 👋")
+        key = self.tool("delete_message", **args, scope="everyone")["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(key)
+        out = self.tool("delete_message", **args, scope="everyone", execute=key)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(out["data"]["verification"], "delete_ack_and_empty")

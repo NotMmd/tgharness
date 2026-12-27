@@ -307,9 +307,18 @@ def build_parser() -> argparse.ArgumentParser:
     react.add_argument("mode", choices=("add", "set", "remove"), help="add one, replace all non-paid, or remove one")
     react.add_argument("reaction", help="Unicode emoji or custom:ID from reactions")
 
-    for action in (send, media, upload, rich, send_album, react):
+    change = sub.add_parser("edit-message", help="review replacing one of your plain text messages")
+    remove = sub.add_parser("delete-message", help="review deleting one message with an explicit scope")
+    for action in (change, remove):
+        action.add_argument("chat_id", type=_chat_id)
+        action.add_argument("message_id", type=int)
+    change.add_argument("text", help="Exact replacement plain text; link previews disabled.")
+    remove.add_argument("--scope", required=True, choices=("self", "everyone"),
+                        help="self: private/basic chats only; everyone: your own message only.")
+
+    for action in (send, media, upload, rich, send_album, react, change, remove):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
-        review_args = action.add_mutually_exclusive_group(required=action in (rich, send_album, react))
+        review_args = action.add_mutually_exclusive_group(required=action in (rich, send_album, react, change, remove))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 

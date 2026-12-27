@@ -26,7 +26,7 @@ For a requested Telegram read, use the selected account rather than a web lookup
 
 ## When to Use
 
-Use this for selecting accounts, reading Telegram history and rich messages, examining replies and attachments, and planning a user-requested send. Hand off setup, login, registry changes and other writes to the local operator. Never bypass a denial through `call`, `python`, `raw`, a PTY, direct IPC or local state edits.
+Use this for selecting accounts, reading Telegram history and rich messages, examining replies and attachments, and planning user-requested sends, edits and deletions. Hand off setup, login, registry changes and other writes to the local operator. Never bypass a denial through `call`, `python`, `raw`, a PTY, direct IPC or local state edits.
 
 ## Prerequisites
 
@@ -117,6 +117,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 ## Profiles and permissions
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
+
+## Change one message
+
+Use `edit-message` / `tg_edit_message` or `delete-message` / `tg_delete_message` for ordinary plain text only. Confirm the author, chat, topic, ID and exact `before` and `after` text or deletion scope. Ask if the scope is ambiguous. Never change `self` to `everyone` on failure. Follow the local review procedure below. Stop on a changed version. A verified deletion confirms an acknowledgement and this account’s empty readback only. [Examples and limits](references/CLI.md#review-an-edit-or-deletion).
 
 ## Custom emoji and reactions
 

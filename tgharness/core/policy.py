@@ -17,7 +17,7 @@ def check_command(command, *, interactive=False, agent=False):
     if not agent and command in {"serve", "emoji", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
-                       "Use react, send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
+                       "Use edit-message, delete-message, react, send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
 
 
 def single_account(cfg, names, all_accounts):
@@ -92,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if operation not in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -132,6 +132,9 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation in {"edit_message", "delete_message"}:
+        from ..operations import mutations
+        return await mutations.prepare(app, effect, args)
     if operation == "react":
         from ..operations import reactions
         return await reactions.prepare(app, effect, args, user)

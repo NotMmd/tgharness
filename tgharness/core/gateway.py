@@ -307,8 +307,22 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
     if command == "edit":
         return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}
     if command == "delete":
+        target = args["chat_id"]
+        if not args.get("revoke", True):
+            # The fork silently ignores revoke=False for channels and scheduled sends.
+            from pyrogram.raw import types as r
+            from .errors import HarnessError
+            peer = await app.resolve_peer(target)
+            if args.get("is_scheduled") or not isinstance(peer, (r.InputPeerUser, r.InputPeerChat, r.InputPeerSelf)):
+                raise HarnessError("UNSUPPORTED_SCOPE", "Cannot guarantee a local-only deletion.",
+                                   "Stop. Do not widen the deletion scope.")
+            # Pin the resolved peer rather than resolving a mutable alias twice.
+            if isinstance(peer, r.InputPeerChat):
+                target = -peer.chat_id
+            else:
+                target = peer.user_id if isinstance(peer, r.InputPeerUser) else "me"
         count = await app.delete_messages(
-            args["chat_id"],
+            target,
             args["message_ids"],
             revoke=args.get("revoke", True),
             is_scheduled=args.get("is_scheduled", False),

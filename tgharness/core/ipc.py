@@ -29,6 +29,7 @@ BUNDLE_PREFIX = "scoped.bundle.v1."
 SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
+MUTATION_PREFIX = "scoped.mutations.v1."
 EMOJI_PREFIX = "scoped.emoji.v1."
 ALBUM_PREFIX = "scoped.album.v1."
 MEDIA_PREFIX = "scoped.media.v1."
@@ -140,7 +141,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (EMOJI_PREFIX, ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
+            for prefix in (MUTATION_PREFIX, EMOJI_PREFIX, ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)
@@ -222,6 +223,8 @@ async def send_ipc_command(
             prefix = MEDIA_PREFIX
         if command == "agent_write" and (args or {}).get("operation") == "send_album":
             prefix = ALBUM_PREFIX
+        if command == "agent_write" and (args or {}).get("operation") in ("edit_message", "delete_message"):
+            prefix = MUTATION_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})

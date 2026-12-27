@@ -46,7 +46,8 @@ def descriptor(key, description, inputs, kind, *, write=False):
               "properties": {"ok": {"type": "boolean"}, "data": {"type": [kind, "null"]},
                              "error": {"type": ["object", "null"]}, "meta": {"type": "object"}}}
     return types.Tool(name="tg_" + key, description=description, input_schema=inputs, output_schema=output,
-                      annotations=types.ToolAnnotations(readOnlyHint=not write, destructiveHint=False,
+                      annotations=types.ToolAnnotations(readOnlyHint=not write,
+                                                        destructiveHint=key in {"edit_message", "delete_message"},
                                                         idempotentHint=not write, openWorldHint=key not in (*LOCAL, "receipt", "limits", "limits_set")))
 
 
@@ -90,7 +91,7 @@ def inputs_for(parser, key):
             "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
         inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
                             "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
-    if key in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if key in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         inputs.pop("allOf")
         props.pop("dry_run")
         if key == "send":
@@ -168,7 +169,9 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("react", "your selected reaction; set replaces non-paid choices, no Stars"),
+        for key, subject in (("edit_message", "replacing your plain text; changed versions invalidate approval"),
+                             ("delete_message", "a single deletion; self only in private/basic chats, everyone only for own messages"),
+                             ("react", "your selected reaction; set replaces non-paid choices, no Stars"),
                              ("send", "a plain text message or reply"),
                              ("send_album", "one ordered outbox photo/video album; check every item, never resend a partial group"),
                              ("send_media", "one outbox photo, video, voice or sticker (requires ffprobe)"),
@@ -320,7 +323,7 @@ class Bridge:
                     args["_inline"] = True
                 args["_allowed"] = allowed
                 command, wire = op, args
-            elif op in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
+            elif op in {"edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
                 key = args.get("execute")
                 if self.writes not in {"reviewed", "preview"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args["chat_id"]))):

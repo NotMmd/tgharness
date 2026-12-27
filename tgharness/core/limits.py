@@ -142,12 +142,14 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"send_rich", "send_media", "send_album", "react"} or bool(args.get("custom_emoji"))
+    return args.get("operation") in {"send_rich", "send_media", "send_album", "react", "edit_message", "delete_message"} or bool(args.get("custom_emoji"))
 
 
 def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
     extra = 3 if args.get("operation") == "react" else int(bool(args.get("custom_emoji")))
+    if args.get("operation") in ("edit_message", "delete_message"):
+        extra = 1  # Target version immediately before preview or claim.
     return 2 + extra + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 

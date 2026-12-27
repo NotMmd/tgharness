@@ -8,6 +8,60 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def mutation_rpc(query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions, raw.types
+    wire = BytesIO(query.write())
+    q = TLObject.read(wire)
+    assert not wire.read()
+    if hasattr(q, "channel"):
+        assert isinstance(q.channel, r.InputChannel) and q.channel.channel_id == 1234567890
+    if isinstance(q, (f.messages.GetMessages, f.channels.GetMessages)):
+        # The fork guesses a final 8-byte vector is longs. Decode its boxed ID explicitly.
+        assert len(query.id) == 1 and isinstance(query.id[0], r.InputMessageID)
+        assert query.write().endswith(query.id[0].write())
+        mid = TLObject.read(BytesIO(query.write()[-8:])).id
+        assert mid in (71, 72)
+        peer = r.PeerUser(user_id=73) if mid == 72 else r.PeerChat(chat_id=77)
+        reply = None
+        if isinstance(q, f.channels.GetMessages):
+            peer = r.PeerChannel(channel_id=1234567890)
+            reply = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=7)
+        if Path("wrong-peer").exists():
+            peer = r.PeerChat(chat_id=1)
+        if Path("deleted").exists() or Path("gone").exists():
+            rows = [] if Path("absent").exists() else [r.MessageEmpty(id=mid)]
+        else:
+            own = not Path("not-mine").exists()
+            text = "different" if Path("changed").exists() else "سلام 👋"
+            if Path("edited-text").exists():
+                text = Path("edited-text").read_text()
+            rows = [r.Message(id=mid, date=100, peer_id=peer, message=text, reply_to=reply, out=own,
+                              from_id=None if mid == 72 else r.PeerUser(user_id=202 if own else 91),
+                              edit_date=101 if Path("edited").exists() or Path("edited-text").exists() else None,
+                              entities=[r.MessageEntityBold(offset=0, length=4)] if Path("formatted").exists() else None)]
+        return TLObject.read(BytesIO(r.messages.Messages(messages=rows, users=[], chats=[], topics=[]).write()))
+    edit = isinstance(q, f.messages.EditMessage)
+    if edit:
+        assert q.id == 71 and q.peer.channel_id == 1234567890 and q.no_webpage
+        mode = "edit"
+    else:
+        assert q.id in ([71], [72])
+        mode = "channel" if isinstance(q, f.channels.DeleteMessages) else "everyone" if q.revoke else "self"
+    with Path("writes").open("a") as out:
+        print(mode, file=out)
+    if Path("timeout").exists():
+        raise TimeoutError
+    if not Path("ignored").exists():
+        if edit:
+            Path("edited-text").write_text(q.message)
+        else:
+            Path("deleted").touch()
+    return r.UpdatesTooLong() if edit else r.messages.AffectedMessages(pts=12, pts_count=0 if Path("zero-pts").exists() else 1)
+
+
 def deny_network(event, args):
     if event == "socket.__new__" and args[1] != socket.AF_UNIX:
         raise PermissionError("Only Unix sockets are allowed in offline tests")
@@ -288,6 +342,8 @@ class OfflineClient:
 
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
+        if chat_id == 73:
+            return raw.types.InputPeerUser(user_id=73, access_hash=1)
         if chat_id == -77:
             return raw.types.InputPeerChat(chat_id=77)
         assert chat_id == -1001234567890
@@ -373,6 +429,10 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.GetMessages, raw.functions.channels.GetMessages,
+                              raw.functions.messages.EditMessage, raw.functions.messages.DeleteMessages,
+                              raw.functions.channels.DeleteMessages)):
+            return mutation_rpc(query)
         if isinstance(query, (raw.functions.messages.SendReaction, raw.functions.messages.GetCustomEmojiDocuments)):
             return emoji_rpc(query)
         if isinstance(query, (raw.functions.messages.UploadMedia, raw.functions.messages.SendMultiMedia)):

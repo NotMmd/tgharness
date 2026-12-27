@@ -9,6 +9,7 @@ import uuid
 from .errors import HarnessError
 
 TTL = 300
+MUTATIONS = ("edit_message", "delete_message")
 
 
 @contextmanager
@@ -57,6 +58,8 @@ def status(cfg, key):
 def _expect(row, state):
     if row["state"] == "expired" or (row["effect"] and row["expires"] <= time.time()):
         raise HarnessError("PLAN_EXPIRED", "Review expired.", "Preview again for a new decision.")
+    if row["state"] == "invalidated":
+        raise HarnessError("SCOPE_CHANGED", "This plan was invalidated.", "Preview again for a new decision.")
     if row["state"] not in ("pending", "approved"):
         raise HarnessError("ALREADY_CLAIMED", "This approval was already consumed.",
                            "Use receipt PLAN_ID. Do not resend.")
@@ -65,11 +68,25 @@ def _expect(row, state):
                            "Ask the operator to check receipt PLAN_ID locally.")
 
 
+def invalidate_mutation(cfg, key, account, operation):
+    """A previously approved target may now be unavailable or unsafe to mutate."""
+    with _ledger(cfg) as db:
+        row = db.execute("SELECT effect FROM plans WHERE id=? AND state='approved'", (key,)).fetchone()
+        if row and operation in MUTATIONS:
+            saved = json.loads(row["effect"])
+            if saved["account"] == account and saved["operation"] == operation:
+                db.execute("UPDATE plans SET state='invalidated', effect=NULL WHERE id=?", (key,))
+
+
 def _transition(cfg, key, effect, *, consume, before_claim=None):
     with _ledger(cfg) as db:
         row = _get(db, key)
         _expect(row, "approved" if consume else "pending")
-        if json.dumps(json.loads(row["effect"]), sort_keys=True) != json.dumps(effect, sort_keys=True):
+        saved = json.loads(row["effect"])
+        if json.dumps(saved, sort_keys=True) != json.dumps(effect, sort_keys=True):
+            if consume and saved.get("operation") in MUTATIONS and saved["account"] == effect.get("account"):
+                db.execute("UPDATE plans SET state='invalidated', effect=NULL WHERE id=?", (key,))
+                db.commit()  # Persist invalidation even though the mismatch raises below.
             raise HarnessError("SCOPE_CHANGED", "The reviewed action no longer matches.",
                                "Stop and review the new action separately.")
         if consume:

@@ -25,12 +25,20 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
+        writes = {"tg_edit_message", "tg_delete_message", "tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 39)
+        self.assertEqual(len(full.tools), 41)
+        for key in ("tg_edit_message", "tg_delete_message"):
+            self.assertTrue(full.tools[key].annotations.destructive_hint)
+            self.assertNotIn("execute", Bridge(["work:1"], "preview").tools[key].input_schema["properties"])
+        deletion = Validator(full.tools["tg_delete_message"].input_schema)
+        args = dict(account="work", chat_id="123", message_id=1)
+        self.assertFalse(deletion.is_valid(args))
+        self.assertFalse(deletion.is_valid(dict(args, scope="all")))
+        self.assertTrue(deletion.is_valid(dict(args, scope="self")))
         album = Validator(full.tools["tg_send_album"].input_schema)
         photo = dict(media_type="photo", file="p.png")
         for n in (1, 2, 10, 11):

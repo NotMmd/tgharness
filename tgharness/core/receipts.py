@@ -69,7 +69,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] == "react":
+        if effect["operation"] in {"edit_message", "delete_message"}:
+            from ..operations import mutations
+            await mutations.execute(app, effect, content, data)
+            mid = None
+        elif effect["operation"] == "react":
             from ..operations import reactions
             await reactions.execute(app, effect, content, data)
             mid = None
@@ -120,6 +124,9 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
                              "Check the saved receipt and each member at the destination. Do not resend the group.")
     if effect["operation"] == "react":
         error = HarnessError(error.code, "Reaction change could not be verified.", "Check reactions.mine. Do not repeat.")
+    if effect["operation"] in {"edit_message", "delete_message"}:
+        error = HarnessError(error.code, "Message change could not be verified.",
+                             "Check the receipt and original chat. Do not repeat the action.")
     result = error_envelope(error, request_id=rid, operation=effect["operation"])
     result["meta"].update(meta)
     result["data"] = data

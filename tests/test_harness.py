@@ -1,115 +1,18 @@
 import asyncio
 import json
-import sys
 import tempfile
 import types as pytypes
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from unittest.mock import patch
-from enum import Enum
 from pathlib import Path
 
 
-class DummyClient:
-    pass
-
-
-pyrogram = pytypes.ModuleType("pyrogram")
-pyrogram.__path__ = []
-pyrogram.Client = DummyClient
-sys.modules.setdefault("pyrogram", pyrogram)
-
-pyrogram_enums = pytypes.ModuleType("pyrogram.enums")
-
-
-class ParseMode(Enum):
-    MARKDOWN = "markdown"
-
-
-class MessagesFilter(Enum):
-    PHOTO = "photo"
-
-
-pyrogram_enums.ParseMode = ParseMode
-pyrogram_enums.MessagesFilter = MessagesFilter
-sys.modules.setdefault("pyrogram.enums", pyrogram_enums)
-pyrogram.enums = pyrogram_enums
-
-pyrogram_types = pytypes.ModuleType("pyrogram.types")
-
-
-class InlineKeyboardButton:
-    def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
-
-
-class InlineKeyboardMarkup:
-    def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
-
-
-pyrogram_types.InlineKeyboardButton = InlineKeyboardButton
-pyrogram_types.InlineKeyboardMarkup = InlineKeyboardMarkup
-sys.modules.setdefault("pyrogram.types", pyrogram_types)
-pyrogram.types = pyrogram_types
-
-pyrogram_filters = pytypes.ModuleType("pyrogram.filters")
-sys.modules.setdefault("pyrogram.filters", pyrogram_filters)
-pyrogram.filters = pyrogram_filters
-
-pyrogram_handlers = pytypes.ModuleType("pyrogram.handlers")
-sys.modules.setdefault("pyrogram.handlers", pyrogram_handlers)
-pyrogram.handlers = pyrogram_handlers
-
-pyrogram_raw = pytypes.ModuleType("pyrogram.raw")
-pyrogram_raw.__path__ = []
-sys.modules.setdefault("pyrogram.raw", pyrogram_raw)
-pyrogram.raw = pyrogram_raw
-
-pyrogram_raw_types = pytypes.ModuleType("pyrogram.raw.types")
-
-
-class InputPeerSelf:
-    def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
-
-
-pyrogram_raw_types.InputPeerSelf = InputPeerSelf
-sys.modules.setdefault("pyrogram.raw.types", pyrogram_raw_types)
-pyrogram_raw.types = pyrogram_raw_types
-
-pyrogram_raw_functions = pytypes.ModuleType("pyrogram.raw.functions")
-messages = pytypes.SimpleNamespace()
-
-
-class GetHistory:
-    def __init__(self, **kwargs):
-        self.__dict__.update(kwargs)
-
-
-messages.GetHistory = GetHistory
-pyrogram_raw_functions.messages = messages
-sys.modules.setdefault("pyrogram.raw.functions", pyrogram_raw_functions)
-pyrogram_raw.functions = pyrogram_raw_functions
-
-pyrogram_errors = pytypes.ModuleType("pyrogram.errors")
-
-
-class FloodWait(Exception):
-    def __init__(self, value):
-        self.value = value
-        super().__init__(str(value))
-
-
-class SessionPasswordNeeded(Exception):
-    pass
-
-
-pyrogram_errors.FloodWait = FloodWait
-pyrogram_errors.SessionPasswordNeeded = SessionPasswordNeeded
-sys.modules.setdefault("pyrogram.errors", pyrogram_errors)
-
+from pyrogram.enums import ParseMode
+from pyrogram.errors import SessionPasswordNeeded
+from pyrogram.raw.functions.messages import GetHistory
+from pyrogram.raw.types import InputPeerSelf
 
 from tgharness.cli import _command_args, build_parser
 from tgharness.core import auth
@@ -128,6 +31,10 @@ from tgharness.core.router import dispatch_request
 from tgharness.core.serialization import to_jsonable
 
 
+HISTORY_PARAMS = {"peer": {"$raw_type": "InputPeerSelf", "kwargs": {}}, "limit": 2,
+                  "offset_id": 0, "offset_date": 0, "add_offset": 0, "max_id": 0, "min_id": 0, "hash": 0}
+
+
 class FakeApp:
     async def get_me(self):
         return {"id": 1, "first_name": "Agent"}
@@ -142,7 +49,7 @@ class FakeApp:
         return gen()
 
     async def invoke(self, query, **kwargs):
-        return {"query": query.__dict__, "invoke": kwargs}
+        return {"query": query, "invoke": kwargs}
 
     async def send_document(self, chat_id, document, **kwargs):
         return {"chat_id": chat_id, "document": document, **kwargs}
@@ -286,7 +193,7 @@ class SerializationTests(unittest.TestCase):
         self.assertEqual(button.text, "x")
         peer = decode_value({"$raw_type": "InputPeerSelf", "kwargs": {}})
         self.assertIsInstance(peer, InputPeerSelf)
-        query = decode_value({"$raw_function": "messages.GetHistory", "kwargs": {"limit": 2}})
+        query = decode_value({"$raw_function": "messages.GetHistory", "kwargs": HISTORY_PARAMS})
         self.assertIsInstance(query, GetHistory)
         self.assertEqual(query.limit, 2)
 
@@ -304,8 +211,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["collected"], 3)
 
     async def test_raw_gateway(self):
-        data = await invoke_raw(FakeApp(), "messages.GetHistory", {"limit": 2}, retries=1)
-        self.assertEqual(data["query"], {"limit": 2})
+        data = await invoke_raw(FakeApp(), "messages.GetHistory", HISTORY_PARAMS, retries=1)
+        self.assertEqual(data["query"].limit, 2)
+        self.assertIsInstance(data["query"].peer, InputPeerSelf)
         self.assertEqual(data["invoke"]["retries"], 1)
 
     async def test_python_await_expression_returns_value(self):

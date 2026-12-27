@@ -64,3 +64,10 @@ class CliTests(OfflineCase):
         self.assertEqual(len(result["data"]), 1)
         self.assertEqual(result["data"][0]["chat"]["id"], -10042)
         self.assertEqual(result["data"][0]["text"], "می‌رسیم 👋")
+
+    def test_machine_parser_error_does_not_echo_values(self):
+        result = self.invoke("--json", "--request-id", "bad", "history", "42", "--limit", "private", code=2)
+        self.assertEqual(result["meta"]["request_id"], "bad")
+        self.assertEqual(result["error"]["code"], "INVALID_ARGUMENT")
+        self.assertNotIn("private", str(result))
+        self.assertIn("--limit", result["error"]["message"])

@@ -52,7 +52,8 @@ def _batch_envelope(
         "error": None
         if failures == 0
         else {
-            "type": "BatchOperationError",
+            "type": "BatchOperationError", "code": "BATCH_FAILED", "retryable": False,
+            "next_action": "Inspect individual account results. Never replay the entire batch.",
             "message": f"{failures} of {len(accounts)} account operations failed",
         },
         "meta": {

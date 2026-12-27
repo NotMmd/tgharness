@@ -1,4 +1,4 @@
-"""Check the installed PyroTGFork, not the module doubles in test_harness."""
+"""Check PyroTGFork method signatures without opening sessions."""
 
 import subprocess
 import sys

@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import json
+import re
 import sys
 import uuid
 from typing import Any
@@ -51,12 +52,33 @@ def _account_list(value: str) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+class CLIParser(argparse.ArgumentParser):
+    def error(self, message):
+        if "--json" not in sys.argv[1:]:
+            return super().error(message)
+        option = re.match(r"argument (--[a-z0-9-]+):", message)
+        label = option[1] if option else "command or arguments"
+        error = HarnessError("INVALID_ARGUMENT", f"Invalid {label}.", "Check the command's --help.")
+        request_id = None
+        for index, arg in enumerate(sys.argv[1:], 1):
+            if arg == "--request-id" and index + 1 < len(sys.argv):
+                request_id = sys.argv[index + 1]
+                break
+            if arg.startswith("--request-id="):
+                request_id = arg.partition("=")[2]
+                break
+        print(dumps(error_envelope(error, request_id=request_id, operation="parse"), pretty=False))
+        self.exit(2)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = CLIParser(
         prog="tgharness",
         description="Structured multi-account Telegram Agent Harness powered by PyroTGFork.",
     )
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
+    parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
+    parser.add_argument("--view", choices=("brief", "detail"), help="project history or context for agents")
     parser.add_argument("--compact", action="store_true", help="emit compact JSON")
     parser.add_argument("--request-id", help="request ID to echo in the response envelope")
     parser.add_argument("--version", action="version", version=f"tgharness {__version__}")
@@ -151,6 +173,8 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--max-id", type=int, default=0)
     history.add_argument("--reverse", action="store_true")
     history.add_argument("--scheduled", action="store_true")
+    history.add_argument("--fields", help="comma-separated fields from the chosen view")
+    history.add_argument("--max-bytes", type=int, help="compact UTF-8 data budget for a projected page")
     history.add_argument("--cursor", help="resume with the same account, chat and filters")
 
     get_messages = sub.add_parser("get-messages", help="get one or more messages")
@@ -232,6 +256,7 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "command",
         "direct",
         "compact",
+        "json",
         "request_id",
         "account",
         "accounts",
@@ -239,6 +264,8 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if not raw.get("view"):
+        raw.pop("view", None)
     if command == "methods":
         return command, {"query": raw.get("query")}
     if command == "describe":
@@ -480,10 +507,16 @@ async def _run(namespace: argparse.Namespace) -> int:
 def main() -> None:
     parser = build_parser()
     namespace = parser.parse_args()
+    if namespace.view and namespace.command not in {"history", "context"}:
+        parser.error("--view is supported only for history and context")
     try:
         raise SystemExit(asyncio.run(_run(namespace)))
     except KeyboardInterrupt:
         raise SystemExit(130)
+    except Exception as exc:
+        result = error_envelope(exc, request_id=namespace.request_id, operation=namespace.command)
+        print(dumps(result, pretty=False))
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

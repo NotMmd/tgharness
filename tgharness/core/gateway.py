@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from .config import config
-from .errors import HarnessError
+from .errors import public_error
 from .serialization import to_jsonable
 
 DOCS_BASE = "https://telegramplayground.github.io/pyrogram/"
@@ -26,22 +26,10 @@ def envelope(data: Any = None, *, request_id: str | None = None, meta: dict | No
 
 
 def error_envelope(exc: Exception, *, request_id: str | None = None, operation: str | None = None) -> dict:
-    error: dict[str, Any] = {
-        "type": type(exc).__name__,
-        "message": str(exc),
-    }
-    value = getattr(exc, "value", None)
-    if value is not None:
-        error["value"] = to_jsonable(value)
-        if type(exc).__name__ == "FloodWait":
-            error["retry_after"] = value
-    x = getattr(exc, "x", None)
-    if x is not None:
-        error["x"] = to_jsonable(x)
     return {
         "ok": False,
         "data": None,
-        "error": exc.payload() if isinstance(exc, HarnessError) else error,
+        "error": public_error(exc, operation),
         "meta": {
             "request_id": request_id or str(uuid.uuid4()),
             **({"operation": operation} if operation else {}),

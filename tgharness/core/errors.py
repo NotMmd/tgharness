@@ -16,3 +16,46 @@ class HarnessError(Exception):
 def unknown_outcome():
     return HarnessError("OUTCOME_UNKNOWN", "The operation may have completed.",
                         "Verify the destination and request ID before retrying. Do not resend automatically.")
+
+
+READ_ONLY = {"history", "get_messages", "search", "get_chat", "dialogs", "me", "context", "resolve"}
+
+
+def public_error(exc, operation):
+    if isinstance(exc, HarnessError):
+        return exc.payload()
+    kind = type(exc).__name__
+    error = {"type": kind, "retryable": False}
+    if kind == "FloodWait":
+        delay = getattr(exc, "value", None)
+        error.update(code="FLOOD_WAIT", message="Telegram rate limit reached.",
+                     next_action="Wait for retry_after seconds before retrying.")
+        if type(delay) is int and delay > 0:
+            error.update(retry_after=delay, retryable=True)
+    elif kind in {"ChannelPrivate", "ChatAdminRequired", "Forbidden", "UserBannedInChannel"}:
+        error.update(code="ACCESS_DENIED", message="Access denied.",
+                     next_action="Check the chosen account and its permissions. Do not auto-join.")
+    elif kind in {"SessionRevoked", "SessionExpired", "AuthKeyUnregistered", "Unauthorized"} or (
+            isinstance(exc, RuntimeError) and "is not authorized" in str(exc)):
+        error.update(code="AUTH_REQUIRED", message="Account is not authorized.",
+                     next_action="Ask the user to run tgharness account login NAME locally.")
+    elif isinstance(exc, RuntimeError) and str(exc).startswith("Telegram api_id/api_hash are required"):
+        error.update(code="SETUP_REQUIRED", message="Local setup required.",
+                     next_action="Run tgharness setup in a local terminal.")
+    elif isinstance(exc, KeyError) and exc.args and str(exc.args[0]).startswith("Unknown tgharness account:"):
+        error.update(code="UNKNOWN_ACCOUNT", message="Selected account is missing.", next_action="Run account list.")
+    elif isinstance(exc, (TimeoutError, ConnectionError)):
+        if operation not in READ_ONLY:
+            return unknown_outcome().payload()
+        error.update(code="NETWORK_ERROR", message="Read failed.", retryable=True,
+                     next_action="Check the connection and retry the read.")
+    elif kind in {"PeerIdInvalid", "UsernameNotOccupied", "UsernameInvalid", "MessageIdInvalid"}:
+        error.update(code="NOT_FOUND", message="Peer or message unavailable.",
+                     next_action="Check the link and account. Absence does not prove deletion.")
+    elif isinstance(exc, (TypeError, ValueError, KeyError)):
+        error.update(code="INVALID_ARGUMENT", message="Invalid request or unsupported parameter.",
+                     next_action="Check --help or describe the method and correct the arguments.")
+    else:
+        error.update(code="OPERATION_FAILED", message="Operation failed.",
+                     next_action="Check account status and permissions. Verify writes before retrying.")
+    return error

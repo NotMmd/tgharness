@@ -40,9 +40,9 @@ def public_error(exc, operation):
     elif kind in {"UserDeactivated", "UserDeactivatedBan"}:
         error.update(code="ACCOUNT_DEACTIVATED", message="This account is deactivated.",
                      next_action="Review the account in the official app. Do not retry automatically.")
-    elif kind == "FloodWait":
+    elif kind in {"FloodWait", "FloodPremiumWait"}:
         delay = getattr(exc, "value", None)
-        error.update(code="FLOOD_WAIT", message="Telegram rate limit reached.",
+        error.update(code="FLOOD_PREMIUM_WAIT" if kind == "FloodPremiumWait" else "FLOOD_WAIT", message="Telegram rate limit reached.",
                      next_action="Wait for retry_after seconds before retrying.")
         if type(delay) is int and delay > 0:
             error.update(retry_after=delay, retryable=True)

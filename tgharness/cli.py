@@ -14,7 +14,7 @@ from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
 from .core.doctor import diagnose, local_status, require_check, socket_info
 from .core.policy import check_command
-from .core import discovery, review
+from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
 from .core.router import dispatch_request
@@ -131,6 +131,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat for each permitted chat; ACCOUNT:* grants all chats including global search")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--manage-limits", action="store_true", help="allow local rate tuning for granted accounts")
     mcp.add_argument("--tools", help="expose only these comma-separated tg_ names plus local status/accounts")
     mcp.add_argument("--writes", choices=("off", "preview", "reviewed"), default="off",
                      help="allow local previews or submissions after separate local approval")
@@ -143,6 +144,11 @@ def build_parser() -> argparse.ArgumentParser:
     commands = sub.add_parser("commands", help="find agent commands locally, without a Telegram session")
     commands.add_argument("query", nargs="?", default="", help="filter by words in command name or purpose")
     commands.add_argument("--effect", choices=("local", "read", "reviewed_write"))
+    sub.add_parser("limits", help=discovery.LOCAL["limits"])
+    tune = sub.add_parser("limits-set", allow_abbrev=False, help=discovery.LOCAL["limits-set"])
+    tune.add_argument("--reset", action="store_true", help="Restore defaults without clearing usage or server waits.")
+    for key, (_, low, high, help_text) in limits.OPTIONS.items():
+        tune.add_argument("--" + key.replace("_", "-"), type=int, help=f"{help_text} ({low}..{high})")
     sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
@@ -559,6 +565,21 @@ async def _diagnostics(namespace):
 
 
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
+    if namespace.command in {"limits", "limits-set"}:
+        if not namespace.account or namespace.no_rate_limit or namespace.direct:
+            raise HarnessError("INVALID_ARGUMENT", "Local limit controls need one explicit account.",
+                               "Use --account NAME limits or limits-set without direct mode or overrides.")
+        path = config.account(namespace.account).session_file
+        if namespace.command == "limits":
+            data = limits.status(path)
+        else:
+            opts = {k: getattr(namespace, k) for k in limits.OPTIONS if getattr(namespace, k) is not None}
+            if namespace.reset:
+                opts["reset"] = True
+            data = limits.configure(path, opts)
+        meta = {"operation": namespace.command, "transport": "local", "account": namespace.account}
+        print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
+        return 0
     if namespace.command in {"commands", "schema", "examples"}:
         data = discovery.discover(parser or build_parser(), namespace)
         meta = {"operation": namespace.command, "transport": "local", "scope": "agent", "contract_version": 1}
@@ -651,7 +672,7 @@ def main() -> None:
             parser.error("--download-mib must be 0 (off) or 1 to 64")
         try:
             from .mcp_server import serve
-            asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools))
+            asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools, namespace.manage_limits))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

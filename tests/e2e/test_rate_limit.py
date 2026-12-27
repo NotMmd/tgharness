@@ -9,6 +9,7 @@ class RateLimitTests(OfflineCase):
         self.session = self.home / "sessions" / "home.session"
 
     def test_direct_before_connect_and_one_shot(self):
+        limits.configure(self.session, {"burst": 12})
         for _ in range(12):
             limits.reserve(self.session, "read", direct=True)
         err = self.invoke("--agent", "--direct", "me", code=1)["error"]
@@ -19,16 +20,47 @@ class RateLimitTests(OfflineCase):
         self.invoke("--account", "work", "me")
         self.invoke("--json", "--no-rate", "me", code=2)
 
-    def test_premium_comes_from_authenticated_user(self):
+    def test_same_policy_for_both_and_live_cli_tuning(self):
         (self.home / "premium").touch()
-        self.invoke("--direct", "history", "123")
-        for _ in range(59):
-            limits.reserve(self.session, "read")
+        args = ("--agent", "--json", "--account", "home")
+        doc = self.invoke(*args, "limits")["data"]
+        self.assertEqual(doc["effective"]["read"], 30)
+        self.invoke("--agent", "limits-set", "--read", "2", code=1)
+        self.invoke(*args, "limits-set", "--read", "0", code=1)
+        updated = self.invoke(*args, "limits-set", "--read", "2", "--wait-ms", "0", "--connections", "5")
+        self.assertEqual(updated["data"]["configured"]["connections"], 5)
+        self.invoke(*args, "history", "123")
         self.start_server()
+        self.invoke(*args, "history", "123")
+        err = self.invoke(*args, "history", "123", code=1)["error"]
+        self.assertEqual((err["bucket"], err["limit"]), ("read", 2))
+        self.assertEqual(self.invoke(*args, "limits")["data"]["remaining"]["read"], 0)
+        self.invoke("--no-rate-limit", *args, "history", "123")
+        self.invoke(*args, "history", "123", code=1)
+        self.assertEqual(self.invoke(*args, "limits-set", "--reset")["data"]["remaining"]["read"], 28)
+        self.assertEqual(self.invoke("--account", "work", "limits")["data"]["remaining"]["read"], 30)
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_premium_wait_is_not_an_ordinary_failure(self):
+        (self.home / "premium-flood").touch()
         err = self.invoke("history", "123", code=1)["error"]
-        self.assertEqual((err["tier"], err["limit"]), ("premium", 60))
-        self.invoke("--agent", "--no-rate-limit", "context", "https://t.me/example/7/42")
-        self.invoke("history", "123", code=1)
+        self.assertEqual((err["code"], err["retry_after"]), ("FLOOD_PREMIUM_WAIT", 45))
+        self.invoke("--account", "home", "limits-set", "--reset")
+        self.assertEqual(self.invoke("--no-rate-limit", "me", code=1)["error"]["code"], "FLOOD_WAIT")
+
+    def test_chat_limit_preserves_approval_and_waits_survive_tuning(self):
+        self.start_server()
+        cmd = ("--agent", "--account", "home", "send", "@example", "per-chat")
+        limits.configure(self.session, {"per_chat": 1, "burst": 8})
+        limits.charge_chat(self.session, "-1001234567890")
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        err = self.invoke(*cmd, "--execute", key, code=1)["error"]
+        self.assertEqual(err["bucket"], "per_chat")
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "approved")
+        self.invoke("--agent", "--account", "home", "limits-set", "--per-chat", "2")
+        self.assertEqual(self.invoke(*cmd, "--execute", key)["data"]["status"], "verified")
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
 
     def test_flood_wait_blocks_override_across_processes(self):
         (self.home / "rate-flood").touch()
@@ -53,6 +85,7 @@ class RateLimitTests(OfflineCase):
         self.start_server()
         cmd = ("--agent", "--account", "home", "send", "@example", "hello")
         key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        limits.configure(self.session, {"burst": 12})
         for _ in range(10):
             limits.reserve(self.session, "write")
         execute = (*cmd, "--execute", key)

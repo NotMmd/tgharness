@@ -92,8 +92,11 @@ class DiscoveryCLI(OfflineCase):
         (outbox / "report.pdf").write_bytes(b"offline file")
         key = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")["data"]["plan_id"]
         self.start_server()
+        # Exercise all examples in one minute on this isolated account. Run the
+        # policy-changing example last so it cannot shrink the fixture budget.
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "90")
         parser = build_parser()
-        for name in catalog():
+        for name in sorted(catalog(), key=lambda name: name == "limits-set"):
             for item in examples(parser, name):
                 with self.subTest(command=name):
                     argv = item["argv"][1:]

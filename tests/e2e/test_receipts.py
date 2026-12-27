@@ -5,6 +5,8 @@ class ReceiptTests(OfflineCase):
     def setUp(self):
         super().setUp()
         self.configure()
+        # Tests exercise rapid competing claims independently of burst pacing.
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
         self.send = ("--agent", "--account", "work", "send", "@example", "سلام", "--topic", "7",
                      "--reply-to", "42", "--silent")
 

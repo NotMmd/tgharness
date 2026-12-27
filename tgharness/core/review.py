@@ -65,7 +65,7 @@ def _expect(row, state):
                            "Ask the operator to check receipt PLAN_ID locally.")
 
 
-def _transition(cfg, key, effect, *, consume):
+def _transition(cfg, key, effect, *, consume, before_claim=None):
     with _ledger(cfg) as db:
         row = _get(db, key)
         _expect(row, "approved" if consume else "pending")
@@ -73,6 +73,8 @@ def _transition(cfg, key, effect, *, consume):
             raise HarnessError("SCOPE_CHANGED", "The reviewed action no longer matches.",
                                "Stop and review the new action separately.")
         if consume:
+            if before_claim is not None:
+                before_claim()
             # Commit the tombstone before any Telegram write. A crash must never reopen it.
             db.execute("UPDATE plans SET state='outcome_unknown', effect=NULL WHERE id=?", (key,))
         else:
@@ -84,8 +86,8 @@ def grant(cfg, key, effect):
     _transition(cfg, key, effect, consume=False)
 
 
-def claim(cfg, key, effect):
-    _transition(cfg, key, effect, consume=True)
+def claim(cfg, key, effect, *, before_claim=None):
+    _transition(cfg, key, effect, consume=True, before_claim=before_claim)
 
 
 def review_local(cfg, key):

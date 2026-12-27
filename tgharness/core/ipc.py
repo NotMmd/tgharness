@@ -16,7 +16,7 @@ FRAME_LIMIT = 2 * 1024 * 1024
 SCOPED = set(OPERATIONS) | {"history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
-PREFIX = "scoped.v3."
+PREFIX = "scoped.v4."
 
 
 def _encode(value):

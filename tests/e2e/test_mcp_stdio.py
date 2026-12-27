@@ -102,14 +102,29 @@ class Wire(OfflineCase):
         self.assertIsNone(bad["data"])
         self.assertNotIn("PRIVATE", str(self.tool("context", **args, extra="PRIVATE")))
 
+    def test_agent_limit_controls(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW, "--manage-limits")
+        before = self.tool("limits", account="work")
+        self.assertEqual(before["data"]["effective"]["write"], 10)
+        self.assertEqual(self.tool("limits_set", account="home", write=2)["error"]["code"], "ACCESS_DENIED")
+        for bad in ({"write": 0}, {"burst": True}, {"write": 4, "reset": True}, {}, {"read": "3"}):
+            self.assertEqual(self.tool("limits_set", account="work", **bad)["error"]["code"], "INVALID_ARGUMENT")
+        self.assertTrue(self.tool("limits_set", account="work", read=1, per_chat=1)["ok"])
+        self.assertEqual(self.invoke("--account", "work", "limits")["data"]["configured"]["read"], 1)
+        self.start_server()
+        self.assertTrue(self.tool("history", account="work", chat_id=CHAT)["ok"])
+        self.assertEqual(self.tool("history", account="work", chat_id=CHAT)["error"]["code"], "LOCAL_RATE_LIMIT")
+        self.assertEqual(self.tool("limits_set", account="work", reset=True)["data"]["remaining"]["read"], 29)
+
     def test_shared_limits_and_explicit_bypass(self):
         from tgharness.core import limits
         self.configure()
         self.start_server()
         self.open_mcp("--allow", ALLOW)
         ref = dict(account="work", chat_id=CHAT)
-        for _ in range(29):
-            limits.reserve(self.home / "sessions" / "office.session", "read")
+        limits.configure(self.home / "sessions" / "office.session", {"read": 1})
+        self.assertNotIn("tg_limits_set", {t["name"] for t in self.rpc("tools/list")["result"]["tools"]})
         self.invoke("--account", "work", "history", CHAT)
         error = self.tool("history", **ref)["error"]
         self.assertEqual(error["code"], "LOCAL_RATE_LIMIT")
@@ -171,6 +186,7 @@ class Wire(OfflineCase):
 
     def test_reviewed_once(self):
         self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
         self.start_server()
         self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
         ref = dict(account="work", chat_id=CHAT)

@@ -226,6 +226,8 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if Path("premium-flood").exists():
+            raise type("FloodPremiumWait", (Exception,), {"value": 45})()
         if Path("rate-flood").exists():
             raise type("FloodWait", (Exception,), {"value": 60})()
         if chat_id == "@rich":

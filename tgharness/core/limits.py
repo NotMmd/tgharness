@@ -1,5 +1,6 @@
 """Rolling local budgets, shared by direct CLI processes and the IPC daemon."""
-from contextlib import contextmanager
+import asyncio
+from contextlib import asynccontextmanager, contextmanager
 import hashlib
 import json
 import math
@@ -10,8 +11,19 @@ from time import time as now
 from .errors import HarnessError
 
 WINDOW = 60
-TIER_TTL = 300
-FREE = {"read": 30, "write": 10, "direct": 12}
+RECOVERY = 300
+# Default, minimum, maximum, public help. No account-status multiplier.
+OPTIONS = {
+    "read": (30, 1, 120, "Read units per rolling minute; large pages cost more."),
+    "write": (10, 1, 30, "Write attempts per rolling minute."),
+    "connections": (12, 1, 30, "Direct connections per rolling minute."),
+    "per_chat": (3, 1, 15, "Write attempts per destination per rolling minute."),
+    "burst": (3, 1, 12, "Immediate requests; refills one per second."),
+    "parallel": (2, 1, 4, "Concurrent requests per session."),
+    "wait_ms": (1000, 0, 2000, "Maximum local queue delay for reads in ms. Zero fails fast."),
+}
+DEFAULTS = {k: v[0] for k, v in OPTIONS.items()}
+BUCKETS = ("read", "write", "connections")
 
 
 class Throttled(HarnessError):
@@ -20,6 +32,7 @@ class Throttled(HarnessError):
     action = "Wait retry_after seconds. Prefer the daemon for repeated calls."
 
     def __init__(self, delay, **details):
+        self.delay = delay
         self.details = dict(details, retry_after=max(1, math.ceil(delay)))
         super().__init__(self.reason, self.message, self.action, retryable=True)
 
@@ -65,9 +78,9 @@ def _store(path):
                            "Check the session directory permissions and rate state.") from None
 
 
-def set_tier(path, premium):
-    with _store(path) as state:
-        state.update(premium=premium is True, expires=now() + TIER_TTL)
+def _check_wait(state, stamp):
+    if state.get("until", 0) > stamp:
+        raise ServerWait(state["until"] - stamp)
 
 
 def freeze(path, seconds):
@@ -75,23 +88,162 @@ def freeze(path, seconds):
         state["until"] = max(state.get("until", 0), now() + seconds)
 
 
-def reserve(path, kind, *, direct=False, skip=False):
+def _policy(state, stamp):
+    configured = {**DEFAULTS, **state.get("settings", {})}
+    remaining = max(0, state.get("until", -RECOVERY) + RECOVERY - stamp)
+    effective = configured.copy()
+    if remaining:
+        factor = 1 - 0.5 * min(1, remaining / RECOVERY)
+        for key in (*BUCKETS, "per_chat", "burst"):
+            effective[key] = max(1, int(configured[key] * factor))
+    return configured, effective, math.ceil(remaining)
+
+
+def _debt(state, stamp):
+    return max(0, state.get("burst_until", 0) - stamp)
+
+
+def _hits(state, key, stamp):
+    return sorted(t for t in state.get(key, []) if t > stamp - WINDOW)
+
+
+def _report(state, stamp):
+    configured, effective, recovery = _policy(state, stamp)
+    available, refill = {}, {}
+    for key in BUCKETS:
+        # Keep the previous ledger key so upgrades preserve direct usage.
+        hits = _hits(state, "direct" if key == "connections" else key, stamp)
+        available[key] = max(0, effective[key] - len(hits))
+        index = max(0, len(hits) - effective[key])
+        refill[key] = math.ceil(hits[index] + WINDOW - stamp) if hits else 0
+    debt = _debt(state, stamp)
+    available["burst"] = max(0, effective["burst"] - math.ceil(debt))
+    refill["burst"] = round(debt - min(effective["burst"], math.ceil(debt)) + 1, 3) if debt else 0
+    return dict(configured=configured, effective=effective, remaining=available,
+                next_refill_seconds=refill, window_seconds=WINDOW, recovery_seconds=recovery,
+                cooldown_seconds=max(0, math.ceil(state.get("until", 0) - stamp)))
+
+
+def status(path):
+    with _store(path) as state:
+        return _report(state, now())
+
+
+def configure(path, changes):
+    reset = changes.get("reset") is True and len(changes) == 1
+    if not reset and (not changes or any(k not in OPTIONS or type(v) is not int or
+                                        not OPTIONS[k][1] <= v <= OPTIONS[k][2] for k, v in changes.items())):
+        raise HarnessError("INVALID_ARGUMENT", "Invalid rate settings.",
+                           "Set bounded integer fields or reset alone. Inspect limits-set schema.")
+    with _store(path) as state:
+        state["settings"] = {} if reset else {**state.get("settings", {}), **changes}
+        return _report(state, now())
+
+
+def cost(command, args):
+    if command == "mcp_read":
+        command, args = args["op"], args["inputs"]
+    if command in ("dialogs", "unread"):
+        scan = args.get("scan_limit") or 200
+        return min(20, max(1, (scan + 99) // 100)) * (2 if args.get("folder") == "all" else 1)
+    if command == "history":
+        return max(1, min(10, ((args.get("limit") or 20) + 99) // 100))
+    if command == "search_global":
+        return 3
+    return 1
+
+
+def _charge(state, key, cap, cost, stamp, label):
+    if cost > cap:
+        raise HarnessError("PAGE_OVER_BUDGET", "Page exceeds the current rate budget.",
+                           "Reduce limit or scan_limit. Inspect limits before trying again.")
+    hits = _hits(state, key, stamp)
+    excess = len(hits) + cost - cap
+    if excess > 0:
+        raise Throttled(hits[excess - 1] + WINDOW - stamp, bucket=label, limit=cap, window_seconds=WINDOW)
+    state[key] = hits + [stamp] * cost
+
+
+def charge_chat(path, chat, *, skip=False):
+    key = hashlib.sha256(str(chat).casefold().encode()).hexdigest()
     with _store(path) as state:
         stamp = now()
-        if state.get("until", 0) > stamp:
-            raise ServerWait(state["until"] - stamp)
-        stale = state.get("expires", 0) <= stamp
-        premium = not stale and state.get("premium") is True
+        _check_wait(state, stamp)
+        if skip:
+            return
+        chats = {k: v for k, v in state.get("chats", {}).items() if v and max(v) > stamp - WINDOW}
+        _charge(chats, key, _policy(state, stamp)[1]["per_chat"], 1, stamp, "per_chat")
+        state["chats"] = chats
+
+
+def _slot(path, cap):
+    # Called with the ledger locked. File descriptors also release on process exit.
+    import fcntl
+    root = path.parent / ".tgharness-limits"
+    key = hashlib.sha256(os.fsencode(path.name)).hexdigest()
+    active, held = 0, None
+    try:
+        for n in range(OPTIONS["parallel"][2]):
+            fd = os.open(root / f"{key}.{n}", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                active += 1
+            else:
+                if held is None:
+                    held = fd
+            finally:
+                if held != fd:
+                    os.close(fd)
+        if active >= cap:
+            raise Throttled(0.1, bucket="parallel", limit=cap)
+        result = os.fdopen(held, "rb")
+        held = None
+        return result
+    finally:
+        if held is not None:
+            os.close(held)
+
+
+def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False):
+    with _store(path) as state:
+        stamp = now()
+        _check_wait(state, stamp)
+        policy = _policy(state, stamp)[1]
         if not skip:
-            for bucket in (["direct", kind] if direct else [kind]):
-                hits = sorted(t for t in state.get(bucket, []) if t > stamp - WINDOW)
-                cap = FREE[bucket] * (2 if premium else 1)
-                if len(hits) >= cap:
-                    raise Throttled(hits[-cap] + WINDOW - stamp, bucket=bucket,
-                                    tier="premium" if premium else "free", limit=cap, window_seconds=WINDOW)
-                state[bucket] = hits + [stamp]
-        # Reserve one identity lookup across concurrent clients; recover from a failed probe.
-        if stale and state.get("probe_after", 0) <= stamp:
-            state["probe_after"] = stamp + 15
-            return True
-        return False
+            if direct:
+                _charge(state, "direct", policy["connections"], 1, stamp, "direct")
+            _charge(state, kind, policy[kind], cost, stamp, kind)
+            debt = _debt(state, stamp)
+            if debt + 1 > policy["burst"]:
+                error = Throttled(debt + 1 - policy["burst"], bucket="burst", limit=policy["burst"])
+                error.queue_ms = policy["wait_ms"]
+                raise error
+            state["burst_until"] = stamp + debt + 1
+            if acquire:
+                try:
+                    return _slot(path, policy["parallel"])
+                except Throttled as exc:
+                    exc.queue_ms = policy["wait_ms"]
+                    raise
+
+
+@asynccontextmanager
+async def admit(path, kind, **options):
+    # Only short local waits, never sleep on Telegram errors or retry a submission.
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    while True:
+        try:
+            lease = await asyncio.to_thread(reserve, path, kind, acquire=True, **options)
+            break
+        except Throttled as exc:
+            budget = getattr(exc, "queue_ms", 0) / 1000
+            if kind != "read" or loop.time() - started + exc.delay > budget:
+                raise
+            await asyncio.sleep(exc.delay)
+    try:
+        yield
+    finally:
+        if lease is not None:
+            lease.close()

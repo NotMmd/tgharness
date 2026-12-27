@@ -7,7 +7,10 @@ from .operations import OPERATIONS
 from .views import BRIEF, DETAIL
 
 # Canonical command names, not raw Client methods or aliases.
+LIMIT_COMMANDS = ("limits", "limits-set")
 LOCAL = {
+    "limits": "Inspect local per-session budgets, remaining units, refill and Telegram cooldown.",
+    "limits-set": "Persist selected local budgets for one account or reset settings alone. Never clears usage or waits.",
     "schema": "Inspect one command’s inputs, limits and output before constructing arguments.",
     "examples": "Get argument arrays and sample inputs for one command, without executing it.",
     "commands": "Find agent commands by keyword or effect, without logging in.",
@@ -49,6 +52,7 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "limits": ("limits",), "limits-set": ("limits-set --read 30 --write 10",),
     "commands": ("commands search --effect read", "commands --effect reviewed_write"),
     "schema": ("schema history", "schema account status"), "examples": ("examples send",),
     "doctor": ("doctor",), "account status": ("account status work",),
@@ -63,6 +67,7 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "limits": "local rate status", "limits-set": "updated local rate status",
     "commands": "command[]", "schema": "command contract", "examples": "example[]", "doctor": "diagnostics",
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
     "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
@@ -139,6 +144,8 @@ def _arguments(root, name):
     if name not in LOCAL and name != "account list":
         global_keys.add("account")
         global_keys.add("no_rate_limit")
+    if name in LIMIT_COMMANDS:
+        global_keys.add("account")
     if name == "account status":
         global_keys.add("no_rate_limit")
     if name in {"context", "history"} or (spec and spec.views):
@@ -192,10 +199,17 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or (name in WRITES and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "limits-set":
+        from .limits import OPTIONS
+        for key, (_, low, high, _) in OPTIONS.items():
+            props[key].update(minimum=low, maximum=high)
+        props["reset"].pop("default", None)
+        props["reset"]["const"] = True
+        inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
     if name in WRITES:
         inputs["allOf"] = [_either("dry_run", "execute")]
         if name == "send":
@@ -219,7 +233,7 @@ def examples(root, name):
     results = []
     for recipe in recipes:
         argv = ["--agent", "--json"]
-        if name not in LOCAL and name != "account list":
+        if name in LIMIT_COMMANDS or (name not in LOCAL and name != "account list"):
             argv.extend(["--account", "work"])
         argv.extend(shlex.split(recipe))
         parsed = root.parse_args(argv)

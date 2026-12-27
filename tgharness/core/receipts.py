@@ -1,7 +1,7 @@
 """Submit a single reviewed action, then verify without retrying the write."""
 from io import BytesIO
 
-from . import review
+from . import limits, review
 from .errors import HarnessError, unknown_outcome
 from .gateway import envelope, error_envelope
 
@@ -37,11 +37,15 @@ async def submit(app, effect, content):
                                   **options)
 
 
-async def execute(cfg, app, effect, key, rid, content):
+async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
-    review.claim(cfg, key, effect)
+    def check_destination():
+        path = cfg.account(effect["account"]).session_file
+        limits.charge_chat(path, effect["chat_id"], skip=skip_limit)
+
+    review.claim(cfg, key, effect, before_claim=check_destination)
     try:
         sent = await submit(app, effect, content)
         mid = getattr(sent, "id", None)
@@ -57,7 +61,8 @@ async def execute(cfg, app, effect, key, rid, content):
                         data.update(verification="text")
     except Exception as exc:
         # Keep the cooldown separate: an ambiguous submission must never become retryable.
-        if type(exc).__name__ == "FloodWait" and type(getattr(exc, "value", None)) is int and exc.value > 0:
+        if (type(exc).__name__ in {"FloodWait", "FloodPremiumWait"}
+                and type(getattr(exc, "value", None)) is int and exc.value > 0):
             meta["telegram_wait_seconds"] = exc.value
     try:
         review.finish(cfg, key, data)

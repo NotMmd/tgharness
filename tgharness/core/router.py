@@ -1,4 +1,5 @@
 import asyncio
+import json
 import time
 import uuid
 from typing import Any
@@ -71,6 +72,27 @@ def _batch_envelope(
 
 
 async def _dispatch_one(pool, account, command, args, *, request_id):
+    # Never coalesce writes, downloads, direct sessions, or different grants/views.
+    if not pool.persistent or command not in {"history", "context", "get_messages", "get_chat", "mcp_read"}:
+        return await _perform(pool, account, command, args, request_id=request_id)
+    key = (account, command, json.dumps(args, sort_keys=True, separators=(",", ":")))
+    if not hasattr(pool, "pending_reads"):
+        pool.pending_reads = {}
+    pending = pool.pending_reads
+    task = pending.get(key)
+    if task is not None and not task.done():
+        result = await asyncio.shield(task)
+        return {**result, "meta": {**result["meta"], "request_id": request_id, "coalesced": True}}
+    task = asyncio.create_task(_perform(pool, account, command, args, request_id=request_id))
+    pending[key] = task
+    def discard(completed):
+        if pending.get(key) is completed:
+            pending.pop(key)
+    task.add_done_callback(discard)
+    return await asyncio.shield(task)
+
+
+async def _perform(pool, account, command, args, *, request_id):
     args = dict(args)
     skip = args.pop("_skip_local_limit", False)
     path = None
@@ -78,32 +100,30 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
         path = pool.config.account(account).session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
-        refresh = await asyncio.to_thread(limits.reserve, path, "write" if writing else "read",
-                                          direct=not pool.persistent, skip=skip)
-        app = await pool.get(account)
-        if refresh and command != "me":
-            user = await app.get_me()
-            await asyncio.to_thread(limits.set_tier, path, getattr(user, "is_premium", False))
-        if command == "agent_write":
-            effect, content = await policy.prepare(pool.config, app, account, args)
-            if args.get("execute") is not None:
-                result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content)
+        async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
+                                skip=skip, cost=limits.cost(command, args)):
+            app = await pool.get(account)
+            if writing and command != "agent_write" and args.get("chat_id") is not None:
+                await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
+            if command == "agent_write":
+                effect, content = await policy.prepare(pool.config, app, account, args)
+                if args.get("execute") is not None:
+                    result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content,
+                                                    skip_limit=skip)
+                else:
+                    result = envelope(review.preview(pool.config, effect), request_id=request_id,
+                                      meta={"operation": args["operation"]})
+            elif command == "account_status":
+                result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
+            elif command in {"account_info", "account_photos"}:
+                result = await _inspect_account_one(pool, account, command, args, request_id=request_id)
             else:
-                result = envelope(review.preview(pool.config, effect), request_id=request_id,
-                                  meta={"operation": args["operation"]})
-        elif command == "account_status":
-            result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
-        elif command in {"account_info", "account_photos"}:
-            result = await _inspect_account_one(pool, account, command, args, request_id=request_id)
-        else:
-            result = await dispatch(app, command, args, request_id=request_id, account=account)
-            if command == "me" and result["ok"]:
-                await asyncio.to_thread(limits.set_tier, path, result["data"].get("is_premium", False))
+                result = await dispatch(app, command, args, request_id=request_id, account=account)
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
     error = result.get("error") or {}
     delay = result["meta"].get("telegram_wait_seconds")
-    if error.get("code") == "FLOOD_WAIT" and error.get("type") == "FloodWait":
+    if error.get("type") in {"FloodWait", "FloodPremiumWait"}:
         delay = error.get("retry_after")
     if path and delay:
         try:

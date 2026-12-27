@@ -90,7 +90,7 @@ def inputs_for(parser, key):
             "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
         inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
                             "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
-    if key in {"send", "upload", "send_rich", "send_media", "send_album"}:
+    if key in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
         inputs.pop("allOf")
         props.pop("dry_run")
         if key == "send":
@@ -111,7 +111,7 @@ def inputs_for(parser, key):
     return inputs, contract["description"]
 
 
-DOWNLOADS = ("download", "download_album")
+DOWNLOADS = ("download", "download_album", "emoji")
 
 
 def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False):
@@ -129,7 +129,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
         if key == "search_global" and not any("*" in ids for ids in scope.values()):
             continue
         inputs, text = inputs_for(parser, key)
-        single = {"resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
+        single = {"reactions", "resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
     from .core.discovery import change_modes
     inputs, _ = inputs_for(parser, "changes")
@@ -158,9 +158,18 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
                                                   "default": amount, "description": "Total bytes for this call."}
             target = "visible album members" if key == "download_album" else "one attachment"
             text = f"Save {target} under the daemon download root. Check tg_media_info first. Never overwrites."
+            if key == "emoji":
+                inputs["properties"]["emoji_id"] = {"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
+                                                    "description": "Decimal custom emoji ID from tg_reactions."}
+                inputs["required"].append("emoji_id")
+                inputs["properties"]["original"] = {"type": "boolean", "default": False,
+                                                    "description": "Save original on daemon instead of inline image."}
+                inputs["properties"]["max_bytes"].update(maximum=1048576, default=1048576)
+                text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("send", "a plain text message or reply"),
+        for key, subject in (("react", "your selected reaction; set replaces non-paid choices, no Stars"),
+                             ("send", "a plain text message or reply"),
                              ("send_album", "one ordered outbox photo/video album; check every item, never resend a partial group"),
                              ("send_media", "one outbox photo, video, voice or sticker (requires ffprobe)"),
                              ("send_rich", "native rich blocks; no plain-text fallback"),
@@ -306,10 +315,12 @@ class Bridge:
             elif op == "changes":
                 command, wire = op, dict(args, _allowed=allowed)
             elif op in DOWNLOADS:
-                args.setdefault("max_bytes", self.download_mib * 1024**2)
+                args.setdefault("max_bytes", 1048576 if op == "emoji" else self.download_mib * 1024**2)
+                if op == "emoji":
+                    args["_inline"] = True
                 args["_allowed"] = allowed
                 command, wire = op, args
-            elif op in {"send", "upload", "send_rich", "send_media", "send_album"}:
+            elif op in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
                 key = args.get("execute")
                 if self.writes not in {"reviewed", "preview"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args["chat_id"]))):
@@ -366,6 +377,7 @@ class Bridge:
         except Exception:
             result = error_envelope(failure("BRIDGE_ERROR", "Cannot complete the request.",
                                             "Check tg_status and the local daemon."), operation=op, request_id=rid)
+        image = result["data"].pop("_image", None) if op == "emoji" and result["ok"] else None
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         if len(text) > 4096:
             # Never truncate structured message content. Avoid duplicating entire large pages.
@@ -373,8 +385,10 @@ class Bridge:
             summary = {k: meta[k] for k in ("account", "collected", "partial", "has_more", "next_cursor") if k in meta}
             text = json.dumps({"ok": result["ok"], "tool": name, "error": result["error"], **summary,
                                "note": "Full data in structuredContent. For text-only clients use a smaller page or brief view."})
-        return types.CallToolResult(content=[types.TextContent(type="text", text=text)],
-                                    structuredContent=result, isError=not result["ok"])
+        content = [types.TextContent(type="text", text=text)]
+        if image:
+            content.append(types.ImageContent(type="image", data=image, mime_type=result["data"]["mime_type"]))
+        return types.CallToolResult(content=content, structuredContent=result, isError=not result["ok"])
 
 
 async def serve(allowed, writes, download_mib, tools, manage_limits=False, checkpoints=False):

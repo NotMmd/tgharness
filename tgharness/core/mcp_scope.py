@@ -5,7 +5,7 @@ from .errors import HarnessError
 # Deliberate allowlist, independent of CLI visibility and future registrations.
 READS = ("identity", "dialogs", "inbox", "unread", "chat", "resolve", "inspect", "context", "history", "messages",
          "search", "search_global", "mentions", "pinned", "topics", "thread", "replies",
-         "media_info", "album", "probe_message", "profile", "permissions", "members")
+         "reactions", "media_info", "album", "probe_message", "profile", "permissions", "members")
 
 
 def denied():
@@ -38,7 +38,7 @@ async def scoped_read(app, request, account):
     from ..operations.threads import checked_chat
     from ..operations.pages import message_page
 
-    if "ref" in args and op in {"inspect", "media_info", "album", "replies"}:
+    if "ref" in args and op in {"inspect", "reactions", "media_info", "album", "replies"}:
         return await OPERATIONS[op].handler(app, op, dict(args, _allowed=allowed), account)
     if op == "search_global" and "*" not in allowed:
         raise denied()

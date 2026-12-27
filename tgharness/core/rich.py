@@ -10,7 +10,7 @@ _ATTRS = frozenset("""rtl part url name email phone language document_id photo_i
     loop relative short_time long_time short_date long_date day_of_week""".split())
 
 
-def add_rich(row, msg, *, detail):
+def add_rich(row, msg, *, detail, custom_emoji=None):
     body = getattr(getattr(msg, "_raw", None), "rich_message", None)
     if body is None:
         return
@@ -30,6 +30,8 @@ def add_rich(row, msg, *, detail):
                 kind.startswith(("Text", "PageBlock", "PageTable", "PageList"))):
             partial = True
             return None, ""
+        if kind == "TextCustomEmoji" and custom_emoji is not None:
+            custom_emoji.append(dict(id=str(obj.document_id), source="rich", fallback=obj.alt))
         node = {"type": kind}
         if kind == "PageBlockUnsupported":
             partial = True

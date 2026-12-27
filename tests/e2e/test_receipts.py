@@ -177,3 +177,15 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(err["error"]["code"], "INVALID_ARGUMENT")
             self.assertNotIn(link, str(err))
         self.assertFalse((self.home / "writes").exists())
+
+    def test_aggregate_does_not_verify_own_reaction(self):
+        self.start_server()
+        args = ("--agent", "--account", "work", "react", "@example", "62", "set", "🔥")
+        key = self.invoke(*args, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        (self.home / "ignore-reaction").touch()
+        result = self.invoke(*args, "--execute", key, code=1)
+        self.assertEqual(result["error"]["code"], "SUBMITTED_UNVERIFIED")
+        self.assertEqual(result["data"]["mine"], ["👌"])
+        self.assertEqual(result["data"]["expected"], ["🔥"])
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["reaction"])

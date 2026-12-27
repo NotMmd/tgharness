@@ -7,6 +7,8 @@ from ..operations.permissions import members, permissions, profile
 from ..operations.changes import changes
 from ..operations.dialogs import list_dialogs
 from ..operations.inbox import inbox
+from ..operations.emoji import download as download_emoji
+from ..operations.reactions import inspect_reactions
 from ..operations.media import media_operation
 from ..operations.threads import browse_thread, probe_message
 from ..operations.search import FILTERS, search_messages
@@ -93,6 +95,13 @@ OPERATIONS = {
                          ADDRESS, "message", "inspect https://t.me/example/7/42"),
     "album": Operation("inspect visible album members without downloading", media_operation,
                        ADDRESS, "message[]", "--view detail album @example 42"),
+    "reactions": Operation("inspect reaction totals, my selection, policy and custom emoji IDs in text, rich blocks, captions and reactions",
+                           inspect_reactions, ADDRESS, "reaction_state", "reactions @example 42", views=False),
+    "emoji": Operation("save one custom emoji preview or original from a visible message", download_emoji,
+                       ADDRESS + (("--id", dict(dest="emoji_id", required=True, help="ID from reactions")),
+                                  ("--original", dict(action="store_true", help="original instead of static preview")),
+                                  ("--max-bytes", dict(type=int, default=1048576, help="preview capped at 256 KiB, original 1 MiB"))),
+                       "file_receipt", "emoji @example 42 --id 9007199254740993", effect="local_write", views=False),
     "media_info": Operation("inspect file metadata without downloading", media_operation,
                             ADDRESS, "media", "media-info @example 42", views=False),
     "download": Operation("download one verified file under the downloads root", media_operation,

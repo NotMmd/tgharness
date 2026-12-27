@@ -14,10 +14,10 @@ def check_command(command, *, interactive=False, agent=False):
     spec = OPERATIONS.get(command)
     if command in READ_ONLY | {"methods", "describe", "account_list"} or (spec and spec.effect == "read"):
         return
-    if not agent and command in {"serve", "download", "download_album", "account_info", "account_photos"}:
+    if not agent and command in {"serve", "emoji", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
-                       "Use send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
+                       "Use react, send, send-album, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
 
 
 def single_account(cfg, names, all_accounts):
@@ -92,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"send", "upload", "send_rich", "send_media", "send_album"}:
+    if operation not in {"react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -132,6 +132,13 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation == "react":
+        from ..operations import reactions
+        return await reactions.prepare(app, effect, args, user)
+    if operation == "send" and args.get("custom_emoji"):
+        from ..operations.emoji import expand
+        text, spans, entities = await expand(app, text, getattr(user, "is_premium", False))
+        return dict(effect, text=text, custom_emoji=spans, link_preview=False), entities
     if operation == "send_album":
         return dict(effect, **manifest), (await verified_peer(app, effect), payloads)
     if operation == "send_rich":

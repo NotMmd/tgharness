@@ -119,3 +119,11 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         await send_ipc_command("agent_write", {"operation": "send_album"}, request_id="album")
                     self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                     self.assertEqual(received[-1], "scoped.album.v1.agent_write")
+
+                    for op, opts in (("emoji", {}), ("agent_write", {"operation": "react"}),
+                                     ("agent_write", {"operation": "send", "custom_emoji": True}),
+                                     ("mcp_batch", {"requests": [{"op": "members"}, {"op": "reactions"}]})):
+                        with self.assertRaises(HarnessError) as err:
+                            await send_ipc_command(op, opts, request_id="emoji")
+                        self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.emoji.v1." + op)

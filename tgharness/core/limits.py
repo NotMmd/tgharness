@@ -141,13 +141,18 @@ def configure(path, changes):
         return _report(state, now())
 
 
+def reviewed_native(args):
+    return args.get("operation") in {"send_rich", "send_media", "send_album", "react"} or bool(args.get("custom_emoji"))
+
+
 def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
-    return 2 + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
+    extra = 3 if args.get("operation") == "react" else int(bool(args.get("custom_emoji")))
+    return 2 + extra + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 
 def cost(command, args):
-    if command == "agent_write" and args.get("operation") in {"send_rich", "send_media", "send_album"}:
+    if command == "agent_write" and reviewed_native(args):
         if args.get("execute") is None:
             return review_reads(args)
         if args["operation"] == "send_album" and isinstance(args.get("items"), list):
@@ -158,6 +163,8 @@ def cost(command, args):
     comment = isinstance(link, str) and "?comment=" in link
     if command == "resolve":
         return 4 if comment else 2
+    if command in {"emoji", "reactions"}:
+        return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))
     if command == "permissions":
         return 3  # chat, current identity, member record
     if command == "members":

@@ -620,3 +620,32 @@ class Wire(OfflineCase):
         receipt = self.tool("receipt", account="work", chat_id=CHAT, plan_id=key)
         self.assertEqual(receipt["data"]["items"], result["data"]["items"])
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["album"])
+
+    def test_reaction_preview(self):
+        from .test_send_media import sample
+        import base64
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "90")
+        (self.home / "emoji.webp").write_bytes(sample("webp"))
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1", "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, message_id=62)
+        obj = self.tool("reactions", **args)["data"]
+        self.assertEqual(obj["mine"], ["👌"])
+        eid = obj["custom_emoji"][0]["id"]
+        denied = self.tool("emoji", account="work", ref="m1:202:12:62", emoji_id=eid)
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "emoji-lookups").exists())
+        result = self.rpc("tools/call", name="tg_emoji", arguments=dict(args, emoji_id=eid))["result"]
+        self.assertNotIn("_image", result["structuredContent"]["data"])
+        image = result["content"][1]
+        self.assertEqual((image["type"], image["mimeType"]), ("image", "image/webp"))
+        self.assertEqual(base64.b64decode(image["data"]), sample("webp"))
+        self.assertFalse(list((self.home / "downloads").iterdir()))
+        args.update(mode="set", reaction="custom:" + eid)
+        key = self.tool("react", **args)["data"]["plan_id"]
+        self.approve(key)
+        receipt = self.tool("react", **args, execute=key)
+        self.assertTrue(receipt["ok"], receipt)
+        self.assertEqual(receipt["data"]["mine"], [args["reaction"]])
+        self.assertEqual(receipt["data"]["status"], "verified")

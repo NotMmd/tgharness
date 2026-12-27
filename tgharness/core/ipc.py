@@ -29,6 +29,7 @@ BUNDLE_PREFIX = "scoped.bundle.v1."
 SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
+EMOJI_PREFIX = "scoped.emoji.v1."
 ALBUM_PREFIX = "scoped.album.v1."
 MEDIA_PREFIX = "scoped.media.v1."
 RICH_PREFIX = "scoped.rich.v1."
@@ -47,8 +48,11 @@ def _read_prefix(command, args, default):
     for op, opts in reads:
         if not isinstance(op, str) or not isinstance(opts, dict):
             continue
-        if op in {"profile", "permissions", "members"} or opts.get("_safe_profile"):
-            return PERMISSIONS_PREFIX
+        if op in {"emoji", "reactions"} or (op == "agent_write" and (opts.get("custom_emoji") or opts.get("operation") == "react")):
+            return EMOJI_PREFIX
+        if op in {"profile", "permissions", "members"} or opts.get("_safe_profile") or prefix == PERMISSIONS_PREFIX:
+            prefix = PERMISSIONS_PREFIX
+            continue
         if prefix == LINK_PREFIX:
             continue
         link = opts.get("link") or opts.get("ref")
@@ -136,7 +140,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
+            for prefix in (EMOJI_PREFIX, ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)

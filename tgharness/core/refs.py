@@ -5,7 +5,7 @@ from .errors import HarnessError
 from .views import fields_for, peer, project, sender, topic
 
 SEARCH_OPS = {"search", "search_global", "mentions", "pinned"}
-ADDRESS_OPS = {"inspect", "replies", "media_info", "download", "album", "download_album"}
+ADDRESS_OPS = {"reactions", "emoji", "inspect", "replies", "media_info", "download", "album", "download_album"}
 
 
 def uses_refs(command, args):

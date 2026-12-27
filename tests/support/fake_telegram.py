@@ -15,6 +15,53 @@ def deny_network(event, args):
         raise PermissionError("DNS is disabled in offline tests")
 
 
+def emoji_rpc(query):
+    import gzip
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    r = raw.types
+    wire = BytesIO(query.write())
+    req = TLObject.read(wire)
+    assert not wire.read()
+    if isinstance(req, raw.functions.messages.SendReaction):
+        assert req.peer.channel_id == 1234567890 and req.msg_id == 62
+        with Path("writes").open("a") as log:
+            print("reaction", file=log)
+        if not Path("ignore-reaction").exists():
+            Path("selected").write_text(",".join(str(getattr(row, "document_id", "")) or row.emoticon for row in req.reaction))
+        return r.UpdatesTooLong()
+    Path("emoji-lookups").touch()
+    assert req.document_id == [9007199254740993]
+    content = gzip.compress(b'{"v":"5.5.0","layers":[]}', mtime=0)
+    Path("fixture.tgs").write_bytes(content)
+    doc = r.Document(id=1 if Path("other-id").exists() else req.document_id[0], access_hash=2,
+                     file_reference=b"fixture", date=1, mime_type="application/x-tgsticker", dc_id=2,
+                     size=len(content), attributes=[r.DocumentAttributeCustomEmoji(alt="👋",
+                         free=not Path("locked").exists(), stickerset=r.InputStickerSetID(id=1, access_hash=2))],
+                     thumbs=[r.PhotoSize(type="m", w=512, h=256, size=Path("emoji.webp").stat().st_size)]
+                     if not Path("no-thumb").exists() else None)
+    return [TLObject.read(BytesIO(doc.write()))]
+
+
+def emoji_message(client, item):
+    from io import BytesIO
+    from pyrogram import raw, types, enums
+    from pyrogram.raw.core import TLObject
+    r = raw.types
+    selected = Path("selected").read_text().split(",") if Path("selected").exists() else ["👌"]
+    counts = []
+    for key in ("👌", "🔥", "9007199254740993"):
+        kind = r.ReactionCustomEmoji(document_id=int(key)) if key.isdigit() else r.ReactionEmoji(emoticon=key)
+        counts.append(r.ReactionCount(reaction=kind, count=5, chosen_order=selected.index(key) if key in selected else None))
+    obj = r.MessageReactions(results=counts, min=Path("partial-choices").exists())
+    item._raw = SimpleNamespace(reactions=TLObject.read(BytesIO(obj.write())))
+    item.reactions = types.MessageReactions._parse(client, item._raw.reactions)
+    item.caption = "🌱 👋"
+    item.caption_entities = [types.MessageEntity(type=enums.MessageEntityType.CUSTOM_EMOJI,
+                                                 offset=3, length=2, custom_emoji_id="9007199254740993")]
+
+
 def rich_message(mid):
     from datetime import datetime, timezone
     from pyrogram import types as t, enums as e
@@ -326,6 +373,8 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.SendReaction, raw.functions.messages.GetCustomEmojiDocuments)):
+            return emoji_rpc(query)
         if isinstance(query, (raw.functions.messages.UploadMedia, raw.functions.messages.SendMultiMedia)):
             return self.album_rpc(query)
         if isinstance(query, raw.functions.messages.SendMessage):
@@ -393,7 +442,14 @@ class OfflineClient:
             from pyrogram import types as t, enums as e
             return t.Chat(id=-1001111111111, type=e.ChatType.CHANNEL, title="Test channel")
         assert chat_id in ("@example", -1001234567890)
-        return rich_message(42).chat
+        chat = rich_message(42).chat
+        if force_full:
+            from pyrogram import raw, types
+            r = raw.types
+            choices = r.ChatReactionsSome(reactions=[r.ReactionEmoji(emoticon="👌"), r.ReactionEmoji(emoticon="🔥"),
+                                                      r.ReactionCustomEmoji(document_id=9007199254740993)])
+            chat.available_reactions = types.ChatReactions._parse(self, choices)
+        return chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):
         assert chat_id == -1001234567890 and replies == 0
@@ -458,6 +514,8 @@ class OfflineClient:
             item._raw = SimpleNamespace(reply_to=SimpleNamespace(reply_to_top_id=41, reply_to_msg_id=42))
         if message_ids == 52:
             item.media_group_id = None
+        if message_ids == 62:
+            emoji_message(self, item)
         if message_ids == 54:
             item.has_protected_content = True
         if message_ids == 57:
@@ -465,6 +523,17 @@ class OfflineClient:
         return item
 
     async def stream_media(self, message):
+        if isinstance(message, str):
+            from pyrogram.file_id import FileId, FileType
+            obj = FileId.decode(message)
+            assert obj.media_id == 9007199254740993
+            thumb = obj.file_type == FileType.THUMBNAIL
+            assert obj.thumbnail_size == "m" if thumb else obj.file_type == FileType.STICKER
+            with Path("streams").open("a") as log:
+                print("thumb" if thumb else "original", file=log)
+            content = Path("emoji.webp" if thumb else "fixture.tgs").read_bytes()
+            yield content[:-1] if Path("short-file").exists() else content
+            return
         with Path("streams").open("a") as log:
             print(message.id, file=log)
         yield bytes([message.id]) * 5000
@@ -556,7 +625,11 @@ class OfflineClient:
         inspect.signature(Client.send_message).bind(self, chat_id, text, **kwargs)
         assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
         assert kwargs["link_preview_options"].is_disabled is True
+        for entity in kwargs.get("entities", []):
+            obj = await entity.write()
+            assert (obj.offset, obj.length, obj.document_id) == (3, 2, 9007199254740993)
         self.sent = SimpleNamespace(id=101, text=text, chat=SimpleNamespace(id=chat_id),
+                                    entities=None if Path("drop-emoji").exists() else kwargs.get("entities"),
                                     from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
                                     reply_to_message_id=getattr(kwargs["reply_parameters"], "message_id", None))
         return self.sent

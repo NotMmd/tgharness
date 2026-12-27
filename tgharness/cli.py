@@ -272,6 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     source = send.add_mutually_exclusive_group(required=True)
     source.add_argument("text", nargs="?", help="plain text, or pipe UTF-8 with --text-stdin")
     source.add_argument("--text-stdin", action="store_true", help="read up to 4096 characters exactly, including final newline")
+    send.add_argument("--custom-emoji", action="store_true", help="expand {emoji:ID} markers only in reviewed text")
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
@@ -300,9 +301,15 @@ def build_parser() -> argparse.ArgumentParser:
     send_album.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send_album.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    for action in (send, media, upload, rich, send_album):
+    react = sub.add_parser("react", help="review a change to your own non-paid reactions")
+    react.add_argument("chat_id", type=_chat_id)
+    react.add_argument("message_id", type=int)
+    react.add_argument("mode", choices=("add", "set", "remove"), help="add one, replace all non-paid, or remove one")
+    react.add_argument("reaction", help="Unicode emoji or custom:ID from reactions")
+
+    for action in (send, media, upload, rich, send_album, react):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
-        review_args = action.add_mutually_exclusive_group(required=action in (rich, send_album))
+        review_args = action.add_mutually_exclusive_group(required=action in (rich, send_album, react))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 
@@ -361,6 +368,8 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if command == "send" and not raw.get("custom_emoji"):
+        raw.pop("custom_emoji", None)
     if command == "context" and not raw.get("bundle"):
         raw.pop("bundle", None)  # Keep plain context compatible with older daemons.
     if not raw.get("view"):
@@ -763,6 +772,8 @@ def main() -> None:
         if not text.strip() or len(text) > 4096:
             parser.error("argument --text-stdin: expected 1 to 4096 non-blank characters")
         namespace.text = text
+    if getattr(namespace, "custom_emoji", False) and not (namespace.dry_run or namespace.execute):
+        parser.error("--custom-emoji requires --dry-run or --execute")
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))
     if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):
         parser.error("--view is not supported for this command")

@@ -9,6 +9,7 @@ from tgharness.core.config import config
 from tgharness.core.errors import HarnessError
 from tgharness.core.gateway import dispatch
 from tgharness.core.operations import OPERATIONS
+from tgharness.core.policy import check_command
 from tgharness.operations.pages import page
 from support.fake_telegram import OfflineClient
 
@@ -20,7 +21,13 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
             with self.subTest(command=name):
                 parsed = parser.parse_args(shlex.split(spec.example))
                 self.assertEqual(_command_args(parsed)[0], name)
-                self.assertEqual(spec.effect, "local_write" if name.startswith("download") else "read")
+                # A local save is privileged even if its name does not start with download.
+                saves_file = name in {"download", "download_album", "emoji"}
+                self.assertEqual(spec.effect, "local_write" if saves_file else "read")
+                if saves_file:
+                    with self.assertRaises(HarnessError) as denied:
+                        check_command(name, agent=True)
+                    self.assertEqual(denied.exception.code, "READ_ONLY")
 
     def test_page_size_and_reordered_prefix(self):
         data, meta = page("unread", {}, "work", {1: "a" * 300000, 2: "ب" * 130000}, str)

@@ -260,6 +260,27 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Custom emoji and reactions
+
+Start with `reactions` to identify the artwork. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.
+
+```bash
+tgharness --agent --json --account work reactions https://t.me/example/7/42
+# Operator only: replace the sample ID with a custom_emoji[].id from that message.
+tgharness --json --account work emoji @example 42 --id 9007199254740993
+```
+
+`emoji` saves a static WebP or JPEG preview (up to 256 KiB) in the download directory. For animated stickers this is Telegram's thumbnail, not the animation. `NO_PREVIEW` does not start another download. Add `--original` for the actual WebP, TGS or WebM file (up to 1 MiB). Neither option downloads the parent attachment. For agent vision, grant MCP downloads explicitly and use `tg_emoji` to view the image inline.
+
+```bash
+tgharness --agent --json --account work react @example 42 add 🔥 --dry-run
+tgharness --agent --json --account work send @example 'Hello {emoji:9007199254740993}' --custom-emoji --dry-run
+```
+
+Check `mine` separately from totals and consult `policy` first. `add` preserves your choices, `remove` drops one, and `set` replaces all your non-paid choices with one. Use Unicode or `custom:ID`; paid reactions and saved tags are unsupported. Check `before` and `after` before approval. Local caps (one choice, three for Premium) are conservative, not Telegram guarantees. The server can still refuse a reaction.
+
+In reviewed text, `--custom-emoji` expands 1–32 markers using Telegram's own fallback text and UTF-16 offsets. Without the flag markers stay literal. Check the rendered text and IDs in the plan. Both actions require separate approval and a matching readback. Never retry an uncertain submission.
+
 ## Multi-account sessions
 
 Register and authorize another account:

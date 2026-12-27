@@ -102,7 +102,7 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
         path = pool.config.account(account).session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
-        native_send = writing and command == "agent_write" and args.get("operation") in {"send_rich", "send_media", "send_album"}
+        native_send = writing and command == "agent_write" and limits.reviewed_native(args)
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
                                 extra_reads=limits.review_reads(args) if native_send else 0,
                                 skip=skip, cost=limits.cost(command, args),
@@ -231,7 +231,7 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
-        if command == "changes":
+        if command in {"changes", "emoji"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"batch", "mcp_batch"}:

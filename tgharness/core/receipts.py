@@ -33,6 +33,10 @@ def matches(message, effect, mid, sent=None):
         doc = getattr(message, "document", None)
         return bool(doc and doc.file_name == effect["file"]["name"] and doc.file_size == effect["file"]["size"]
                     and (message.caption or "") == effect["caption"])
+    if effect.get("custom_emoji"):
+        from ..operations.emoji import occurrences
+        spans = [{k: row[k] for k in ("id", "offset", "length")} for row in occurrences(message) if row["source"] == "text"]
+        return message.text == effect["text"] and spans == effect["custom_emoji"]
     return message.text == effect["text"]
 
 
@@ -48,6 +52,8 @@ async def submit(app, effect, content):
                 from ..operations import send_media
                 return await send_media.submit(app, effect, stream, options)
             return await app.send_document(document=stream, file_name=stream.name, caption=effect["caption"], **options)
+    if effect.get("custom_emoji"):
+        options["entities"] = content
     return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),
                                   **options)
 
@@ -63,7 +69,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] == "send_album":
+        if effect["operation"] == "react":
+            from ..operations import reactions
+            await reactions.execute(app, effect, content, data)
+            mid = None
+        elif effect["operation"] == "send_album":
             from ..operations import send_album
             await send_album.execute(app, effect, content, data)
             mid = None  # The album records each ID independently.
@@ -89,7 +99,7 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
                     elif effect["operation"] == "send_rich":
                         data.update(verification="native_rich_blocks")
                     else:
-                        data.update(verification="text")
+                        data.update(verification="custom_emoji" if effect.get("custom_emoji") else "text")
     except Exception as exc:
         # Keep the cooldown separate: an ambiguous submission must never become retryable.
         if (type(exc).__name__ in {"FloodWait", "FloodPremiumWait"}
@@ -108,6 +118,8 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     if effect["operation"] == "send_album":
         error = HarnessError(error.code, "Album delivery could not be fully verified.",
                              "Check the saved receipt and each member at the destination. Do not resend the group.")
+    if effect["operation"] == "react":
+        error = HarnessError(error.code, "Reaction change could not be verified.", "Check reactions.mine. Do not repeat.")
     result = error_envelope(error, request_id=rid, operation=effect["operation"])
     result["meta"].update(meta)
     result["data"] = data

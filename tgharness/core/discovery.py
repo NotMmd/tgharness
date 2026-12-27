@@ -32,6 +32,7 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "react": "Review adding, replacing or removing your own reaction. No paid reactions.",
     "send": "Preview a plain text message or reply; execution needs one approved plan.",
     "send-album": "Preview one ordered outbox album from JSON on stdin; execution needs one approved plan.",
     "send-media": "Preview one staged photo, video, voice or sticker; execution needs one approved plan.",
@@ -73,12 +74,14 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "react": ("react @example 42 set 🔥 --dry-run",),
     "send-album": ("send-album @example --dry-run",),
     "send-media": ("send-media photo @example sample.png --caption Report --dry-run",),
     "send-rich": ("send-rich @example --dry-run",),
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "react": "pending plan or receipt verifying own reactions",
     "batch": "ordered item envelopes",
     "limits": "local rate status", "limits-set": "updated local rate status",
     "commands": "command[]", "schema": "command contract", "examples": "example[]", "doctor": "diagnostics",
@@ -91,6 +94,8 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
+    "react": "set replaces all your ordinary choices. Use reactions to check current limits.",
     "changes": "For local progress use since_last with from_now or backfill once; ACK meta.ack separately after processing. Optional recheck on a managed stream reports prior message changes in meta.updates. Otherwise save meta.next_cursor after processing.",
     "batch": 'Pipe {"requests":[{"id":"a","op":"identity"}]}. Omit account inside items. Check every item before retrying.',
     "commands": "Filter by keyword before requesting an individual schema.",

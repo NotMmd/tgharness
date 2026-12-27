@@ -118,6 +118,12 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Custom emoji and reactions
+
+Use `reactions` or `tg_reactions` for the message's `custom_emoji` IDs. The fallback character is not the artwork. With explicit download access, pass the same message and `emoji_id` to `tg_emoji` for an inline image. A static preview cannot establish motion. Do not fetch the pack, parent file or original automatically. [CLI and review flow](references/CLI.md#custom-emoji-and-reactions)
+
+For reactions, check `mine` (not `counts`) and `policy` before previewing `react` or `tg_react`. `set` replaces your choices. Never change a partial selection or spend Stars. [Receipt fields](references/JSON_PROTOCOL.md#emoji-and-reaction-results)
+
 ## Find a command
 
 If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.

@@ -13,8 +13,9 @@ from .operations import OPERATIONS
 FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
-SCOPED = set(OPERATIONS) | {"history"}
-PREFIX = "scoped.v1."
+SCOPED = set(OPERATIONS) | {"history", "context", "get_messages"}
+# Earlier servers silently discarded native rich bodies.
+PREFIX = "scoped.v2."
 
 
 def _encode(value):

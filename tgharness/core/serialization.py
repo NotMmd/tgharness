@@ -6,6 +6,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from .rich import add_rich
+
 
 def to_jsonable(value: Any, *, _seen: set[int] | None = None) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
@@ -40,6 +42,8 @@ def to_jsonable(value: Any, *, _seen: set[int] | None = None) -> Any:
             rendered = str(value)
             if rendered and rendered[0] in "[{":
                 parsed = json.loads(rendered)
+                if isinstance(parsed, dict):
+                    add_rich(parsed, value, detail=True)
                 return to_jsonable(parsed, _seen=_seen)
         except (TypeError, ValueError, json.JSONDecodeError):
             pass

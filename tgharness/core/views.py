@@ -2,9 +2,11 @@
 from datetime import datetime
 
 from .errors import HarnessError
+from .rich import add_rich
 
-BRIEF = {"id", "sender_id", "date", "text", "caption", "reply_to", "topic_id", "media"}
-DETAIL = BRIEF | {"edited_at", "entities", "file", "link", "album_id", "reactions", "forward"}
+BRIEF = {"id", "sender_id", "date", "text", "caption", "reply_to", "topic_id", "media",
+         "is_rich", "rich_text", "rich_partial"}
+DETAIL = BRIEF | {"rich_message", "edited_at", "entities", "file", "link", "album_id", "reactions", "forward"}
 
 
 def fields_for(view, fields):
@@ -81,6 +83,8 @@ def project(msg, fields):
     row = present(id=sid(msg.id), sender_id=sender(msg).get("id"), date=timestamp(getattr(msg, "date", None)),
                   text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind,
                   reply_to=sid(getattr(msg, "reply_to_message_id", None)), topic_id=sid(topic(msg)))
+    if fields & {"text", "rich_message", "rich_text", "is_rich", "rich_partial"}:
+        add_rich(row, msg, detail="rich_message" in fields)
     if fields - BRIEF:
         file = getattr(msg, kind, None) if kind else None
         info = present(name=getattr(file, "file_name", None), size=getattr(file, "file_size", None),

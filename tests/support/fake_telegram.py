@@ -36,6 +36,37 @@ def rich_message(mid):
     )
 
 
+async def native_message(mid=60):
+    from io import BytesIO
+    from pyrogram import types
+    from pyrogram.raw import types as r
+    from pyrogram.raw.core import TLObject
+
+    def decode(obj):
+        return TLObject.read(BytesIO(obj.write()))
+
+    def plain(value):
+        return r.TextPlain(text=value)
+
+    body = r.RichMessage(rtl=True, photos=[r.PhotoEmpty(id=9)], documents=[], blocks=[
+        r.PageBlockHeading2(text=r.TextBold(text=plain("برنامه"))),
+        r.PageBlockParagraph(text=r.TextConcat(texts=[
+            r.TextCustomEmoji(document_id=9007199254740993, alt="📚"), plain(" "),
+            r.TextUrl(text=plain("جزئیات"), url="https://example.org/", webpage_id=9)])),
+        r.PageBlockTable(title=plain("امروز"), bordered=True, rows=[
+            r.PageTableRow(cells=[r.PageTableCell(text=plain("ریاضی"), header=True),
+                                  r.PageTableCell(text=plain("۱۰"))])]),
+        r.PageBlockDetails(title=plain("بیشتر"), blocks=[
+            r.PageBlockParagraph(text=r.TextSpoiler(text=plain("تمرین")))]),
+    ])
+    wire = r.Message(id=mid, peer_id=r.PeerUser(user_id=55), date=1735819200,
+                     message="", rich_message=body)
+    user = decode(r.User(id=55, first_name="مینا"))
+    from unittest.mock import Mock
+    return await types.Message._parse(Mock(message_cache={}), decode(wire),
+                                      users={55: user}, chats={}, replies=0)
+
+
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
@@ -95,6 +126,10 @@ class OfflineClient:
             other = rich_message(44)
             other.media_group_id = "different"
             return [rich_message(43), other, rich_message(42)]
+        if message_ids == 60:
+            item = await native_message()
+            item.chat = rich_message(60).chat
+            return item
         if message_ids == 40:
             return SimpleNamespace(empty=True)
         item = rich_message(42 if message_ids == 51 else message_ids)
@@ -144,6 +179,9 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if chat_id == "@rich":
+            yield await native_message()
+            return
         if chat_id in ("@example", -1001234567890):
             ids = [i for i in range(30, 50) if i > min_id and (not max_id or i < max_id)]
             if max_id == 42:  # deleted and off-topic entries do not count as parents

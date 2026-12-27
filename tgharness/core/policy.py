@@ -1,4 +1,8 @@
 """Policy for the restricted agent entry point; the local OS and operator are trusted."""
+import hashlib
+import os
+import stat
+
 from .errors import HarnessError, READ_ONLY
 from .operations import OPERATIONS
 
@@ -26,7 +30,35 @@ def invalid():
     return HarnessError("INVALID_ARGUMENT", "Invalid write parameters.", "Review the destination, text and reply scope.")
 
 
-async def prepare(app, name, args):
+MAX_UPLOAD = 16 * 1024 * 1024
+
+
+def snapshot(cfg, filename):
+    """Open one ordinary file inside the operator-staged outbox, never an arbitrary path or URL."""
+    error = HarnessError("INVALID_FILE", "File not eligible for upload.",
+                         "Stage one ordinary file (1 byte to 16 MiB) in outbox beside the config, then use its name.")
+    if (not isinstance(filename, str) or not filename or filename.startswith(".") or not filename.isprintable()
+            or "/" in filename or "\\" in filename or len(filename.encode()) > 240):
+        raise error
+    try:
+        folder = os.open(cfg.config_path.parent / "outbox", os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            fd = os.open(filename, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+        finally:
+            os.close(folder)
+        with os.fdopen(fd, "rb") as handle:
+            info = os.fstat(handle.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= MAX_UPLOAD:
+                raise error
+            data = handle.read(MAX_UPLOAD + 1)
+            if len(data) != info.st_size:
+                raise error
+    except OSError:
+        raise error from None
+    return {"name": filename, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}, data
+
+
+async def prepare(cfg, app, name, args):
     operation = args["operation"]
     target = args["chat_id"]
     reply, topic = args.get("reply_to_message_id"), args.get("topic")
@@ -35,8 +67,10 @@ async def prepare(app, name, args):
             raise invalid()
     if type(target) not in (str, int) or not target or type(args.get("disable_notification", False)) is not bool:
         raise invalid()
-    text = args.get("text")
-    if operation != "send" or not isinstance(text, str) or not text.strip() or len(text) > 4096:
+    if operation not in {"send", "upload"}:
+        raise invalid()
+    text = args.get("text") if operation == "send" else args.get("caption") or ""
+    if not isinstance(text, str) or (operation == "send" and not text.strip()) or len(text) > (4096 if operation == "send" else 1024):
         raise invalid()
     user = await app.get_me()
     chat = await app.get_chat(target, force_full=False)
@@ -52,6 +86,11 @@ async def prepare(app, name, args):
                 or getattr(getattr(parent, "chat", None), "id", None) != chat.id
                 or (topic and (thread or mid) != topic) or (not topic and thread and getattr(chat, "is_forum", False))):
             raise HarnessError("TARGET_MISMATCH", "Reply or topic cannot be confirmed.", "Check message and topic IDs.")
-    return {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
-            "chat_id": str(chat.id), "text": text, "reply_to": reply, "topic": topic,
-            "silent": args.get("disable_notification", False), "parse_mode": "disabled", "link_preview": False}
+    effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
+              "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
+              "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation == "upload":
+        effect["caption"] = text
+        effect["file"], content = snapshot(cfg, args.get("file"))
+        return effect, content
+    return dict(effect, text=text, link_preview=False), None

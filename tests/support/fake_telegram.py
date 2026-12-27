@@ -179,6 +179,21 @@ class OfflineClient:
                 msg.message_thread_id = 8
             yield msg
 
+    async def send_document(self, chat_id, document, file_name, caption, **kwargs):
+        from pyrogram import Client, enums
+        import inspect
+        inspect.signature(Client.send_document).bind(self, chat_id, document, file_name=file_name, caption=caption, **kwargs)
+        assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
+        content = document.read()
+        assert content == b"original" and document.name == file_name
+        with Path("writes").open("a") as log:
+            print(self.name, chat_id, file=log)
+        self.sent = SimpleNamespace(id=101, text=None, caption=caption, chat=SimpleNamespace(id=chat_id),
+                                    from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
+                                    reply_to_message_id=kwargs["reply_to_message_id"],
+                                    document=SimpleNamespace(file_name=file_name, file_size=len(content)))
+        return self.sent
+
     async def send_message(self, chat_id, text, **kwargs):
         with Path("writes").open("a") as log:
             print(self.name, chat_id, file=log)

@@ -1,4 +1,6 @@
 """Submit a single reviewed action, then verify without retrying the write."""
+from io import BytesIO
+
 from pyrogram import enums
 
 from . import review
@@ -17,23 +19,31 @@ def matches(message, effect, mid):
         return False
     if reply != effect["reply_to"] and not (effect["reply_to"] is None and reply == effect["topic"]):
         return False
+    if effect["operation"] == "upload":
+        doc = getattr(message, "document", None)
+        return bool(doc and doc.file_name == effect["file"]["name"] and doc.file_size == effect["file"]["size"]
+                    and (message.caption or "") == effect["caption"])
     return message.text == effect["text"]
 
 
-async def submit(app, effect):
-    return await app.send_message(
-        int(effect["chat_id"]), effect["text"], parse_mode=enums.ParseMode.DISABLED,
-        disable_web_page_preview=True, disable_notification=effect["silent"],
-        message_thread_id=effect["topic"], reply_to_message_id=effect["reply_to"])
+async def submit(app, effect, content):
+    options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
+                   disable_notification=effect["silent"], message_thread_id=effect["topic"],
+                   reply_to_message_id=effect["reply_to"])
+    if effect["operation"] == "upload":
+        with BytesIO(content) as stream:
+            stream.name = effect["file"]["name"]
+            return await app.send_document(document=stream, file_name=stream.name, caption=effect["caption"], **options)
+    return await app.send_message(text=effect["text"], disable_web_page_preview=True, **options)
 
 
-async def execute(cfg, app, effect, key, rid):
+async def execute(cfg, app, effect, key, rid, content):
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
     review.claim(cfg, key, effect)
     try:
-        sent = await submit(app, effect)
+        sent = await submit(app, effect, content)
         mid = getattr(sent, "id", None)
         if type(mid) is int and mid > 0:
             data.update(status="submitted_unverified", message_id=str(mid))
@@ -41,6 +51,10 @@ async def execute(cfg, app, effect, key, rid):
                 fetched = await app.get_messages(int(effect["chat_id"]), message_ids=mid, replies=0)
                 if matches(fetched, effect, mid):
                     data["status"] = "verified"
+                    if effect["operation"] == "upload":
+                        data.update(verification="document_metadata", file={k: effect["file"][k] for k in ("name", "size")})
+                    else:
+                        data.update(verification="text")
     except Exception:
         # An exception is not proof that Telegram did not accept the request.
         pass

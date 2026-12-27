@@ -77,3 +77,30 @@ class ReceiptTests(OfflineCase):
             self.assertFalse(result["error"]["retryable"])
             self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
         self.assertEqual(len((self.home / "writes").read_text().splitlines()), 3)
+
+    def test_outbox_snapshot_and_readback(self):
+        folder = self.home / "outbox"
+        folder.mkdir()
+        file = folder / "report.txt"
+        file.write_bytes(b"original")
+        (folder / "alias").symlink_to(self.config)
+        cmd = ("--agent", "--account", "work", "upload", "@example")
+        for bad in ("../test.yaml", "alias", "https://example.org/file"):
+            self.assertEqual(self.invoke(*cmd, bad, "--dry-run", code=1)["error"]["code"], "INVALID_FILE")
+        cmd += ("report.txt", "--caption", "گزارش", "--topic", "7", "--reply-to", "42")
+        plan = self.invoke(*cmd, "--dry-run")["data"]
+        key = plan["plan_id"]
+        self.assertEqual(plan["effect"]["file"]["size"], 8)
+        self.assertNotIn("original", str(plan))
+        self.approve(key)
+        file.write_bytes(b"modified")
+        self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "SCOPE_CHANGED")
+        self.assertFalse((self.home / "writes").exists())
+        file.write_bytes(b"original")
+        receipt = self.invoke(*cmd, "--execute", key)["data"]
+        self.assertEqual(receipt["status"], "verified")
+        self.assertEqual(receipt["file"]["name"], "report.txt")
+        self.assertEqual(receipt["file"]["size"], 8)
+        self.assertEqual(receipt["verification"], "document_metadata")
+        self.assertNotIn("گزارش", str(receipt))
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])

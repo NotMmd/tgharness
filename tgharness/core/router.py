@@ -212,9 +212,9 @@ async def dispatch_request(
         if command == "agent_write":
             name = policy.single_account(pool.config, account_names, all_accounts)
             app = await pool.get(name)
-            effect = await policy.prepare(app, name, args)
+            effect, content = await policy.prepare(pool.config, app, name, args)
             if args.get("execute") is not None:
-                return await receipts.execute(pool.config, app, effect, args["execute"], rid)
+                return await receipts.execute(pool.config, app, effect, args["execute"], rid, content)
             data = review.preview(pool.config, effect)
             return envelope(data, request_id=rid, meta={"operation": args["operation"], "account": name})
 

@@ -202,10 +202,6 @@ def build_parser() -> argparse.ArgumentParser:
     send = sub.add_parser("send", help="send a text message")
     send.add_argument("chat_id", type=_chat_id)
     send.add_argument("text")
-    send.add_argument("--topic", type=int, help="forum topic ID for a reviewed send")
-    review_args = send.add_mutually_exclusive_group()
-    review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
-    review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
@@ -222,6 +218,12 @@ def build_parser() -> argparse.ArgumentParser:
     upload.add_argument("--caption")
     upload.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     upload.add_argument("--silent", dest="disable_notification", action="store_true")
+
+    for action in (send, upload):
+        action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
+        review_args = action.add_mutually_exclusive_group()
+        review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
+        review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 
     edit = sub.add_parser("edit", help="edit message text")
     edit.add_argument("chat_id", type=_chat_id)

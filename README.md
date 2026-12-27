@@ -335,6 +335,21 @@ For formatted text or captions, `detail` includes `entities` with Telegram UTF-1
 
 No `--view` on `history` keeps the legacy payload, which can include private fields. With a view, use `meta.senders` to resolve `sender_id`. To continue, repeat the same account, chat, filters and order with `--cursor` set to `meta.next_cursor`. A full page alone says nothing about completeness. See the [JSON contract](skills/telegram-harness/references/JSON_PROTOCOL.md).
 
+### Poll only new messages
+
+Use one stable consumer name per job. Start with `--from-now` (empty baseline) or `--backfill 20` (up to 20 recent visible messages). With `--since-last`, **process the entire page before acknowledging** `meta.ack`. This includes an empty baseline or a page that matched no filters. Skip the ACK if none was issued.
+
+```bash
+tgharness --agent --json --account work changes -1001234567890 --consumer reports --since-last --backfill 20
+# After successful processing, replace RECEIPT with the returned meta.ack
+tgharness --agent --json --account work changes -1001234567890 --consumer reports --ack RECEIPT
+tgharness --agent --json --account work changes -1001234567890 --consumer reports --since-last
+```
+
+Delivery is oldest first. Deduplicate by `ref`: a crash before ACK can replay a page. A pending page fixes the message IDs, not their text. Drain `meta.has_more` before starting another snapshot. This does not mark Telegram messages read, detect edits or prove deletions.
+
+Prefer no local checkpoints? Omit `--since-last` and pass `--cursor` with the last successfully processed `meta.next_cursor`, even after an empty page. See [checkpoint limits and recovery](skills/telegram-harness/references/CLI.md#incremental-reads) and [MCP grants](docs/mcp.md#incremental-reads).
+
 ### Read several things in one call
 
 For independent reads on the same account, pipe one JSON object to `batch`:

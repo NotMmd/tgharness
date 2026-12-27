@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.changes import changes
 from ..operations.dialogs import list_dialogs
 from ..operations.media import media_operation
 from ..operations.threads import browse_thread, probe_message
@@ -47,7 +48,19 @@ BUDGET = (("--max-bytes", dict(type=int, help="total file budget, default 64 MiB
 ADDRESS = (("chat_id", dict(help="Chat before message ID, or an m1 reference or t.me message link alone.")),
            ("message_id", dict(type=int, nargs="?", help="Required with a chat; omit for a link or reference.")))
 
+CHANGES = CHAT + (("--consumer", dict(required=True, help="stable per-job name (1-48 letters, digits, _ or -)")),
+                  ("--since-last", dict(action="store_true", help="poll a local stream; ACK only after consumption")),
+                  ("--ack", dict(help="commit the pending page with meta.ack")),
+                  ("--status", dict(action="store_true", help="inspect local progress, version and expiry")),
+                  ("--forget", dict(help="clear only this local stream using its status version")),
+                  ("--from-now", dict(action="store_true", help="start after the latest visible message")),
+                  ("--backfill", dict(type=int, help="start within the latest 1-100 visible messages")),
+                  ("--kind", dict(choices=("all", "text", "media"), default="all", help="filter after scanning")),
+                  ("--max-bytes", dict(type=int, help="compact page data budget, default 32768, maximum 262144"))) + TOPIC + PAGE
+
 OPERATIONS = {
+    "changes": Operation("poll new visible messages oldest first, not edits or deletions", changes, CHANGES,
+                         "message[]", "changes -1001234567890 --consumer reports --from-now"),
     "inspect": Operation("read one verified message and return a reusable account-bound ref", inspect_message,
                          ADDRESS, "message", "inspect https://t.me/example/7/42"),
     "album": Operation("inspect visible album members without downloading", media_operation,
@@ -85,7 +98,7 @@ OPERATIONS = {
 
 def add_parsers(sub, chat_id):
     for name, spec in OPERATIONS.items():
-        parser = sub.add_parser(name.replace("_", "-"), help=spec.help, epilog="Example: tgharness " + spec.example)
+        parser = sub.add_parser(name.replace("_", "-"), help=spec.help, epilog="Example: tgharness --account work " + spec.example)
         for flag, options in spec.inputs:
             if flag in {"chat_id", "--from-user"}:
                 options = dict(options, type=chat_id)

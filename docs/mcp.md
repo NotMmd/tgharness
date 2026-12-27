@@ -66,6 +66,12 @@ For `tg_history`:
 
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
+### Incremental reads
+
+`tg_changes` respects the same account and numeric chat grants as `tg_history`. It is not a batch item. By default it has **no local stream state**. Start with `{"account":"work","chat_id":"-1001234567890","consumer":"reports","from_now":true}` or replace `from_now` with `backfill: 20`. For the next call replace the initializer with `cursor: meta.next_cursor` only after processing the full structured response.
+
+For durable progress the operator can run `tgharness mcp --allow work:-1001234567890 --checkpoints --tools tg_changes`. This enables local state changes, not Telegram writes. Use `since_last: true` on every poll and an initializer on the first one. After processing, call the same tool with the same scope and `ack: meta.ack` **instead of** polling flags. If present, ACK even an empty filtered page. Use `status: true` alone to inspect progress. `forget` is CLI only. A grant covers all consumer names within its chat; names partition jobs, not trust domains. Never acknowledge a summary in place of full `structuredContent`.
+
 ### Group independent reads
 
 Use `tg_batch` for up to eight reads that need no results from each other. For example, with `--tools tg_batch,tg_history,tg_pinned` and the corresponding account/chat grant:

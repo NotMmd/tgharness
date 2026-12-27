@@ -226,6 +226,8 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if Path("deny-history").exists():
+            raise type("ChannelPrivate", (Exception,), {})("private")
         if Path("premium-flood").exists():
             raise type("FloodPremiumWait", (Exception,), {"value": 45})()
         if Path("rate-flood").exists():
@@ -234,7 +236,8 @@ class OfflineClient:
             yield await native_message()
             return
         if chat_id in ("@example", -1001234567890):
-            ids = [i for i in range(30, 50) if i > min_id and (not max_id or i < max_id)]
+            stop = 52 if Path("new-arrivals").exists() else 50
+            ids = [i for i in range(30, stop) if i > min_id and (not max_id or i < max_id)]
             # A cursor is not a data mutation. Only the gap scenario has a deleted parent.
             gap = Path("context-gap").exists()
             if gap and 40 in ids:

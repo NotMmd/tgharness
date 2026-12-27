@@ -235,6 +235,12 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 - `DAEMON_OUTDATED` means the daemon did not recognize a scoped operation. Match the daemon to the client build before trying again. Do not open a second owner for the session.
 
 
+## New messages
+
+`changes` returns oldest-first `data` with native string IDs and an account-bound `ref` per message. Deduplicate per consumer by `ref`. `meta.scanned` counts examined messages; `collected` counts matches. `through` is the scanned boundary and `snapshot_end` freezes the newest visible ID for pagination. `has_more` concerns that snapshot only. Later arrivals belong to the next poll.
+
+Portable: persist `meta.next_cursor` after consuming all rows. Managed: `meta.committed` stays at the most recent acknowledged boundary (initially null). Send `meta.ack` separately after processing, even for zero matches. `replayed` indicates a pending retry, not byte-identical content. Acknowledging is local, not a Telegram read receipt. On `CHECKPOINT_CONFLICT` or `STALE_ACK` re-poll; never substitute another job's receipt. On `PAGE_CHANGED` or `HISTORY_GAP`, check budget and visibility before deciding how to recover. Neither means confirmed deletion. No exactly-once guarantee.
+
 ## Batch results
 
 `batch` and `tg_batch` keep up to eight reads in input order under `data`. Match each by its unique `id`. Outer success means at least one item succeeded, not that all data is complete. Check `meta.partial`, `meta.failure_count`, each item's `ok`, and its own `meta.next_cursor`. All failed items produce `BATCH_FAILED` with the array still available. Retry only eligible failed items after `retry_after`. Each item's `timeout_ms` includes queue time (50–30000, default 10000); `max_bytes` bounds its compact success JSON (1024–131072, default 32768). Put both outside `args`.

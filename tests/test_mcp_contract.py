@@ -28,7 +28,17 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
-        self.assertEqual(len(full.tools), 28)
+        self.assertEqual(len(full.tools), 29)
+        portable = full.tools["tg_changes"]
+        managed = Bridge(["work:1"], checkpoints=True).tools["tg_changes"]
+        self.assertFalse(managed.annotations.read_only_hint)
+        self.assertNotIn("forget", managed.input_schema["properties"])
+        request = dict(account="work", chat_id="1", consumer="job", since_last=True)
+        self.assertFalse(Validator(portable.input_schema).is_valid(request))
+        self.assertTrue(Validator(managed.input_schema).is_valid(request))
+        conflict = dict(request, ack="a"*32, from_now=True, backfill=2)
+        self.assertFalse(Validator(managed.input_schema).is_valid(conflict))
+        self.assertFalse(Validator(managed.input_schema).is_valid(dict(request, ack="a"*32)))
         self.assertFalse(Bridge(["work:1"], manage_limits=True).tools["tg_limits_set"].annotations.read_only_hint)
         for name, tool in full.tools.items():
             with self.subTest(tool=name):

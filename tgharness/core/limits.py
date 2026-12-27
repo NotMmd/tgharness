@@ -143,6 +143,9 @@ def configure(path, changes):
 def cost(command, args):
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
+    if command == "changes":
+        # A resumed poll may need both a high-water lookup and a forward page.
+        return 2 if args.get("since_last") or args.get("cursor") else 1
     if command in ("dialogs", "unread"):
         scan = args.get("scan_limit") or 200
         return min(20, max(1, (scan + 99) // 100)) * (2 if args.get("folder") == "all" else 1)

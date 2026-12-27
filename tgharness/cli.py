@@ -134,6 +134,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat for each permitted chat; ACCOUNT:* grants all chats including global search")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--checkpoints", action="store_true", help="allow local change-stream progress and ACKs")
     mcp.add_argument("--manage-limits", action="store_true", help="allow local rate tuning for granted accounts")
     mcp.add_argument("--tools", help="expose only these comma-separated tg_ names plus local status/accounts")
     mcp.add_argument("--writes", choices=("off", "preview", "reviewed"), default="off",
@@ -689,7 +690,8 @@ def main() -> None:
             parser.error("--download-mib must be 0 (off) or 1 to 64")
         try:
             from .mcp_server import serve
-            asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools, namespace.manage_limits))
+            asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
+                              namespace.manage_limits, namespace.checkpoints))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

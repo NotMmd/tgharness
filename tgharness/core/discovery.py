@@ -80,6 +80,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "changes": "For local progress use since_last with from_now or backfill once; ACK meta.ack separately after processing. Otherwise save meta.next_cursor after processing.",
     "batch": 'Pipe {"requests":[{"id":"a","op":"identity"}]}. Omit account inside items. Check every item before retrying.',
     "commands": "Filter by keyword before requesting an individual schema.",
     "doctor": "Session files do not prove an active login. Use account status for one account.",
@@ -201,6 +202,13 @@ def _either(a, b):
     return {"oneOf": [{"required": [a]}, {"required": [b]}]}
 
 
+def change_modes(props):
+    # One standalone operation or a poll with at most one initialization option.
+    choices = [{"required": [k]} for k in ("cursor", "ack", "status", "forget") if k in props]
+    poll = [{"required": [k]} for k in ("from_now", "backfill", "since_last") if k in props]
+    return choices + [{"anyOf": poll}]
+
+
 def schema(root, name):
     mode, summary = catalog()[name]
     spec = OPERATIONS.get(name.replace("-", "_"))
@@ -211,6 +219,19 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "changes":
+        required.append("account")
+        props["consumer"].update(pattern="^[A-Za-z0-9_-]{1,48}$", maxLength=48)
+        props["backfill"].update(minimum=1, maximum=100)
+        props["max_bytes"].update(maximum=262144, default=32768)
+        props["limit"]["description"] = "Visible messages scanned before filters; pending retries replay the original page."
+        for key in ("ack", "forget"):
+            props[key]["pattern"] = "^[a-f0-9]{32}$"
+        for key in ("status", "from_now", "since_last"):
+            props[key].pop("default", None)
+            props[key]["const"] = True
+        inputs["oneOf"] = change_modes(props)
+        inputs["not"] = {"required": ["from_now", "backfill"]}
     if name == "batch":
         from .batch import request_schema
         props["requests"] = dict(request_schema(), **{"x-cli-position": "stdin"})
@@ -240,7 +261,7 @@ def schema(root, name):
         extra["fields"] = {"brief": sorted(BRIEF), "detail": sorted(DETAIL)}
     output = spec.output if spec else RESULTS[name]
     caveat = NOTES.get(name, "")
-    if "cursor" in props:
+    if "cursor" in props and name != "changes":
         caveat += " Continue only with meta.next_cursor from the same scope."
     return {"name": name, "effect": mode, "description": f"{summary.rstrip('.')}. Returns {output}. {caveat}".strip(),
             **extra, "input_schema": inputs, "output": output, "examples_command": "tgharness --agent --json examples " + name}

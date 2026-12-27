@@ -121,6 +121,8 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
             elif command in {"account_info", "account_photos"}:
                 result = await _inspect_account_one(pool, account, command, args, request_id=request_id)
             else:
+                if command == "changes":
+                    args["_root"] = path.parent
                 result = await dispatch(app, command, args, request_id=request_id, account=account)
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
@@ -227,6 +229,9 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
+        if command == "changes":
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"batch", "mcp_batch"}:
             from . import batch
             name = policy.single_account(pool.config, account_names, all_accounts)

@@ -102,6 +102,8 @@ Start with `tg_accounts`, verify the selected sender with `tg_identity`, then us
 
 For independent reads on one verified account, group up to eight using `tg_batch` or CLI `batch` with JSON stdin (see `examples batch`). Choose only enabled read operations. Match results by `id` and check each `ok` even on outer success. Retry only eligible failed items. Keep dependent steps and writes separate.
 
+For recurring reads use `changes` / `tg_changes` with a stable consumer and explicit start (`from_now` or `backfill`). Process the whole page, deduplicate by `ref`, then save `meta.next_cursor`. With opt-in `since_last` send `meta.ack` separately instead, even on empty filtered pages. Never ACK on partial processing. See [incremental reads](references/CLI.md#incremental-reads).
+
 ## Find a command
 
 If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.

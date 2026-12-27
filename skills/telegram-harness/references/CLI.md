@@ -183,6 +183,14 @@ tgharness probe-message CHAT MESSAGE_ID
 
 `thread` validates a forum topic and lists messages under that topic, not a general chat history. `replies` reads a discussion, which may contain nested replies; `reply_to` identifies the direct parent. A channel post is `meta.source`, and its discussion-group anchor is `meta.root`. Use the chat and message ID together. `probe-message` can report `exists: null` for an unavailable message. A permission error is not evidence of deletion.
 
+### Incremental reads
+
+`tgharness --agent --json --account work changes -1001234567890 --consumer reports --since-last --from-now` establishes an empty baseline. Use `--backfill N` instead for the newest 1–100 visible messages, before filtering. Repeat only `--since-last` on later polls. A repeated initializer never resets an active stream. Keep alias, verified numeric account, numeric chat, consumer (1–48 ASCII letters, digits, `_`, `-`), `--topic` and `--kind all|text|media` stable. Text means a message with a text field; use `all` to include native rich bodies and captions. `--limit` scans 1–100 visible messages before filtering. `--max-bytes` bounds compact `data` only (2–262144, default 32768); rows are never split. Resumed polls cost two local read units; standalone ACK/status/forget and portable initialization cost one each.
+
+Process each `ref` idempotently. If `meta.ack` exists, call `changes` with the same scope and `--ack RECEIPT` alone after consuming the entire page, including empty pages. The latest ACK is safe to retry. Before ACK, a poll replays the original ID range even with a smaller limit. No receipt means nothing needs committing. Without `--since-last`, save `meta.next_cursor` only after success and pass it as `--cursor VALUE` next time. Portable cursors are positions, not permission grants.
+
+`--status` shows scope progress, expiry (Unix seconds), version and ledger usage. Use `--forget VERSION` only to intentionally retire that scope, including any pending page. Each sessions directory supports 256 active scopes in a private `.tgharness-checkpoints/streams.json`, outside Telegram databases. No message bodies or per-message rows. Markers expire 30 days after staging or ACK; expired entries are reclaimed on the next change. `START_REQUIRED` needs an explicit starting point. Do not auto-reset after a gap or expiry.
+
 ### Independent reads on one account
 
 Pipe a single UTF-8 JSON object (at most 64 KiB) to `tgharness --agent --json --account work batch`. Use `examples batch` for the exact `stdin` string and `schema batch` for operation names. Example: `{"requests":[{"id":"a","op":"history","args":{"chat_id":"@example","limit":2}},{"id":"b","op":"unread","args":{"limit":3}}]}`. Numeric chat IDs are strings; CLI also accepts `@username`. Each read pays its own cost. No local overrides, writes, downloads or nested calls. Keep dependent reads separate.

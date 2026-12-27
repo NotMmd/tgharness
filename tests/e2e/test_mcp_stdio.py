@@ -334,3 +334,40 @@ class Wire(OfflineCase):
         self.assertFalse(self.tool("batch", account="work", requests=rows, no_rate_limit=True)["ok"])
         self.assertFalse(self.tool("batch", account="work", requests=[rows[0]]*9)["ok"])
         self.assertFalse((self.home / "writes").exists())
+
+    def test_checkpoint_scope_cli_and_mcp(self):
+        from tgharness.core import limits
+        self.configure()
+        limits.configure(self.home / "sessions" / "office.session", {"burst": 12})
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--checkpoints")
+        params = dict(account="work", chat_id=CHAT, consumer="cron")
+        first = self.tool("changes", **params, since_last=True, backfill=2)
+        self.assertTrue(first["ok"], first)
+        ack = first["meta"]["ack"]
+        ledger = self.home / "sessions" / ".tgharness-checkpoints" / "streams.json"
+        before = ledger.read_bytes()
+        denied = self.tool("changes", **dict(params, chat_id="1"), ack=ack)
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(ledger.read_bytes(), before)
+        replay = self.invoke("--agent", "--json", "--account", "work", "changes", CHAT, "--consumer", "cron", "--since-last")
+        self.assertEqual(replay["data"], first["data"])
+        self.assertEqual(self.tool("changes", **params, ack=ack)["meta"]["committed"], "49")
+        self.assertNotIn("streams", self.tool("changes", **params, status=True)["meta"])
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_changes_default_portable_only(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--tools", "tg_changes")
+        params = dict(account="work", chat_id=CHAT, consumer="daily")
+        for invalid in (dict(since_last=True, from_now=True), dict(ack="a"*32),
+                        dict(cursor="bad", from_now=True, backfill=1)):
+            result = self.tool("changes", **params, **invalid)
+            self.assertEqual(result["error"]["code"], "INVALID_ARGUMENT")
+        initial = self.tool("changes", **params, from_now=True)
+        self.assertTrue(initial["ok"], initial)
+        (self.home / "new-arrivals").touch()
+        page = self.tool("changes", **params, cursor=initial["meta"]["next_cursor"])
+        self.assertEqual([x["id"] for x in page["data"]], ["50", "51"])
+        self.assertFalse((self.home / "sessions" / ".tgharness-checkpoints").exists())

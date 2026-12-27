@@ -1,0 +1,64 @@
+"""Guard the offline agent catalog against parser and policy drift."""
+import argparse
+import unittest
+
+from tgharness.cli import build_parser, _command_args
+from tgharness.core.discovery import catalog, examples, schema
+from tgharness.core.operations import OPERATIONS
+from tgharness.core.policy import check_command
+
+
+class Discovery(unittest.TestCase):
+    def setUp(self):
+        self.root = build_parser()
+
+    def test_canonical_examples_round_trip(self):
+        names = catalog()
+        for name, spec in OPERATIONS.items():
+            self.assertEqual(name.replace("_", "-") in names, spec.effect == "read")
+        for name, (mode, _) in names.items():
+            with self.subTest(name=name):
+                doc = schema(self.root, name)
+                contract = doc["input_schema"]
+                self.assertFalse(contract["additionalProperties"])
+                self.assertTrue(doc["output"])
+                items = examples(self.root, name)
+                self.assertTrue(items)
+                if mode == "read":
+                    check_command(name.replace("-", "_").replace(" ", "_"), agent=True)
+                for item in items:
+                    args = self.root.parse_args(item["argv"][1:])
+                    path = " ".join(filter(None, (args.command, getattr(args, "account_command", None))))
+                    self.assertEqual(path, name)
+                    self.assertTrue(args.agent and args.json)
+                    self.assertNotIn("version", _command_args(args)[1])
+                    self.assertLessEqual(set(contract["required"]), set(item["input"]))
+                    self.assertLessEqual(set(item["input"]), contract["properties"].keys())
+                    if mode == "reviewed_write":
+                        self.assertTrue(args.account and args.dry_run and not args.execute)
+
+    def test_all_leaf_options_are_in_the_contract(self):
+        for name in catalog():
+            node = self.root
+            for word in name.split():
+                node = next(a.choices[word] for a in node._actions if isinstance(a, argparse._SubParsersAction))
+            props = schema(self.root, name)["input_schema"]["properties"]
+            expected = {a.dest for a in node._actions if a.dest != "help"}
+            self.assertEqual({k for k, v in props.items() if v["x-cli-position"] != "global"}, expected, name)
+
+    def test_effects_and_constraints(self):
+        self.assertEqual(schema(self.root, "search-global")["input_schema"]["properties"]["scope"]["enum"],
+                         ["main", "archive", "all"])
+        for name in ("send", "upload"):
+            spec = schema(self.root, name)["input_schema"]
+            self.assertIn("account", spec["required"])
+            self.assertIn("allOf", spec)
+        self.assertNotIn("view", schema(self.root, "media-info")["input_schema"]["properties"])
+
+    def test_every_input_is_explained(self):
+        for name in catalog():
+            doc = schema(self.root, name)
+            for key, field in doc["input_schema"]["properties"].items():
+                self.assertTrue(field.get("description"), (name, key))
+        self.assertIn("rich_message", schema(self.root, "history")["fields"]["detail"])
+        self.assertNotIn("rich_message", schema(self.root, "history")["fields"]["brief"])

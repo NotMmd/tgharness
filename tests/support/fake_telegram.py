@@ -119,13 +119,13 @@ class OfflineClient:
             yield SimpleNamespace(chat=chat, is_pinned=pin, unread_messages_count=unread,
                                   unread_mark=cid == 21, unread_mentions_count=0, top_message=None)
 
-    async def get_chat(self, chat_id, *, force_full):
+    async def get_chat(self, chat_id, *, force_full=True):
         if chat_id == "@example" and Path("renamed").exists():
             return SimpleNamespace(id=-999)
         if chat_id == "@channel":
             from pyrogram import types as t, enums as e
             return t.Chat(id=-1001111111111, type=e.ChatType.CHANNEL, title="Test channel")
-        assert chat_id in ("@example", -1001234567890) and not force_full
+        assert chat_id in ("@example", -1001234567890)
         return rich_message(42).chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):

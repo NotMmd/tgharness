@@ -52,3 +52,59 @@ class DiscoveryCLI(OfflineCase):
             output = self.pipe(b"hi", *flags, "--dry-run", code=2)
             self.assertNotIn("PRIVATE", str(output))
         self.assertFalse(self.config.exists())
+
+    def test_schema_and_examples_without_credentials(self):
+        self.config.write_text("telegram: [PRIVATE_BROKEN")
+        self.socket.touch()
+        doc = self.invoke("--agent", "--json", "schema", "history")["data"]
+        self.assertEqual(doc["input_schema"]["properties"]["limit"]["maximum"], 1000)
+        self.assertEqual(doc["input_schema"]["required"], ["chat_id"])
+        self.assertEqual(doc["effect"], "read")
+        self.assertIn("cursor", doc["input_schema"]["properties"])
+        self.assertEqual(self.invoke("schema", "account", "status")["data"]["name"], "account status")
+        self.assertEqual(self.invoke("schema", "account status")["data"]["name"], "account status")
+        examples = self.invoke("--agent", "--json", "examples", "send")["data"]
+        self.assertTrue(any("--text-stdin" in ex["argv"] and ex.get("stdin") for ex in examples))
+        self.assertTrue(all("--dry-run" in ex["argv"] and "--execute" not in ex["argv"] for ex in examples))
+        denied = self.invoke("--json", "schema", "python", code=1)
+        self.assertEqual(denied["error"]["code"], "UNKNOWN_COMMAND")
+        self.assertNotIn("PRIVATE_BROKEN", str(denied))
+        self.assertFalse(list(self.home.rglob("*.session*")))
+
+    def test_json_help_version_and_repair(self):
+        for args in [("--help",), ("--version",), ("send", "--help")]:
+            result = self.invoke("--json", "--request-id", "local", *args)
+            self.assertEqual(result["meta"]["request_id"], "local")
+            self.assertEqual(result["meta"]["transport"], "local")
+        err = self.invoke("--json", "history", "PRIVATE", "--limit", "PRIVATE", code=2)["error"]
+        self.assertNotIn("PRIVATE", str(err))
+        self.assertIn("examples history", err["next_action"])
+        err = self.invoke("--json", "send", "@example", "PRIVATE", "--text-stdin", code=2)["error"]
+        self.assertIn("examples send", err["next_action"])
+        self.assertNotIn("PRIVATE", str(err))
+
+    def test_examples_execute_without_writes(self):
+        from tgharness.cli import build_parser
+        from tgharness.core.discovery import catalog, examples
+        self.configure()
+        outbox = self.home / "outbox"
+        outbox.mkdir()
+        (outbox / "report.pdf").write_bytes(b"offline file")
+        key = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")["data"]["plan_id"]
+        self.start_server()
+        parser = build_parser()
+        for name in catalog():
+            for item in examples(parser, name):
+                with self.subTest(command=name):
+                    argv = item["argv"][1:]
+                    if name == "receipt":
+                        argv[-1] = key  # substitute the pending plan in this private test config
+                    if "stdin" in item:
+                        self.options["stdin"] = None
+                        self.options["input"] = item["stdin"]
+                    try:
+                        self.assertTrue(self.invoke(*argv)["ok"])
+                    finally:
+                        self.options.pop("input", None)
+                        self.options["stdin"] = subprocess.DEVNULL
+        self.assertFalse((self.home / "writes").exists())

@@ -56,22 +56,54 @@ def _account_list(value: str) -> list[str]:
     return list(dict.fromkeys(items))
 
 
+def _early_request_id():
+    # Help, version and parse errors exit before argparse returns a namespace.
+    for index, arg in enumerate(sys.argv[1:], 1):
+        if arg == "--":
+            break
+        if arg == "--request-id" and index + 1 < len(sys.argv):
+            return sys.argv[index + 1]
+        if arg.startswith("--request-id="):
+            return arg.partition("=")[2]
+    return None
+
+
+def _info(operation, data):
+    print(dumps(envelope(data, request_id=_early_request_id(),
+                         meta={"operation": operation, "transport": "local"}), pretty=False))
+
+
+class VersionAction(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if "--json" in sys.argv[1:]:
+            _info("version", {"name": "tgharness", "version": __version__})
+        else:
+            print(f"tgharness {__version__}")
+        parser.exit()
+
+
 class CLIParser(argparse.ArgumentParser):
+    def print_help(self, file=None):
+        if "--json" not in sys.argv[1:]:
+            return super().print_help(file)
+        _info("help", {"usage": self.format_help(), "discovery": "tgharness --agent --json commands"})
+
     def error(self, message):
         if "--json" not in sys.argv[1:]:
             return super().error(message)
         option = re.match(r"argument (--[a-z0-9-]+):", message)
         label = option[1] if option else "command or arguments"
-        error = HarnessError("INVALID_ARGUMENT", f"Invalid {label}.", "Check the command's --help.")
-        request_id = None
-        for index, arg in enumerate(sys.argv[1:], 1):
-            if arg == "--request-id" and index + 1 < len(sys.argv):
-                request_id = sys.argv[index + 1]
-                break
-            if arg.startswith("--request-id="):
-                request_id = arg.partition("=")[2]
-                break
-        print(dumps(error_envelope(error, request_id=request_id, operation="parse"), pretty=False))
+        name = self.prog.partition(" ")[2]
+        # Use only static parser names and fixed hints, never echo a rejected value.
+        if label == "--text-stdin":
+            name = "send"
+        hint = "Run tgharness --agent --json commands."
+        if name in discovery.catalog():
+            hint = f"Run tgharness --agent --json examples {name}."
+        if label == "--text-stdin":
+            hint = "Pipe 1–4096 characters of nonblank UTF-8, without a text argument. " + hint
+        error = HarnessError("INVALID_ARGUMENT", f"Invalid {label}.", hint)
+        print(dumps(error_envelope(error, request_id=_early_request_id(), operation="parse"), pretty=False))
         self.exit(2)
 
 
@@ -86,7 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--view", choices=("brief", "detail"), help="select a message or chat view")
     parser.add_argument("--compact", action="store_true", help="emit compact JSON")
     parser.add_argument("--request-id", help="request ID to echo in the response envelope")
-    parser.add_argument("--version", action="version", version=f"tgharness {__version__}")
+    parser.add_argument("--version", nargs=0, action=VersionAction, default=argparse.SUPPRESS,
+                        help="show the installed CLI version")
     target = parser.add_mutually_exclusive_group()
     target.add_argument("--account", help="run the command as one configured tgharness account")
     target.add_argument("--accounts", type=_account_list, help="run as comma-separated configured accounts")
@@ -96,6 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name, help_text in (("approve", "review one pending plan in a private terminal"),
                             ("receipt", "look up plan status locally without resending")):
         sub.add_parser(name, help=help_text).add_argument("plan_id")
+    for name in ("schema", "examples"):
+        sub.add_parser(name, help=discovery.LOCAL[name]).add_argument("target", nargs="+", metavar="COMMAND")
     commands = sub.add_parser("commands", help="find agent commands locally, without a Telegram session")
     commands.add_argument("query", nargs="?", default="", help="filter by words in command name or purpose")
     commands.add_argument("--effect", choices=("local", "read", "reviewed_write"))
@@ -511,11 +546,13 @@ async def _diagnostics(namespace):
     return 0 if result["ok"] else 1
 
 
-async def _run(namespace: argparse.Namespace) -> int:
-    if namespace.command == "commands":
-        rows = discovery.commands(namespace.query, namespace.effect)
-        meta = {"operation": "commands", "transport": "local", "count": len(rows), "scope": "agent"}
-        print(dumps(envelope(rows, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
+async def _run(namespace: argparse.Namespace, parser=None) -> int:
+    if namespace.command in {"commands", "schema", "examples"}:
+        data = discovery.discover(parser or build_parser(), namespace)
+        meta = {"operation": namespace.command, "transport": "local", "scope": "agent", "contract_version": 1}
+        if isinstance(data, list):
+            meta["count"] = len(data)
+        print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
         return 0
     if namespace.command == "doctor" or getattr(namespace, "account_command", None) == "status":
         return await _diagnostics(namespace)
@@ -604,7 +641,7 @@ def main() -> None:
     if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):
         parser.error("--view is not supported for this command")
     try:
-        raise SystemExit(asyncio.run(_run(namespace)))
+        raise SystemExit(asyncio.run(_run(namespace, parser)))
     except KeyboardInterrupt:
         raise SystemExit(130)
     except Exception as exc:

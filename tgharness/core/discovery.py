@@ -1,8 +1,15 @@
 """Local CLI discovery. No registry entry is permission to invoke an operation."""
+import argparse
+import shlex
+
+from .errors import HarnessError
 from .operations import OPERATIONS
+from .views import BRIEF, DETAIL
 
 # Canonical command names, not raw Client methods or aliases.
 LOCAL = {
+    "schema": "Inspect one command’s inputs, limits and output before constructing arguments.",
+    "examples": "Get argument arrays and sample inputs for one command, without executing it.",
     "commands": "Find agent commands by keyword or effect, without logging in.",
     "doctor": "Inspect local readiness without checking live authorization.",
     "account status": "Inspect one account locally; --check verifies its identity online.",
@@ -40,3 +47,200 @@ def commands(query="", effect=None):
     return [{"name": name, "effect": mode, "summary": text}
             for name, (mode, text) in sorted(catalog().items())
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
+
+SAMPLES = {
+    "commands": ("commands search --effect read", "commands --effect reviewed_write"),
+    "schema": ("schema history", "schema account status"), "examples": ("examples send",),
+    "doctor": ("doctor",), "account status": ("account status work",),
+    "receipt": ("receipt 11111111111111111111111111111111",),
+    "me": ("me",), "account list": ("account list",),
+    "history": ("--view brief history @example --limit 10", "--view detail history @example --fields id,text,entities"),
+    "resolve": ("resolve https://t.me/example/42",),
+    "context": ("--view detail context https://t.me/example/7/42 --parents 2 --around 1",),
+    "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
+    "methods": ("methods history",), "describe": ("describe get_chat_history",),
+    "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "upload": ("upload @example report.pdf --caption Report --dry-run",),
+}
+RESULTS = {
+    "commands": "command[]", "schema": "command contract", "examples": "example[]", "doctor": "diagnostics",
+    "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
+    "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
+    "get-messages": "message or message[]", "get-chat": "chat", "methods": "method[]", "describe": "method",
+    "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
+}
+NOTES = {
+    "commands": "Filter by keyword before requesting an individual schema.",
+    "doctor": "Session files do not prove an active login. Use account status for one account.",
+    "schema": "This describes CLI inputs for a single account, not a permission grant or an MCP tool.",
+    "examples": "Use argv directly without shell interpolation. Replace sample aliases and IDs before use.",
+    "me": "Compare the numeric ID, not just the username. Do not disclose private profile data.",
+    "account list": "For a private readiness check prefer doctor. Do not expose local session paths.",
+    "methods": "Use commands for supported agent actions. This is library inspection only.",
+    "describe": "A method signature is not authorization to run it.",
+    "get-chat": "Use history for messages instead. Chat metadata can include private fields.",
+    "album": "Only visible members are included. This does not save files.",
+    "media-info": "Inspect size and protected-content status before requesting a file. This does not save files.",
+    "replies": "A channel discussion can have a different chat and root ID. Inspect meta.root.",
+    "thread": "For comments on a post, use replies instead of guessing a forum topic.",
+    "history": "Use brief for scanning and detail for links or formatting. Keep account, chat and filters fixed when paging.",
+    "context": "Use this instead of separate history calls for a link. Inspect meta.partial and data.unavailable for gaps.",
+    "resolve": "Use before acting on an unfamiliar link. Use context for surrounding messages.",
+    "account status": "A session file does not prove authorization. Only --check contacts Telegram; ask permission first.",
+    "receipt": "A timeout is not proof of failure. Check the original plan and destination instead of retrying.",
+    "send": "Use --text-stdin for multiline UTF-8; trailing newlines count. A preview never sends; approval expires in five minutes.",
+    "upload": "Use a basename staged in outbox beside the config, not a URL or path. Verification checks document metadata, not remote bytes.",
+    "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
+    "search-global": "Prefer search for a single chat. Pair each message ID with its chat ID.",
+    "get-messages": "Prefer context for an unfamiliar link. Message IDs are scoped to a chat.",
+    "dialogs": "Use folder to limit scope. Check meta for incomplete scans.",
+}
+BOUNDS = {"parents": (0, 8), "around": (0, 10), "scan_limit": (1, 2000), "max_bytes": (2, 1048576)}
+HELP = {
+    "effect": "Local by default, Telegram reads, or actions requiring a reviewed plan.",
+    "name": "Exact configured account alias, not a Telegram username.",
+    "min_id": "Exclude message IDs at or below this bound; zero disables it.",
+    "max_id": "Exclude message IDs at or above this bound; zero disables it.",
+    "reverse": "Return older messages first.", "scheduled": "Read scheduled messages; cannot resume with a cursor.",
+    "replies": "Depth of nested replies to fetch. Use zero to request only the target.",
+    "method": "Exact public Client method name, for example get_chat_history.",
+    "disable_notification": "Use --silent for a notification without sound.",
+    "caption": "Optional plain text caption; at most 1024 characters.",
+    "query": "Search terms for this scope. Telegram controls matching.",
+    "topic_id": "The selected forum's topic ID, not the chat ID.",
+    "scope": "Required search scope: main, archived chats, or both.",
+    "media": "Restrict Telegram search to one server-supported filter.",
+    "folder": "Select the main list, the archive, or both.",
+    "chat_type": "Return only this type of chat.", "pinned_only": "Return only dialogs pinned in the selected folder.",
+    "chat_id": "A chat ID as a decimal string or @username. Do not infer it from a display name.",
+    "message_id": "Message ID within this chat.", "message_ids": "One ID, comma-separated IDs or a JSON array as one CLI argument.",
+    "link": "Telegram message URL, e.g. https://t.me/example/42.",
+    "topic": "Forum topic ID within the selected chat.", "reply_to_message_id": "Message ID in this destination and topic.",
+    "file": "Staged basename only, 1 byte to 16 MiB.", "plan_id": "Plan identifier returned by --dry-run.",
+    "account": "Configured sender alias, not a numeric Telegram ID.",
+    "view": "Use brief to scan or detail for message formatting and links.",
+    "limit": "Maximum items in this page. Inspect meta.has_more before continuing.",
+    "target": "Canonical name from commands. Use a space for nested commands.",
+    "check": "Verify the selected identity online, only with permission.",
+}
+
+
+def _parser(root, name):
+    # One adapter for argparse internals; tested against every advertised command.
+    for word in name.split():
+        sub = next(a for a in root._actions if isinstance(a, argparse._SubParsersAction))
+        root = sub.choices[word]
+    return root
+
+
+def _arguments(root, name):
+    spec = OPERATIONS.get(name.replace("-", "_"))
+    global_keys = set()
+    if name not in LOCAL and name != "account list":
+        global_keys.add("account")
+    if name in {"context", "history"} or (spec and spec.views):
+        global_keys.add("view")
+    for action in root._actions:
+        if action.dest in global_keys:
+            yield action, "global"
+    for action in _parser(root, name)._actions:
+        if action.dest != "help":
+            yield action, "option" if action.option_strings else "positional"
+
+
+def _field(action, position, name):
+    key = action.dest
+    kind = "boolean" if action.nargs == 0 else "integer" if action.type is int else "string"
+    prop = {"type": kind, "x-cli-position": position}
+    if action.option_strings:
+        prop["x-cli-flag"] = action.option_strings[0]
+    if action.choices:
+        prop["enum"] = list(action.choices)
+    if key in {"dry_run", "text_stdin"}:
+        prop["const"] = True
+    elif action.default is not None:
+        prop["default"] = action.default
+    if key in BOUNDS:
+        prop["minimum"], prop["maximum"] = BOUNDS[key]
+    if key == "limit":
+        prop.update(minimum=1, maximum=1000 if name == "history" else 100)
+    if key in {"topic", "topic_id", "message_id", "reply_to_message_id"}:
+        prop["minimum"] = 1
+    if key in {"plan_id", "execute"}:
+        prop["pattern"] = "^[0-9a-f]{32}$"
+    if key == "text":
+        prop.update(minLength=1, maxLength=4096, pattern=r"\S")
+    if key == "caption":
+        prop["maxLength"] = 1024
+    if kind == "string" and (action.required or key == "account") and action.default != "":
+        prop["minLength"] = 1
+    if action.help or key in HELP:
+        prop["description"] = action.help or HELP[key]
+    return prop
+
+
+def _either(a, b):
+    return {"oneOf": [{"required": [a]}, {"required": [b]}]}
+
+
+def schema(root, name):
+    mode, summary = catalog()[name]
+    spec = OPERATIONS.get(name.replace("-", "_"))
+    props, required = {}, []
+    for action, position in _arguments(root, name):
+        props[action.dest] = _field(action, position, name)
+        if action.required or (name in WRITES and action.dest == "account"):
+            required.append(action.dest)
+    inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
+              "properties": props, "required": required, "additionalProperties": False}
+    if name in WRITES:
+        inputs["allOf"] = [_either("dry_run", "execute")]
+        if name == "send":
+            inputs["allOf"].append(_either("text", "text_stdin"))
+    extra = {}
+    if name == "history":
+        inputs["dependentRequired"] = {"fields": ["view"], "max_bytes": ["view"]}
+        inputs["not"] = {"required": ["cursor", "scheduled"], "properties": {"scheduled": {"const": True}}}
+        extra["fields"] = {"brief": sorted(BRIEF), "detail": sorted(DETAIL)}
+    output = spec.output if spec else RESULTS[name]
+    caveat = NOTES.get(name, "")
+    if "cursor" in props:
+        caveat += " Continue only with meta.next_cursor from the same scope."
+    return {"name": name, "effect": mode, "description": f"{summary.rstrip('.')}. Returns {output}. {caveat}".strip(),
+            **extra, "input_schema": inputs, "output": output, "examples_command": "tgharness --agent --json examples " + name}
+
+
+def examples(root, name):
+    spec = OPERATIONS.get(name.replace("-", "_"))
+    recipes = (spec.example,) if spec else SAMPLES[name]
+    results = []
+    for recipe in recipes:
+        argv = ["--agent", "--json"]
+        if name not in LOCAL and name != "account list":
+            argv.extend(["--account", "work"])
+        argv.extend(shlex.split(recipe))
+        parsed = root.parse_args(argv)
+        values = {}
+        for action, _ in _arguments(root, name):
+            value = getattr(parsed, action.dest)
+            if value is None or value is False or (value == action.default and not action.required):
+                continue
+            if isinstance(value, list):
+                value = (" " if action.dest == "target" else ",").join(map(str, value))
+            elif action.type is not int and type(value) is int:
+                value = str(value)
+            values[action.dest] = value
+        item = {"argv": ["tgharness", *argv], "input": values}
+        if values.get("text_stdin"):
+            item["stdin"] = "سلام\nگزارش آماده‌ست"
+        results.append(item)
+    return results
+
+
+def discover(root, args):
+    if args.command == "commands":
+        return commands(args.query, args.effect)
+    name = " ".join(args.target)
+    if name not in catalog():
+        raise HarnessError("UNKNOWN_COMMAND", "Not an agent command.", "Run tgharness --agent --json commands.")
+    return schema(root, name) if args.command == "schema" else examples(root, name)

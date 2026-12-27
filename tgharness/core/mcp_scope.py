@@ -5,7 +5,7 @@ from .errors import HarnessError
 # Deliberate allowlist, independent of CLI visibility and future registrations.
 READS = ("identity", "dialogs", "inbox", "unread", "chat", "resolve", "inspect", "context", "history", "messages",
          "search", "search_global", "mentions", "pinned", "topics", "thread", "replies",
-         "media_info", "album", "probe_message")
+         "media_info", "album", "probe_message", "profile", "permissions", "members")
 
 
 def denied():

@@ -129,7 +129,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
         if key == "search_global" and not any("*" in ids for ids in scope.values()):
             continue
         inputs, text = inputs_for(parser, key)
-        single = {"resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat"}
+        single = {"resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
     from .core.discovery import change_modes
     inputs, _ = inputs_for(parser, "changes")

@@ -44,6 +44,8 @@ All Telegram operations require `account`. Start with `tg_accounts`, then `tg_id
 
 - **Local:** `tg_status` checks socket metadata and write mode. `tg_accounts` lists enabled aliases within grants; it does not prove a live session.
 - **Find a conversation:** `tg_dialogs`, `tg_unread`, `tg_chat`. Dialogs are filtered before pagination. An incomplete scan is not evidence that a chat is absent.
+- **Check identity or rights:** `tg_profile` returns visible identity fields; `tg_permissions` checks only the selected account's role and reported rights, not user approval. Missing flags are unknown.
+- **List visible members:** `tg_members` takes `limit` (1–100) and an optional `cursor`. Pass `account` and the granted numeric `chat_id` as strings for all three tools. They also work in `tg_batch` when enabled. Reading a roster does not grant profile access to each member. Check `meta.partial` and `meta.visibility`: denied or limited views do not establish that a group is empty.
 - **Read:** `tg_context` resolves a message link, its reply chain and neighbors in one operation. `tg_inspect` accepts a message link as `ref` for just the target. `tg_resolve` checks a destination without returning the body. A public link is resolved to a numeric peer before reading the message. `tg_history` pages a chat; `tg_messages` fetches 1–20 exact IDs in order. `tg_probe_message` checks visibility, not deletion.
 - **Find content:** `tg_search` supports sender, date, media and topic filters. `tg_search_global` requires a wildcard on the **selected account** and an explicit folder scope. `tg_mentions` and `tg_pinned` are chat-specific.
 - **Discussions:** `tg_topics`, `tg_thread`, `tg_replies`. For linked channel comments the discussion chat must also be allowed.

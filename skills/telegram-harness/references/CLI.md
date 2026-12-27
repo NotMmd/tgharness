@@ -218,6 +218,19 @@ tgharness --agent --json --account work changes -1001234567890 --consumer monito
 
 Pipe a single UTF-8 JSON object (at most 64 KiB) to `tgharness --agent --json --account work batch`. Use `examples batch` for the exact `stdin` string and `schema batch` for operation names. Example: `{"requests":[{"id":"a","op":"history","args":{"chat_id":"@example","limit":2}},{"id":"b","op":"unread","args":{"limit":3}}]}`. Numeric chat IDs are strings; CLI also accepts `@username`. Each read pays its own cost. No local overrides, writes, downloads or nested calls. Keep dependent reads separate.
 
+### Profiles and permissions
+
+```bash
+tgharness --agent --json --account work profile @person
+tgharness --agent --json --account work permissions @example
+tgharness --agent --json --account work members @example --limit 20
+tgharness --agent --json --account work members @example --limit 20 --cursor "$cursor"
+```
+
+Use a numeric peer ID or `@username`, not a phone number or invite URL. `permissions` and `members` require a group or channel. For a self check use `permissions`, not a roster scan. In `--agent` mode, `me` and `get-chat` also limit output to identity fields. Do not use operator mode to obtain extra profile fields.
+
+`members` defaults to 20 rows (1–100). Pass the exact `meta.next_cursor` on the same account and chat. Each request rechecks the ordered prefix, up to 1,000 rows, so deeper pages cost more. Channel participant requests use chunks of at most 200; basic groups return a single roster before local slicing. On `INVALID_CURSOR`, restart without a cursor rather than stitching together different lists. Stop when there is no cursor, even if the result is partial.
+
 ### History and message retrieval
 
 ```bash

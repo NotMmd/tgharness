@@ -95,6 +95,45 @@ async def native_message(mid=60, *, header=None):
                                       users={55: user}, chats={}, replies=0)
 
 
+def roster_reply(query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    r = raw.types
+    denied = Path("deny-roster").exists()
+    users = [r.User(id=i, first_name=name, phone="PRIVATE_PHONE", access_hash=1234)
+             for i, name in enumerate("ABC", 11)]
+    if isinstance(query, raw.functions.messages.GetFullChat):
+        assert query.chat_id == 77
+        group = r.ChatParticipantsForbidden(chat_id=77) if denied else r.ChatParticipants(
+            chat_id=77, participants=[r.ChatParticipant(user_id=11, inviter_id=99, date=1)], version=1)
+        full = r.ChatFull(id=77, about="PRIVATE", participants=group, notify_settings=r.PeerNotifySettings())
+        result = r.messages.ChatFull(full_chat=full, chats=[], users=users)
+    else:
+        assert query.channel.channel_id == 1234567890
+        if isinstance(query, raw.functions.channels.GetFullChannel):
+            full = r.ChannelFull(id=1234567890, about="PRIVATE", can_view_participants=not denied,
+                                 participants_hidden=Path("hidden-roster").exists(), read_inbox_max_id=0,
+                                 participants_count=50 if Path("short-roster").exists() else None,
+                                 read_outbox_max_id=0, unread_count=0, chat_photo=r.PhotoEmpty(id=1),
+                                 notify_settings=r.PeerNotifySettings(), bot_info=[], pts=1)
+            result = r.messages.ChatFull(full_chat=full, chats=[], users=[])
+        else:
+            assert isinstance(query.filter, r.ChannelParticipantsRecent) and 1 <= query.limit <= 200
+            with Path("roster").open("a") as log:
+                print(query.offset, query.limit, file=log)
+            rows = [r.ChannelParticipantCreator(user_id=11, admin_rights=r.ChatAdminRights()),
+                    r.ChannelParticipantAdmin(user_id=12, promoted_by=11, date=1, admin_rights=r.ChatAdminRights()),
+                    r.ChannelParticipant(user_id=13, date=1)]
+            if Path("reorder").exists():
+                rows.reverse()
+            if Path("empty-roster").exists():
+                rows = []
+            result = r.channels.ChannelParticipants(count=len(rows), chats=[], users=users[::-1],
+                                                    participants=rows[query.offset:query.offset + query.limit])
+    return TLObject.read(BytesIO(result.write()))
+
+
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
@@ -112,6 +151,8 @@ class OfflineClient:
         if Path("revoked").exists():
             raise type("SessionRevoked", (Exception,), {})("internal failure")
         user = SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
+        if Path("private-user").exists():
+            user.phone_number = "PRIVATE_PHONE"
         if Path("premium").exists():
             user.is_premium = True
         return user
@@ -143,6 +184,8 @@ class OfflineClient:
 
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
+        if chat_id == -77:
+            return raw.types.InputPeerChat(chat_id=77)
         assert chat_id == -1001234567890
         return raw.types.InputPeerChannel(channel_id=1234567890, access_hash=1)
 
@@ -150,6 +193,9 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.GetFullChat, raw.functions.channels.GetFullChannel,
+                              raw.functions.channels.GetParticipants)):
+            return roster_reply(query)
         if isinstance(query, raw.functions.messages.GetHistory) and isinstance(query.peer, raw.types.InputPeerChannel):
             from io import BytesIO
             from pyrogram.raw.core import TLObject
@@ -182,7 +228,28 @@ class OfflineClient:
             yield SimpleNamespace(chat=chat, is_pinned=pin, unread_messages_count=unread,
                                   unread_mark=cid == 21, unread_mentions_count=0, top_message=None)
 
+    async def get_chat_member(self, chat_id, user_id):
+        import inspect
+        from pyrogram import Client, types as t, enums as e, errors
+        inspect.signature(Client.get_chat_member).bind(self, chat_id, user_id)
+        assert chat_id == -1001234567890 and user_id == (await self.get_me()).id
+        if Path("not-member").exists():
+            raise errors.UserNotParticipant()
+        user = t.User(id=999 if Path("wrong-self").exists() else user_id, phone_number="PRIVATE_PHONE")
+        if Path("restricted").exists():
+            return t.ChatMember(user=user, status=e.ChatMemberStatus.RESTRICTED, is_member=True,
+                                permissions=t.ChatPermissions(can_send_messages=False))
+        return t.ChatMember(user=user, status=e.ChatMemberStatus.ADMINISTRATOR, promoted_by=user,
+                            privileges=t.ChatPrivileges(can_pin_messages=True))
+
     async def get_chat(self, chat_id, *, force_full=True):
+        if chat_id == -77:
+            from pyrogram import types as t, enums as e
+            return t.Chat(id=-77, type=e.ChatType.GROUP, title="Basic")
+        if chat_id in ("@person", 73):
+            from pyrogram import types as t, enums as e
+            return t.Chat(id=73, type=e.ChatType.PRIVATE, first_name="مینا", username="person",
+                          is_verified=True, bio="PRIVATE_BIO", invite_link="PRIVATE_INVITE")
         if chat_id == "@example" and Path("renamed").exists():
             return SimpleNamespace(id=-999)
         if chat_id in ("@channel", -1001111111111):

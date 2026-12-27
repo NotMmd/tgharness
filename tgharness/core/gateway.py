@@ -245,6 +245,10 @@ async def dispatch(app: Any, command: str, args: dict | None = None, *, request_
 
 
 async def dispatch_convenience(app: Any, command: str, args: dict, *, account: str | None = None) -> tuple[Any, dict]:
+    if command in {"me", "get_chat"} and args.get("_safe_profile"):
+        from ..operations.permissions import _chat, profile_fields
+        obj = await app.get_me() if command == "me" else await _chat(app, args["chat_id"])
+        return dict(profile_fields(obj), id=obj.id), {}  # Legacy numeric ID, safe projection.
     if command == "me":
         return await app.get_me(), {}
     from .operations import OPERATIONS

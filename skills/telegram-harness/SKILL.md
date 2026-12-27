@@ -114,6 +114,10 @@ For “what needs my attention?” use `inbox` / `tg_inbox`. Check `latest`, `ea
 
 For recurring reads use `changes` / `tg_changes` with a stable consumer and explicit start (`from_now` or `backfill`). Process the whole page, deduplicate by `ref`, then save `meta.next_cursor`. With opt-in `since_last` send `meta.ack` separately instead, even on empty filtered pages. For earlier edits, reactions or replies use a managed `recheck` window (1–32), keep it on ACK, and process `meta.updates` even on empty pages. Check `meta.partial` and `meta.coverage`; unavailable does not mean deleted. Never ACK on partial processing. See [incremental reads](references/CLI.md#incremental-reads).
 
+## Profiles and permissions
+
+Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
+
 ## Find a command
 
 If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.

@@ -547,3 +547,24 @@ class Wire(OfflineCase):
             self.assertTrue(result["ok"], result)
         self.assertFalse((self.home / "writes").exists())
         self.assertFalse((self.home / "streams").exists())
+
+    def test_permissions_and_members_use_only_granted_peers(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--allow", "work:73")
+        for op in ("profile", "permissions", "members"):
+            denied = self.tool(op, account="work", chat_id="-77")
+            self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "roster").exists())
+        rows = [{"op": op, "id": op, "args": {"chat_id": "73" if op == "profile" else CHAT}}
+                for op in ("profile", "permissions", "members")]
+        rows[-1]["args"]["limit"] = 1
+        result = self.tool("batch", account="work", requests=rows)
+        self.assertNotIn("PRIVATE", str(result))
+        for request, item in zip(rows, result["data"], strict=True):
+            self.assertTrue(item["ok"], item)
+            single = self.tool(request["op"], account="work", **request["args"])
+            self.assertEqual(item["data"], single["data"])
+        self.assertTrue(single["meta"]["has_more"])
+        self.assertFalse((self.home / "writes").exists())

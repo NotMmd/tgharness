@@ -318,6 +318,18 @@ tgharness account photos work --limit 5 --download
 
 A vision-capable local agent can then open the returned image path when it actually needs to inspect the account's profile photo. Photos are not downloaded by default. The same `--account`, `--accounts`, and `--all-accounts` selectors also work with `account info` and `account photos` when no positional account name is supplied.
 
+## Check who you are and what you can do
+
+```bash
+tgharness --agent --json --account work profile @example
+tgharness --agent --json --account work permissions @example
+tgharness --agent --json --account work members @example --limit 20
+```
+
+Use `profile` for visible identity and badges, `permissions` for the selected account's role and reported rights in a group or channel. Checking whether the account can pin a message does not require paging through members. An absent flag means unknown, and a Telegram permission is not approval to act.
+
+Use `members` only when you need the visible roster. `ACCESS_DENIED` means the list is unavailable, not empty. If `meta.partial` is true, do not report a complete membership count. See [member pagination](skills/telegram-harness/references/CLI.md#profiles-and-permissions).
+
 ## Reading a conversation
 
 Use explicit accounts and start with a small view. These illustrative links are not invitations to join chats.

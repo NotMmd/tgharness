@@ -177,3 +177,9 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(limits.cost("mcp_read", {"op": "resolve", "inputs": {"link": link}}), 4)
         self.assertEqual(limits.cost("inspect", {"ref": link}), 5)
         self.assertEqual(limits.cost("context", {"link": link, "bundle": True, "parents": 2}), 8)
+
+    def test_member_page_cost(self):
+        self.assertEqual(limits.cost("permissions", {}), 3)
+        self.assertEqual(limits.cost("members", {"limit": 100}), 3)
+        self.assertEqual(limits.cost("mcp_read", {"op": "members", "inputs": {"limit": 100, "cursor": "p1.200.abc"}}), 4)
+        self.assertEqual(limits.cost("members", {"cursor": "p1.975.abc", "limit": 50}), 7)

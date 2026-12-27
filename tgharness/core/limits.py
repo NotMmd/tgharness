@@ -148,6 +148,11 @@ def cost(command, args):
     comment = isinstance(link, str) and "?comment=" in link
     if command == "resolve":
         return 4 if comment else 2
+    if command == "permissions":
+        return 3  # chat, current identity, member record
+    if command == "members":
+        from ..operations.pages import window
+        return 2 + math.ceil(window(args) / 200)  # chat, visibility, bounded participant pages
     if command == "context" and args.get("bundle"):
         # Resolve chat + target, one shared ID window, one topic and bounded ancestors.
         depth = args.get("parents", 2)

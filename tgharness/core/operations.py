@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.permissions import members, permissions, profile
 from ..operations.changes import changes
 from ..operations.dialogs import list_dialogs
 from ..operations.inbox import inbox
@@ -78,6 +79,12 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "members": Operation("page visible group or channel members; check visibility and partial before drawing conclusions",
+                         members, CHAT + PAGE, "visible_member[]", "members @example --limit 2", views=False),
+    "permissions": Operation("check the selected account's role and reported admin or member rights",
+                             permissions, CHAT, "own_permissions", "permissions @example", views=False),
+    "profile": Operation("read visible user, bot or chat identity and verification flags without contact details",
+                         profile, CHAT, "profile", "profile @example", views=False),
     "inbox": Operation("rank unread chats with latest activity and evidence for direct mentions and replies",
                        inbox, INBOX, "inbox_chat[]", "inbox --limit 5 --rpc-limit 3"),
     "changes": Operation("poll new messages oldest first; optionally recheck earlier ones for changes", changes, CHANGES,

@@ -662,6 +662,8 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         return await _run_account_command(namespace)
 
     command, args = _command_args(namespace)
+    if namespace.agent and command in {"me", "get_chat"}:
+        args["_safe_profile"] = True
     if args.pop("dry_run", False) or args.get("execute") is not None:
         args["operation"] = command
         command = "agent_write"

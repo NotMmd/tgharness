@@ -98,3 +98,11 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                             await send_ipc_command(op, args, request_id="link")
                         self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                         self.assertEqual(received[-1], "scoped.links.v1." + op)
+
+                    for op, args in [("me", {"_safe_profile": True}), ("get_chat", {"_safe_profile": True}),
+                                     ("profile", {}), ("mcp_read", {"op": "permissions"}),
+                                     ("batch", {"requests": [{"op": "resolve"}, {"op": "members"}]})]:
+                        with self.assertRaises(HarnessError) as err:
+                            await send_ipc_command(op, args, request_id="profile")
+                        self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.permissions.v1." + op)

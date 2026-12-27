@@ -57,7 +57,7 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
     def unavailable(role, exc, mid=None):
         error = public_error(exc, "context")
         missing.append(present(role=role, id=sid(mid), code=error["code"], retry_after=error.get("retry_after")))
-        return error["code"] in {"FLOOD_WAIT", "ACCESS_DENIED", "AUTH_REQUIRED", "NETWORK_ERROR"}
+        return error["code"] in {"FLOOD_WAIT", "FLOOD_PREMIUM_WAIT", "ACCESS_DENIED", "AUTH_REQUIRED", "NETWORK_ERROR"}
 
     data = {"chat": location["chat"], "target": render(target), "parents": [], "before": [], "after": [],
             "senders": people, "unavailable": missing}
@@ -98,4 +98,8 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
             stop = unavailable(side, exc)
         if not newer:
             data[side].reverse()
-    return data, {"view": view, "partial": bool(missing)}
+    meta = {"view": view, "partial": bool(missing)}
+    for gap in missing:
+        if gap["code"] in {"FLOOD_WAIT", "FLOOD_PREMIUM_WAIT"} and gap.get("retry_after"):
+            meta["telegram_wait_seconds"] = gap["retry_after"]
+    return data, meta

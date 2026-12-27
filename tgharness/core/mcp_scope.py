@@ -45,6 +45,10 @@ async def scoped_read(app, request, account):
     if op not in {"dialogs", "unread", "search_global"}:
         chat = args["chat_id"]
         check_chat(chat, allowed)
+        if isinstance(chat, str):  # CLI batch @username under the operator scope
+            chat = (await checked_chat(app, chat)).id
+            check_chat(chat, allowed)
+            args = dict(args, chat_id=chat)
         if op == "chat":
             obj = await checked_chat(app, chat)
             return dict(peer(obj), type=obj.type.name.lower(), is_forum=bool(obj.is_forum)), {}

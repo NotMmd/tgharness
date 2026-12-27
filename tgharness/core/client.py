@@ -64,7 +64,7 @@ async def start_authorized_client(
         if callable(initialize):
             await initialize()
         return app
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         if connected:
             try:
                 await app.disconnect()

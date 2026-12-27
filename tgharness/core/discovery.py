@@ -20,6 +20,7 @@ LOCAL = {
     "receipt": "Look up a local plan after an uncertain result. Never resends.",
 }
 READS = {
+    "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
     "me": "Get the current Telegram identity, not the account registry.",
     "account list": "List configured accounts and runtime state, not proof of authorization.",
     "history": "Read a chronological or newest-first page from one chat.",
@@ -53,6 +54,7 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "batch": ("batch",),
     "limits": ("limits",), "limits-set": ("limits-set --read 30 --write 10",),
     "commands": ("commands search --effect read", "commands --effect reviewed_write"),
     "schema": ("schema history", "schema account status"), "examples": ("examples send",),
@@ -69,6 +71,7 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "batch": "ordered item envelopes",
     "limits": "local rate status", "limits-set": "updated local rate status",
     "commands": "command[]", "schema": "command contract", "examples": "example[]", "doctor": "diagnostics",
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
@@ -77,6 +80,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "batch": 'Pipe {"requests":[{"id":"a","op":"identity"}]}. Omit account inside items. Check every item before retrying.',
     "commands": "Filter by keyword before requesting an individual schema.",
     "doctor": "Session files do not prove an active login. Use account status for one account.",
     "schema": "This describes CLI inputs for a single account, not a permission grant or an MCP tool.",
@@ -146,7 +150,8 @@ def _arguments(root, name):
     global_keys = set()
     if name not in LOCAL and name != "account list":
         global_keys.add("account")
-        global_keys.add("no_rate_limit")
+        if name != "batch":
+            global_keys.add("no_rate_limit")
     if name in LIMIT_COMMANDS:
         global_keys.add("account")
     if name == "account status":
@@ -206,6 +211,10 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "batch":
+        from .batch import request_schema
+        props["requests"] = dict(request_schema(), **{"x-cli-position": "stdin"})
+        required.extend(["account", "requests"])
     if name.replace("-", "_") in ADDRESS_OPS:
         # CLI accepts one address or two positional arguments, never both.
         inputs["if"] = {"properties": {"chat_id": {"pattern": r"^(?:m1:|(?:https://)?t\.me/)"}}}
@@ -258,6 +267,11 @@ def examples(root, name):
                 value = str(value)
             values[action.dest] = value
         item = {"argv": ["tgharness", *argv], "input": values}
+        if name == "batch":
+            import json
+            values["requests"] = [{"id": "recent", "op": "history", "args": {"chat_id": "-1001234567890", "limit": 2}},
+                                  {"id": "pins", "op": "pinned", "args": {"chat_id": "-1001234567890", "limit": 1}}]
+            item["stdin"] = json.dumps({"requests": values["requests"]}, separators=(",", ":"))
         if values.get("text_stdin"):
             item["stdin"] = "سلام\nگزارش آماده‌ست"
         results.append(item)

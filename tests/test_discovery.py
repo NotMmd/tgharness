@@ -44,6 +44,9 @@ class Discovery(unittest.TestCase):
                 node = next(a.choices[word] for a in node._actions if isinstance(a, argparse._SubParsersAction))
             props = schema(self.root, name)["input_schema"]["properties"]
             expected = {a.dest for a in node._actions if a.dest != "help"}
+            if name == "batch":
+                self.assertEqual(props["requests"]["x-cli-position"], "stdin")
+                expected.add("requests")
             self.assertEqual({k for k, v in props.items() if v["x-cli-position"] != "global"}, expected, name)
 
     def test_effects_and_constraints(self):
@@ -62,3 +65,13 @@ class Discovery(unittest.TestCase):
                 self.assertTrue(field.get("description"), (name, key))
         self.assertIn("rich_message", schema(self.root, "history")["fields"]["detail"])
         self.assertNotIn("rich_message", schema(self.root, "history")["fields"]["brief"])
+
+
+    def test_batch_stdin(self):
+        import json
+        self.assertIn("batch", catalog())
+        contract = schema(self.root, "batch")["input_schema"]
+        self.assertEqual(set(contract["required"]), {"account", "requests"})
+        self.assertNotIn("no_rate_limit", contract["properties"])
+        example = examples(self.root, "batch")[0]
+        self.assertEqual(json.loads(example["stdin"])["requests"], example["input"]["requests"])

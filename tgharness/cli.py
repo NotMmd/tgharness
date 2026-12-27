@@ -99,6 +99,8 @@ class CLIParser(argparse.ArgumentParser):
         if label == "--text-stdin":
             name = "send"
         hint = "Run tgharness --agent --json commands."
+        if message.startswith("batch "):
+            name = "batch"
         if name in discovery.catalog():
             hint = f"Run tgharness --agent --json examples {name}."
         if label == "--text-stdin":
@@ -237,6 +239,7 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("--parents", type=int, default=2, help="reply depth (0-8)")
     context.add_argument("--around", type=int, default=2, help="messages to inspect per side (0-10)")
 
+    sub.add_parser("batch", help="pipe JSON {requests:[...]} for 1-8 independent reads on --account NAME")
     history = sub.add_parser("history", help="read chat history")
     history.add_argument("chat_id", type=_chat_id)
     history.add_argument("--limit", type=int, default=20)
@@ -696,6 +699,14 @@ def main() -> None:
             print("MCP stopped. Check the stdio transport and SDK installation.", file=sys.stderr)
             raise SystemExit(1) from None
         return
+    if namespace.command == "batch":
+        from .core import batch
+        if not namespace.account or namespace.no_rate_limit or sys.stdin.isatty():
+            parser.error("batch requires --account NAME and JSON on stdin; no limit override")
+        try:
+            namespace.requests = batch.parse(sys.stdin.buffer.read(batch.MAX_INPUT + 1))
+        except (ValueError, OSError, HarnessError, RecursionError):
+            parser.error("batch expects one UTF-8 JSON object up to 64 KiB with 1-8 uniquely named requests")
     if getattr(namespace, "text_stdin", False):
         if sys.stdin.isatty():
             parser.error("argument --text-stdin: pipe UTF-8 instead of using a terminal")

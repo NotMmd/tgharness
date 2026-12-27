@@ -12,6 +12,7 @@ class Compatibility(OfflineCase):
     def test_sdk_client(self):
         self.configure()
         self.start_server()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "8")
         for mode in ("2026-07-28", "legacy"):
             with self.subTest(mode=mode):
                 asyncio.run(self.connect(mode))
@@ -32,6 +33,11 @@ class Compatibility(OfflineCase):
             ref = await client.call_tool("tg_inspect", {"account": "work", "ref": "m1:202:-1001234567890:49:7"})
             self.assertFalse(ref.is_error)
             self.assertEqual(ref.structured_content["data"]["id"], "49")
+            group = await client.call_tool("tg_batch", {"account": "work", "requests": [
+                {"op": "identity", "id": "a"}, {"op": "history", "id": "b", "args": {"chat_id": "1"}}]})
+            self.assertFalse(group.is_error)
+            self.assertEqual(group.structured_content["data"][0]["data"]["id"], "202")
+            self.assertEqual(group.structured_content["data"][1]["error"]["code"], "ACCESS_DENIED")
             error = await client.call_tool("tg_history", {"account": "work", "chat_id": "1"})
             self.assertTrue(error.is_error)
             self.assertEqual(error.structured_content["error"]["code"], "ACCESS_DENIED")

@@ -128,6 +128,9 @@ def catalog(scope, writes, download_mib, manage_limits=False):
         inputs, text = inputs_for(parser, key)
         single = {"resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
+    inputs, _ = inputs_for(parser, "batch")
+    yield descriptor("batch", "Group 1–8 independent reads for one account. Use tool names without tg_. "
+                     "Check each item, not just the outer ok. No writes, downloads or nested batches.", inputs, "array")
     if download_mib:
         for key in DOWNLOADS:
             inputs, _ = inputs_for(parser, "media_info")
@@ -169,6 +172,12 @@ class Bridge:
             if not selected <= self.tools.keys():
                 raise ValueError("unknown or ungranted tool")
             self.tools = {k: v for k, v in self.tools.items() if k in selected}
+        self.batch_reads = [op for op in READS if "tg_" + op in self.tools]
+        if "tg_batch" in self.tools:
+            from .core.batch import request_schema
+            if not self.batch_reads:
+                raise ValueError("batch requires a granted read tool")
+            self.tools["tg_batch"].input_schema["properties"]["requests"] = request_schema(self.batch_reads)
         self.validators = {name: StrictValidator(tool.input_schema) for name, tool in self.tools.items()}
         self.listing = types.ListToolsResult(tools=list(self.tools.values()))
         self.slots = asyncio.Semaphore(2)
@@ -256,7 +265,22 @@ class Bridge:
             if socket_info(config.ipc_socket)["state"] != "present":
                 raise failure("IPC_UNAVAILABLE", "No safe daemon socket.",
                               "Have the operator check permissions and start tgharness serve.")
-            if op in DOWNLOADS:
+            if op == "batch":
+                from .core.batch import validate
+                validate(args["requests"])
+                rows = []
+                for row in args["requests"]:
+                    fields = row.get("args", {})
+                    ref = fields.get("ref")
+                    if isinstance(ref, str) and ref.startswith("msg_") and row["op"] in self.batch_reads:
+                        try:
+                            row = dict(row, args=dict(fields, ref=self.expand(account, ref)))
+                        except HarnessError:
+                            # Unexpanded shortcuts fail as REF_EXPIRED on that item only.
+                            pass
+                    rows.append(row)
+                command, wire = "mcp_batch", {"requests": rows, "allowed": allowed, "enabled": self.batch_reads}
+            elif op in DOWNLOADS:
                 args.setdefault("max_bytes", self.download_mib * 1024**2)
                 args["_allowed"] = allowed
                 command, wire = op, args

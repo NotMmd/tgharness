@@ -183,6 +183,10 @@ tgharness probe-message CHAT MESSAGE_ID
 
 `thread` validates a forum topic and lists messages under that topic, not a general chat history. `replies` reads a discussion, which may contain nested replies; `reply_to` identifies the direct parent. A channel post is `meta.source`, and its discussion-group anchor is `meta.root`. Use the chat and message ID together. `probe-message` can report `exists: null` for an unavailable message. A permission error is not evidence of deletion.
 
+### Independent reads on one account
+
+Pipe a single UTF-8 JSON object (at most 64 KiB) to `tgharness --agent --json --account work batch`. Use `examples batch` for the exact `stdin` string and `schema batch` for operation names. Example: `{"requests":[{"id":"a","op":"history","args":{"chat_id":"@example","limit":2}},{"id":"b","op":"unread","args":{"limit":3}}]}`. Numeric chat IDs are strings; CLI also accepts `@username`. Each read pays its own cost. No local overrides, writes, downloads or nested calls. Keep dependent reads separate.
+
 ### History and message retrieval
 
 ```bash

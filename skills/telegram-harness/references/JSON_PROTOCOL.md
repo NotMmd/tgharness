@@ -235,6 +235,10 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 - `DAEMON_OUTDATED` means the daemon did not recognize a scoped operation. Match the daemon to the client build before trying again. Do not open a second owner for the session.
 
 
+## Batch results
+
+`batch` and `tg_batch` keep up to eight reads in input order under `data`. Match each by its unique `id`. Outer success means at least one item succeeded, not that all data is complete. Check `meta.partial`, `meta.failure_count`, each item's `ok`, and its own `meta.next_cursor`. All failed items produce `BATCH_FAILED` with the array still available. Retry only eligible failed items after `retry_after`. Each item's `timeout_ms` includes queue time (50–30000, default 10000); `max_bytes` bounds its compact success JSON (1024–131072, default 32768). Put both outside `args`.
+
 ## Message addresses
 
 Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` rows have no extra address by default. Add `--refs` to unscheduled history to get a `ref` per row. A portable `m1:account_id:chat_id:message_id[:topic_id]` is readable and contains identifiers, not authorization. Pass it unchanged instead of `CHAT MESSAGE_ID` to `inspect`, `media-info`, `replies` or `album`. A message link works too. Do not combine addressing styles. On `REF_ACCOUNT_MISMATCH` or `TOPIC_MISMATCH` stop and verify the target. On `REF_EXPIRED`, recover the original address; `msg_` shortcuts only work in their originating MCP bridge.

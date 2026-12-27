@@ -310,3 +310,27 @@ class Wire(OfflineCase):
         self.assertEqual(len(big["structuredContent"]["data"][0]["text"]), 70000)
         self.assertLess(len(big["content"][0]["text"]), 4096)
         self.assertIn("structuredContent", big["content"][0]["text"])
+
+
+    def test_batch_enforces_selected_tools_and_chats(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--tools", "tg_batch,tg_history,tg_inspect")
+        page = self.tool("history", account="work", chat_id=CHAT, limit=1, short_refs=True)
+        ref = page["data"][0]["ref"]
+        rows = [{"id": "one", "op": "inspect", "args": {"ref": ref}},
+                {"id": "hidden", "op": "identity"},
+                {"id": "wrong", "op": "history", "args": {"chat_id": "123"}},
+                {"id": "bad", "op": "history", "args": {"chat_id": CHAT, "no_rate_limit": True}},
+                {"id": "two", "op": "history", "args": {"chat_id": CHAT, "limit": 1}}]
+        reply = self.tool("batch", account="work", requests=rows)
+        self.assertTrue(reply["ok"] and reply["meta"]["partial"])
+        self.assertEqual([r["id"] for r in reply["data"]], [r["id"] for r in rows])
+        self.assertEqual([(r["error"] or {}).get("code") for r in reply["data"]],
+                         [None, "ACCESS_DENIED", "ACCESS_DENIED", "INVALID_ARGUMENT", None])
+        self.assertEqual(reply["data"][0]["data"]["id"], "49")
+        self.assertEqual(reply["data"][4]["data"][0]["id"], "49")
+        self.assertFalse(self.tool("batch", account="home", requests=rows)["ok"])
+        self.assertFalse(self.tool("batch", account="work", requests=rows, no_rate_limit=True)["ok"])
+        self.assertFalse(self.tool("batch", account="work", requests=[rows[0]]*9)["ok"])
+        self.assertFalse((self.home / "writes").exists())

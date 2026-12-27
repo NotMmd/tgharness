@@ -66,6 +66,25 @@ For `tg_history`:
 
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
+### Group independent reads
+
+Use `tg_batch` for up to eight reads that need no results from each other. For example, with `--tools tg_batch,tg_history,tg_pinned` and the corresponding account/chat grant:
+
+```json
+{
+  "account": "work",
+  "requests": [
+    {"id":"recent", "op":"history", "args":{"chat_id":"-1001234567890", "limit":3}},
+    {"id":"pins", "op":"pinned", "args":{"chat_id":"-1001234567890", "limit":1}, "max_bytes":8192, "timeout_ms":3000}
+  ]
+}
+```
+
+- `op` is the granted read tool name without `tg_`. Its fields go in `args`, without `account`. A tool hidden by `--tools` cannot be invoked through a batch. The daemon also checks chat scope, including linked discussions. No writes, downloads, nested batches, local operations or rate overrides.
+- Use unique IDs (1–32 ASCII letters, digits, `_` or `-`). The request array is limited to 64 KiB of compact UTF-8 JSON. Default page size 10, maximum 100. Default view `brief`. Use `refs` for portable history addresses. Existing `msg_` shortcuts work as inputs on the same bridge. Use standalone history for `short_refs`, `max_tokens` and `tokenizer`.
+- Set `max_bytes` on the item, not inside `args`: 1024–131072 bytes, default 32768, for the compact successful item including metadata. Oversized items can return `ITEM_TOO_LARGE` rather than cut text. `timeout_ms` is 50–30000, default 10000, including admission; the daemon reserves part of its IPC deadline for the response. Each read uses its normal quota. Eight items do not guarantee eight slots or sufficient burst budget.
+- Inspect ordered `structuredContent.data` items (`id`, `op`, `ok`, `data`, `error`, `meta`). Mixed success keeps outer `ok: true` with `meta.partial: true`. All failed reads return `BATCH_FAILED` with the item results. Invalid envelopes can fail before execution. Check `next_cursor` on the individual item. Never replay the entire batch to fix one failure.
+
 ### Reuse one message
 
 Use `tg_inspect` for one message. `tg_inspect`, `tg_replies`, `tg_media_info`, `tg_album` and enabled download tools accept **one** address style per call:

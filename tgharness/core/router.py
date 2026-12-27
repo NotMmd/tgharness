@@ -94,7 +94,7 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
     return await asyncio.shield(task)
 
 
-async def _perform(pool, account, command, args, *, request_id):
+async def _perform(pool, account, command, args, *, request_id, connection=None):
     args = dict(args)
     skip = args.pop("_skip_local_limit", False)
     path = None
@@ -103,8 +103,9 @@ async def _perform(pool, account, command, args, *, request_id):
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
-                                skip=skip, cost=limits.cost(command, args)):
-            app = await pool.get(account)
+                                skip=skip, cost=limits.cost(command, args),
+                                connection=connection.charged if connection else None):
+            app = await connection.get(pool, account) if connection else await pool.get(account)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
             if command == "agent_write":
@@ -226,6 +227,10 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
+        if command in {"batch", "mcp_batch"}:
+            from . import batch
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            return await batch.run(pool, name, command, args, rid, _perform)
         if command == "agent_write":
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)

@@ -15,13 +15,14 @@ from .operations import OPERATIONS
 FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
-SCOPED = set(OPERATIONS) | {"history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
+SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
 # Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
 TOKEN_PREFIX = "scoped.tokens.v1."
 REF_PREFIX = "scoped.refs.v1."
+BATCH_PREFIX = "scoped.batch.v1."
 
 
 def _encode(value):
@@ -93,7 +94,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (REF_PREFIX, TOKEN_PREFIX, PREFIX):
+            for prefix in (BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)
                     break
@@ -163,6 +164,8 @@ async def send_ipc_command(
         prefix = TOKEN_PREFIX if token_options(command, args or {}) is not None else PREFIX
         if uses_refs(command, args or {}):
             prefix = REF_PREFIX
+        if command in {"batch", "mcp_batch"}:
+            prefix = BATCH_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})

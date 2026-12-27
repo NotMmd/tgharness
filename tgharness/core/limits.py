@@ -205,13 +205,13 @@ def _slot(path, cap):
             os.close(held)
 
 
-def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False):
+def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False, connection=None):
     with _store(path) as state:
         stamp = now()
         _check_wait(state, stamp)
         policy = _policy(state, stamp)[1]
         if not skip:
-            if direct:
+            if direct and (connection is None or not connection.is_set()):
                 _charge(state, "direct", policy["connections"], 1, stamp, "direct")
             _charge(state, kind, policy[kind], cost, stamp, kind)
             debt = _debt(state, stamp)
@@ -222,10 +222,23 @@ def reserve(path, kind, *, direct=False, skip=False, cost=1, acquire=False):
             state["burst_until"] = stamp + debt + 1
             if acquire:
                 try:
-                    return _slot(path, policy["parallel"])
+                    lease = _slot(path, policy["parallel"])
+                    # Siblings share a single direct client. Under the session lock,
+                    # mark it charged only after a successful admission.
+                    if direct and connection is not None:
+                        connection.set()
+                    return lease
                 except Throttled as exc:
                     exc.queue_ms = policy["wait_ms"]
                     raise
+
+
+def _release_late(task):
+    # A worker already holding or acquiring a file lock cannot be cancelled.
+    if not task.cancelled() and task.exception() is None:
+        lease = task.result()
+        if lease is not None:
+            lease.close()
 
 
 @asynccontextmanager
@@ -235,8 +248,12 @@ async def admit(path, kind, **options):
     started = loop.time()
     while True:
         try:
-            lease = await asyncio.to_thread(reserve, path, kind, acquire=True, **options)
+            attempt = asyncio.create_task(asyncio.to_thread(reserve, path, kind, acquire=True, **options))
+            lease = await asyncio.shield(attempt)
             break
+        except asyncio.CancelledError:
+            attempt.add_done_callback(_release_late)
+            raise
         except Throttled as exc:
             budget = getattr(exc, "queue_ms", 0) / 1000
             if kind != "read" or loop.time() - started + exc.delay > budget:

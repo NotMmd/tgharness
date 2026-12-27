@@ -105,6 +105,7 @@ NOTES = {
     "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
     "search-global": "Prefer search for a single chat. Pair each message ID with its chat ID.",
     "get-messages": "Prefer context for an unfamiliar link. Message IDs are scoped to a chat.",
+    "inbox": "Read-only. Check latest, earlier, reasons and gaps. Absence is not proof of no replies.",
     "dialogs": "Use folder to limit scope. Check meta for incomplete scans.",
 }
 BOUNDS = {"parents": (0, 8), "around": (0, 10), "scan_limit": (1, 2000), "max_bytes": (2, 1048576),
@@ -219,6 +220,11 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "inbox":
+        props["scan_limit"].update(minimum=1, maximum=100)
+        props["rpc_limit"].update(minimum=2, maximum=8)
+        inputs["if"] = {"required": ["folder"], "properties": {"folder": {"const": "all"}}}
+        inputs["then"] = {"properties": {"scan_limit": {"minimum": 2}, "rpc_limit": {"minimum": 3}}}
     if name == "changes":
         required.append("account")
         props["consumer"].update(pattern="^[A-Za-z0-9_-]{1,48}$", maxLength=48)

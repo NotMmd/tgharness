@@ -24,6 +24,7 @@ TOKEN_PREFIX = "scoped.tokens.v1."
 REF_PREFIX = "scoped.refs.v1."
 BATCH_PREFIX = "scoped.batch.v1."
 DELTA_PREFIX = "scoped.delta.v1."
+INBOX_PREFIX = "scoped.inbox.v1."
 RECHECK_PREFIX = "scoped.delta.v2."
 
 
@@ -96,7 +97,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
+            for prefix in (INBOX_PREFIX, RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
                     request["command"] = wire.removeprefix(prefix)
                     break
@@ -170,6 +171,10 @@ async def send_ipc_command(
             prefix = BATCH_PREFIX
         if command == "changes":
             prefix = RECHECK_PREFIX if (args or {}).get("recheck") is not None else DELTA_PREFIX
+        if (command == "inbox" or command == "mcp_read" and (args or {}).get("op") == "inbox" or
+                command in {"batch", "mcp_batch"} and any(
+                    isinstance(r, dict) and r.get("op") == "inbox" for r in (args or {}).get("requests", []))):
+            prefix = INBOX_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})

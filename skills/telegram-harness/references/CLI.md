@@ -183,6 +183,18 @@ tgharness probe-message CHAT MESSAGE_ID
 
 `thread` validates a forum topic and lists messages under that topic, not a general chat history. `replies` reads a discussion, which may contain nested replies; `reply_to` identifies the direct parent. A channel post is `meta.source`, and its discussion-group anchor is `meta.root`. Use the chat and message ID together. `probe-message` can report `exists: null` for an unavailable message. A permission error is not evidence of deletion.
 
+### Triage unread chats
+
+```bash
+tgharness --agent --json --account work inbox --folder main --limit 5 --scan-limit 30 --rpc-limit 5
+```
+
+Use for unread messages, unread mention counters or manual unread marks. It never marks messages read. `--folder` accepts `main` (default), `archive` or `all`. `--scan-limit` is a total of 1–100 dialog slots (default 30), split across both folders for `all` with the extra slot going to main. Permissions are applied before targeted reads, ranking and pagination. Telegram's folder sample can include pins; this is not exhaustive search.
+
+`--rpc-limit` reserves 2–8 local read units (default 5) before work starts. One logical call checks identity, one samples each folder, and each remaining call can inspect up to 12 recent messages in one relevant chat. `all` needs at least 2 slots and 3 reads. Counters describe Telegram's dialog, not the number of confirmed matches. `meta.rpc_used` excludes connection setup and internal transport retries. If the budget runs out, report gaps rather than claiming zero replies.
+
+Chats with confirmed mentions or replies rank first, then those with a Telegram unread mention counter, then unread messages, then manual marks. Recency and numeric chat ID break ties. `--limit` pages 1–100 chats. Reuse `meta.next_cursor` with the same account, grants and filters. Each page rechecks the sample and consumes a new budget. On `INVALID_CURSOR` restart and deduplicate by `ref`. A cursor cannot expand a capped sample. See [inbox evidence](JSON_PROTOCOL.md#inbox-evidence).
+
 ### Incremental reads
 
 `tgharness --agent --json --account work changes -1001234567890 --consumer reports --since-last --from-now` establishes an empty baseline. Use `--backfill N` instead for the newest 1–100 visible messages, before filtering. Repeat only `--since-last` on later polls. A repeated initializer never resets an active stream. Keep alias, verified numeric account, numeric chat, consumer (1–48 ASCII letters, digits, `_`, `-`), `--topic` and `--kind all|text|media` stable. Text means a message with a text field; use `all` to include native rich bodies and captions. `--limit` scans 1–100 visible messages before filtering. `--max-bytes` bounds compact `data` only (2–262144, default 32768); rows are never split. Resumed polls cost two local read units; standalone ACK/status/forget and portable initialization cost one each.

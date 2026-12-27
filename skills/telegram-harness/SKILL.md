@@ -102,6 +102,8 @@ Start with `tg_accounts`, verify the selected sender with `tg_identity`, then us
 
 For independent reads on one verified account, group up to eight using `tg_batch` or CLI `batch` with JSON stdin (see `examples batch`). Choose only enabled read operations. Match results by `id` and check each `ok` even on outer success. Retry only eligible failed items. Keep dependent steps and writes separate.
 
+For “what needs my attention?” use `inbox` / `tg_inbox`. Check `latest`, `earlier` and their evidence; a Telegram attention flag is not proof of a reply. Report gaps when `meta.partial` is true. [Inbox budgets](references/CLI.md#triage-unread-chats).
+
 For recurring reads use `changes` / `tg_changes` with a stable consumer and explicit start (`from_now` or `backfill`). Process the whole page, deduplicate by `ref`, then save `meta.next_cursor`. With opt-in `since_last` send `meta.ack` separately instead, even on empty filtered pages. For earlier edits, reactions or replies use a managed `recheck` window (1–32), keep it on ACK, and process `meta.updates` even on empty pages. Check `meta.partial` and `meta.coverage`; unavailable does not mean deleted. Never ACK on partial processing. See [incremental reads](references/CLI.md#incremental-reads).
 
 ## Find a command

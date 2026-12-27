@@ -394,3 +394,36 @@ class Wire(OfflineCase):
         denied = self.tool("changes", **dict(params, chat_id="2"), since_last=True)
         self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
         self.assertEqual((self.home / "review-reads").read_text(), "47 48 49\n")
+
+    def test_inbox_grants_precede_history_ranking_and_paging(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", "work:11", "--allow", "work:12", "--tools", "tg_inbox,tg_batch")
+        first = self.tool("inbox", account="work", limit=1)
+        self.assertTrue(first["ok"], first)
+        self.assertNotIn("team", str(first))
+        self.assertNotIn("PRIVATE_PARENT", str(first))
+        self.assertEqual(first["data"][0]["chat"]["id"], "11")
+        self.assertFalse(first["meta"]["partial"])
+        second = self.tool("inbox", account="work", cursor=first["meta"]["next_cursor"])
+        self.assertEqual([d["chat"]["id"] for d in second["data"]], ["12"])
+        batch = self.tool("batch", account="work", requests=[{"op": "inbox", "id": "triage"}])
+        self.assertEqual([d["chat"]["id"] for d in batch["data"][0]["data"]], ["11", "12"])
+        self.assertFalse(self.tool("inbox", account="home")["ok"])
+        self.assertFalse(self.tool("inbox", account="work", rpc_limit=9)["ok"])
+        self.assertFalse(self.tool("inbox", account="work", _allowed=["*"])["ok"])
+        self.assertEqual((self.home / "inbox-calls").read_text().splitlines(), ["dialogs 0 30"]*3)
+
+    def test_inbox_same_projection_direct_and_mcp(self):
+        self.configure()
+        flags = ("--agent", "--json", "--account", "work", "--view", "detail", "inbox")
+        direct = self.invoke(*flags)["data"]
+        self.start_server()
+        self.open_mcp("--allow", "work:-7", "--tools", "tg_inbox")
+        reply = self.tool("inbox", account="work", view="detail")
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["data"], direct[:1])
+        self.assertEqual(reply["data"][0]["earlier"][0]["reply_to"], "40")
+        for hidden in ("user11", "PRIVATE_PARENT", "user12", "access_hash"):
+            self.assertNotIn(hidden, str(reply))
+        self.assertFalse((self.home / "writes").exists())

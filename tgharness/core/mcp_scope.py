@@ -3,7 +3,7 @@ from .errors import HarnessError
 
 
 # Deliberate allowlist, independent of CLI visibility and future registrations.
-READS = ("identity", "dialogs", "unread", "chat", "resolve", "inspect", "context", "history", "messages",
+READS = ("identity", "dialogs", "inbox", "unread", "chat", "resolve", "inspect", "context", "history", "messages",
          "search", "search_global", "mentions", "pinned", "topics", "thread", "replies",
          "media_info", "album", "probe_message")
 
@@ -42,7 +42,7 @@ async def scoped_read(app, request, account):
         return await OPERATIONS[op].handler(app, op, dict(args, _allowed=allowed), account)
     if op == "search_global" and "*" not in allowed:
         raise denied()
-    if op not in {"dialogs", "unread", "search_global"}:
+    if op not in {"dialogs", "inbox", "unread", "search_global"}:
         chat = args["chat_id"]
         check_chat(chat, allowed)
         if isinstance(chat, str):  # CLI batch @username under the operator scope
@@ -65,6 +65,6 @@ async def scoped_read(app, request, account):
     if op == "history":
         from .history import history_page
         return await history_page(app, dict(args, _strict_chat=True), account)
-    if op in {"dialogs", "unread", "replies"} and "*" not in allowed:
+    if op in {"dialogs", "inbox", "unread", "replies"} and "*" not in allowed:
         args = dict(args, _allowed=allowed)
     return await OPERATIONS[op].handler(app, op, args, account)

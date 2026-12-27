@@ -66,6 +66,12 @@ For `tg_history`:
 
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
+### Triage unread chats
+
+Use `tg_inbox` for a read-only ranked inbox, or `tg_unread` for dialog counters alone. A narrow example grant is `tgharness mcp --allow work:-1001234567890 --tools tg_inbox,tg_inspect`. Call `tg_inbox` with `{"account":"work","limit":5,"rpc_limit":5}`. Like `tg_dialogs`, the daemon requests a folder sample. Only allowed chats can receive targeted history reads, affect ranking or enter result pages. Do not infer that an unlisted chat has no activity. `tg_batch` accepts `op: "inbox"` only when that read tool is enabled.
+
+Read `latest` and `earlier` once per message. Only `reasons.reply` verifies a reply to the account and `reasons.mention` an explicit mention. The general Telegram attention flag can mean either. Honor `meta.partial` and `gaps`; ask for `tg_inspect` on a returned `ref` if more detail is needed.
+
 ### Incremental reads
 
 `tg_changes` respects the same account and numeric chat grants as `tg_history`. It is not a batch item. By default it has **no local stream state**. Start with `{"account":"work","chat_id":"-1001234567890","consumer":"reports","from_now":true}` or replace `from_now` with `backfill: 20`. For the next call replace the initializer with `cursor: meta.next_cursor` only after processing the full structured response.

@@ -119,6 +119,11 @@ class OfflineClient:
         yield item
         yield item
 
+    async def invoke(self, query, *, sleep_threshold, retries):
+        from runpy import run_path
+        assert sleep_threshold == 0 and retries == 0
+        return run_path(str(Path(__file__).with_name("inbox_fixture.py")))["respond"](query)
+
     async def get_dialogs_count(self, *, chat_list):
         return (2, 3)[chat_list]  # archive has one unavailable entry
 

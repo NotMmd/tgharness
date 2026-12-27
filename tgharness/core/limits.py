@@ -143,6 +143,10 @@ def configure(path, changes):
 def cost(command, args):
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
+    if command == "inbox":
+        # Reserve the ceiling before the first RPC; never fan out on a separate lease.
+        budget = args.get("rpc_limit", 5)
+        return budget if type(budget) is int and 2 <= budget <= 8 else 1
     if command == "changes":
         # A resumed poll may need both a high-water lookup and a forward page.
         if args.get("since_last") and args.get("recheck"):

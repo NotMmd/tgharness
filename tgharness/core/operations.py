@@ -5,6 +5,7 @@ from typing import Callable
 from .refs import inspect_message
 from ..operations.changes import changes
 from ..operations.dialogs import list_dialogs
+from ..operations.inbox import inbox
 from ..operations.media import media_operation
 from ..operations.threads import browse_thread, probe_message
 from ..operations.search import FILTERS, search_messages
@@ -59,7 +60,15 @@ CHANGES = CHAT + (("--consumer", dict(required=True, help="stable per-job name (
                   ("--kind", dict(choices=("all", "text", "media"), default="all", help="filter after scanning")),
                   ("--max-bytes", dict(type=int, help="compact page data budget, default 32768, maximum 262144"))) + TOPIC + PAGE
 
+INBOX = PAGE + (
+    ("--folder", dict(choices=FOLDERS, default="main")),
+    ("--scan-limit", dict(type=int, default=30, help="total dialog slots across folders (1-100)")),
+    ("--rpc-limit", dict(type=int, default=5, help="logical Telegram reads including identity (2-8)")),
+)
+
 OPERATIONS = {
+    "inbox": Operation("rank unread chats with latest activity and evidence for direct mentions and replies",
+                       inbox, INBOX, "inbox_chat[]", "inbox --limit 5 --rpc-limit 3"),
     "changes": Operation("poll new messages oldest first; optionally recheck earlier ones for changes", changes, CHANGES,
                          "message[]", "changes -1001234567890 --consumer reports --from-now"),
     "inspect": Operation("read one verified message and return a reusable account-bound ref", inspect_message,

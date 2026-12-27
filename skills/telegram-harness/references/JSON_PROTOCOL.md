@@ -235,6 +235,14 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 - `DAEMON_OUTDATED` means the daemon did not recognize a scoped operation. Match the daemon to the client build before trying again. Do not open a second owner for the session.
 
 
+## Inbox evidence
+
+`inbox` returns one row per eligible chat. `chat.id` and message `id` are strings. `latest` is the latest available activity, not necessarily incoming or unread. `earlier` contains only earlier attention matches from the bounded unread sample. A message appears once per chat, even when multiple reasons apply. Use `ref` to inspect it. `detail` adds local reply targets and structured rich content when available.
+
+- Row `reasons` names source fields for `unread`, `mentions` and `marked`. Zero counters are reported only from Telegram, not inferred from an incomplete scan.
+- Message `reasons.mention` requires a matching user ID or a primary username entity at the Telegram UTF-16 offset. `reasons.reply` requires a same-chat parent attributable to the selected account. External replies and topic routing alone do not qualify. `attention` alone is Telegram's ambiguous `mentioned` flag, not confirmation of either label.
+- `meta.scan_incomplete` means the dialog sample did not cover the source. `meta.partial` also covers per-chat `gaps`, such as `rpc_limit`, `parent_unchecked`, `history_unavailable` or missing messages. When `has_more` is null and `next_cursor` is absent, do not infer that the entire inbox is empty. No per-message reply count is estimated.
+
 ## New messages
 
 `changes` returns oldest-first `data` with native string IDs and an account-bound `ref` per message. Deduplicate per consumer by `ref`. `meta.scanned` counts examined messages; `collected` counts matches. `through` is the scanned boundary and `snapshot_end` freezes the newest visible ID for pagination. `has_more` concerns that snapshot only. Later arrivals belong to the next poll.

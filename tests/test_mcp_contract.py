@@ -28,7 +28,8 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
-        self.assertEqual(len(full.tools), 29)
+        self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
+        self.assertEqual(len(full.tools), 30)
         portable = full.tools["tg_changes"]
         managed = Bridge(["work:1"], checkpoints=True).tools["tg_changes"]
         self.assertFalse(managed.annotations.read_only_hint)

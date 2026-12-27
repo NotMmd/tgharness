@@ -174,6 +174,10 @@ tgharness --agent --json examples send
 
 For exit codes, multiline input and the review boundary, see the [CLI reference](skills/telegram-harness/references/CLI.md#discovery-and-scripting).
 
+## Local MCP server
+
+With Python 3.11+ use `uv sync --locked --extra mcp` and `.venv/bin/tgharness mcp --help`. The default stdio bridge has no Telegram grants. Configure explicit account/chat pairs and reuse one daemon. Writes and downloads are separate opt-ins. See the [host config, tool guide and offline benchmark](docs/mcp.md).
+
 ## Checking an account
 
 ```bash

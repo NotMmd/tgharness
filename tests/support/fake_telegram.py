@@ -325,6 +325,9 @@ class OfflineClient:
                 raise TimeoutError
             if self.sent.text == "wrong-reply":
                 self.sent.reply_to_message_id = 73
+            if Path("as-document").exists():
+                from pyrogram.enums import MessageMediaType
+                return SimpleNamespace(**dict(vars(self.sent), media=MessageMediaType.DOCUMENT))
             return self.sent
         if isinstance(message_ids, list):
             assert min(message_ids) > 0
@@ -406,6 +409,42 @@ class OfflineClient:
             if mid == 41:
                 msg.message_thread_id = 8
             yield msg
+
+    async def _media(self, kind, **kwargs):
+        from pyrogram import enums
+        from pyrogram.client import Client as ForkClient
+        import inspect
+        inspect.signature(getattr(ForkClient, "send_" + kind)).bind(self, **kwargs)
+        stream = kwargs[kind]
+        assert stream.read() == (Path("outbox") / stream.name).read_bytes()
+        assert kwargs["disable_notification"]
+        if kind != "sticker":
+            assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
+        if kind in ("video", "voice"):
+            assert kwargs["duration"] == 1
+        if kind == "video":
+            assert (kwargs["width"], kwargs["height"]) == (512, 256)
+        with Path("writes").open("a") as log:
+            print(kind, file=log)
+        self.sent = SimpleNamespace(id=101, text=None, caption=kwargs.get("caption"),
+                                    chat=SimpleNamespace(id=kwargs["chat_id"]), from_user=await self.get_me(),
+                                    message_thread_id=kwargs["message_thread_id"],
+                                    reply_to_message_id=getattr(kwargs["reply_parameters"], "message_id", None),
+                                    media=enums.MessageMediaType[kind.upper()],
+                                    **{kind: SimpleNamespace(file_unique_id="offline-id")})
+        return self.sent
+
+    async def send_photo(self, **kwargs):
+        return await self._media("photo", **kwargs)
+
+    async def send_video(self, **kwargs):
+        return await self._media("video", **kwargs)
+
+    async def send_voice(self, **kwargs):
+        return await self._media("voice", **kwargs)
+
+    async def send_sticker(self, **kwargs):
+        return await self._media("sticker", **kwargs)
 
     async def send_document(self, chat_id, document, file_name, caption, **kwargs):
         from pyrogram import Client, enums

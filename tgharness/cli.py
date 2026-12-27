@@ -273,11 +273,12 @@ def build_parser() -> argparse.ArgumentParser:
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    media = sub.add_parser("send-media", help="send a common media type; use call for every other send method")
+    media = sub.add_parser("send-media", help="review photo/video/voice/sticker from outbox; other types interactive only")
     media.add_argument("media_type", choices=["photo", "audio", "document", "video", "animation", "voice", "video_note", "sticker"])
     media.add_argument("chat_id", type=_chat_id)
     media.add_argument("file")
     media.add_argument("--caption")
+    media.add_argument("--silent", dest="disable_notification", action="store_true")
     media.add_argument("--reply-to", dest="reply_to_message_id", type=int)
 
     upload = sub.add_parser("upload", help="upload and send a generic file as a Telegram document")
@@ -292,7 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     rich.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     rich.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    for action in (send, upload, rich):
+    for action in (send, media, upload, rich):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action is rich)
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")

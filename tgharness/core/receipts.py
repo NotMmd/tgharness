@@ -6,7 +6,7 @@ from .errors import HarnessError, unknown_outcome
 from .gateway import envelope, error_envelope
 
 
-def matches(message, effect, mid):
+def matches(message, effect, mid, sent=None):
     if (not message or getattr(message, "empty", False) or message.id != mid
             or str(message.chat.id) != effect["chat_id"]
             or str(getattr(getattr(message, "from_user", None), "id", None)) != effect["sender_id"]):
@@ -20,6 +20,9 @@ def matches(message, effect, mid):
     if effect["operation"] == "send_rich":
         from ..operations import rich_send
         return rich_send.matches(message, effect["rich_message"])
+    if effect["operation"] == "send_media":
+        from ..operations import send_media
+        return send_media.matches(message, effect, sent)
     if effect["operation"] == "upload":
         doc = getattr(message, "document", None)
         return bool(doc and doc.file_name == effect["file"]["name"] and doc.file_size == effect["file"]["size"]
@@ -32,9 +35,12 @@ async def submit(app, effect, content):
     options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
                    reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)
-    if effect["operation"] == "upload":
+    if effect["operation"] in {"upload", "send_media"}:
         with BytesIO(content) as stream:
             stream.name = effect["file"]["name"]
+            if effect["operation"] == "send_media":
+                from ..operations import send_media
+                return await send_media.submit(app, effect, stream, options)
             return await app.send_document(document=stream, file_name=stream.name, caption=effect["caption"], **options)
     return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),
                                   **options)
@@ -48,6 +54,7 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
         path = cfg.account(effect["account"]).session_file
         limits.charge_chat(path, effect["chat_id"], skip=skip_limit)
 
+    sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
         if effect["operation"] == "send_rich":
@@ -62,10 +69,13 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
             data.update(status="submitted_unverified", message_id=str(mid))
             if destination == effect["chat_id"]:
                 fetched = await app.get_messages(int(effect["chat_id"]), message_ids=mid, replies=0)
-                if matches(fetched, effect, mid):
+                if matches(fetched, effect, mid, sent):
                     data["status"] = "verified"
                     if effect["operation"] == "upload":
                         data.update(verification="document_metadata", file={k: effect["file"][k] for k in ("name", "size")})
+                    elif effect["operation"] == "send_media":
+                        data.update(verification="media_metadata", media_type=effect["media_type"],
+                                    file={k: effect["file"][k] for k in ("name", "size")})
                     elif effect["operation"] == "send_rich":
                         data.update(verification="native_rich_blocks")
                     else:

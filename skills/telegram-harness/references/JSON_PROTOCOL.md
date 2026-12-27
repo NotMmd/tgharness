@@ -240,6 +240,12 @@ A multi-account result uses one child envelope per selected identity:
 
 The parent `ok` becomes false if any child fails. Keep the child results: they show which identities succeeded and which failed.
 
+## Single media receipts
+
+`send-media` previews `effect.operation: send_media`, `media_type`, `file` (name, size in bytes, SHA-256), `media` (codec, dimensions when present, duration rounded up in seconds for video and voice), `caption`, `silent` and the usual account, target, topic and reply. The daemon probes a snapshot twice, once per phase. No upload occurs at preview. `INVALID_FILE` includes wrong extensions, unsupported streams and probe failures. `MEDIA_PROBE_UNAVAILABLE` requires a compatible system ffprobe. Do not switch to a different media type without approval.
+
+A `verified` receipt with `verification: media_metadata` compares the returned and refetched Telegram type and `file_unique_id`, plus the destination, sender, requested topic, reply, message ID and caption. The receipt reports the staged name and size, **not** a hash of Telegram's copy. Telegram may transform photos. A type mismatch such as a sticker returned as a document yields `SUBMITTED_UNVERIFIED` when an ID is available. No identifiable submission means `OUTCOME_UNKNOWN`. Check the receipt and destination; never repeat the send automatically.
+
 ## Rich message receipts
 
 `send-rich` uses `effect.operation: send_rich`. The reviewed `effect.rich_message` is the exact input document, not the structure returned by `history --view detail`. An old daemon or incompatible encoder must not trigger an unreviewed fallback. `RICH_UNSUPPORTED` means the fork could not encode the native request. Use a matching daemon and fork.

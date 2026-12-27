@@ -80,6 +80,20 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
         self.assertEqual(len((self.home / "writes").read_text().splitlines()), 3)
 
+    def test_media_receipt_needs_same_attachment_and_caption(self):
+        from types import SimpleNamespace as Obj
+        from pyrogram.enums import MessageMediaType
+        from tgharness.core.receipts import matches
+        effect = dict(operation="send_media", chat_id="-123", sender_id="202", media_type="photo",
+                      caption="literal", topic=7, reply_to=42)
+        sent = Obj(id=11, chat=Obj(id=-123), from_user=Obj(id=202), message_thread_id=7,
+                   reply_to_message_id=42, caption="literal", media=MessageMediaType.PHOTO,
+                   photo=Obj(file_unique_id="correct"))
+        self.assertTrue(matches(Obj(**vars(sent)), effect, 11, sent))
+        for change in (dict(photo=None), dict(photo=Obj(file_unique_id="other")),
+                       dict(caption="changed"), dict(reply_to_message_id=41), dict(message_thread_id=8)):
+            self.assertFalse(matches(Obj(**dict(vars(sent), **change)), effect, 11, sent))
+
     def test_outbox_snapshot_and_readback(self):
         folder = self.home / "outbox"
         folder.mkdir()

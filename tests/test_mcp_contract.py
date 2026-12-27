@@ -25,12 +25,18 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich"}
+        writes = {"tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 34)
+        self.assertEqual(len(full.tools), 35)
+        media = Validator(full.tools["tg_send_media"].input_schema)
+        sticker = dict(account="work", chat_id="1", media_type="sticker", file="s.webp")
+        self.assertTrue(media.is_valid(sticker))
+        self.assertFalse(media.is_valid(dict(sticker, caption="not supported")))
+        self.assertFalse(media.is_valid(dict(sticker, media_type="document")))
+        self.assertNotIn("execute", Bridge(["work:1"], "preview").tools["tg_send_media"].input_schema["properties"])
         native = full.tools["tg_send_rich"].input_schema
         call = dict(account="work", chat_id="1", rich_message={"blocks": [{"type": "paragraph", "text": "ok"}]})
         self.assertTrue(Validator(native).is_valid(call))

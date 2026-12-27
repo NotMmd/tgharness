@@ -33,6 +33,7 @@ READS = {
 }
 WRITES = {
     "send": "Preview a plain text message or reply; execution needs one approved plan.",
+    "send-media": "Preview one staged photo, video, voice or sticker; execution needs one approved plan.",
     "send-rich": "Preview native rich blocks piped as JSON; execution needs one approved plan.",
     "upload": "Preview a staged document; execution needs one approved plan.",
 }
@@ -71,6 +72,7 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "send-media": ("send-media photo @example sample.png --caption Report --dry-run",),
     "send-rich": ("send-rich @example --dry-run",),
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
@@ -81,6 +83,7 @@ RESULTS = {
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
     "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
     "get-messages": "message or message[]", "get-chat": "chat", "methods": "method[]", "describe": "method",
+    "send-media": "pending plan or submission receipt",
     "send-rich": "pending plan or submission receipt",
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
@@ -108,6 +111,7 @@ NOTES = {
     "account status": "A session file does not prove authorization. Only --check contacts Telegram; ask permission first.",
     "receipt": "A timeout is not proof of failure. Check the original plan and destination instead of retrying.",
     "send": "Use --text-stdin for multiline UTF-8; trailing newlines count. A preview never sends; approval expires in five minutes.",
+    "send-media": "Use an outbox basename. Requires ffprobe. No sticker caption. Checks metadata, not remote bytes.",
     "upload": "Use a basename staged in outbox beside the config, not a URL or path. Verification checks document metadata, not remote bytes.",
     "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
     "search": "Local mode checks a bounded sample, not the entire chat. Match keys fold ي/ك and ignore ZWNJ. Use local with near for neighbors only, or explain for server results.",
@@ -131,6 +135,7 @@ HELP = {
     "query": "Search terms for this scope. Telegram controls matching.",
     "topic_id": "The selected forum's topic ID, not the chat ID.",
     "scope": "Required search scope: main, archived chats, or both.",
+    "media_type": "JPEG/PNG photo, H.264 MP4 video, Ogg Opus voice or static 512px WebP sticker (no caption).",
     "media": "Restrict Telegram search to one server-supported filter.",
     "folder": "Select the main list, the archive, or both.",
     "chat_type": "Return only this type of chat.", "pinned_only": "Return only dialogs pinned in the selected folder.",
@@ -280,6 +285,11 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "send-media":
+        from ..operations.send_media import KINDS
+        props["media_type"]["enum"] = list(KINDS)
+        inputs["if"] = {"properties": {"media_type": {"const": "sticker"}}}
+        inputs["then"] = {"not": {"required": ["caption"]}}
     if name == "send-rich":
         from ..operations.rich_send import describe
         describe(inputs)

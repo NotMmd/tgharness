@@ -141,14 +141,14 @@ def configure(path, changes):
         return _report(state, now())
 
 
-def rich_reads(args):
+def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
     return 2 + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 
 def cost(command, args):
-    if command == "agent_write" and args.get("operation") == "send_rich" and args.get("execute") is None:
-        return rich_reads(args)
+    if command == "agent_write" and args.get("operation") in {"send_rich", "send_media"} and args.get("execute") is None:
+        return review_reads(args)
     if command == "mcp_read":
         command, args = args["op"], args["inputs"]
     link = args.get("link") or args.get("ref")

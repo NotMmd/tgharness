@@ -289,6 +289,8 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
             "chat_id": args["chat_id"],
             media_type if media_type != "video_note" else "video_note": args["file"],
         }
+        if args.get("disable_notification"):
+            kwargs["disable_notification"] = True
         if args.get("caption") is not None and media_type not in {"sticker", "video_note"}:
             kwargs["caption"] = args["caption"]
         if args.get("reply_to_message_id") is not None:

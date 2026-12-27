@@ -14,7 +14,7 @@ metadata:
 
 # Telegram Harness Skill
 
-Use `tgharness --agent --json` for authorized Telegram reads and reviewed plain text, native rich or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
+Use `tgharness --agent --json` for authorized Telegram reads and reviewed plain text, native rich, single media or document sends. Commands in reference files without `--agent` may be privileged operator operations; they are not agent fallbacks.
 
 ## Message links
 
@@ -121,6 +121,8 @@ Use `profile CHAT` for identity, `permissions CHAT` for your own role and report
 ## Find a command
 
 If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.
+
+For a staged photo, video, voice or static sticker use `send-media` or `tg_send_media`. Check the [outbox formats](references/CLI.md) and preview the exact type and caption. Omit captions for stickers. Never substitute a document after a failed media send.
 
 For a native table, heading or quotation, use [send-rich](references/CLI.md#native-rich-blocks) or `tg_send_rich` with explicit blocks. Use `examples send-rich` for the JSON body. Review RTL, each cell and the actual URL behind each link. Never treat `send` with markup as an equivalent fallback.
 

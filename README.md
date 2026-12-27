@@ -214,7 +214,7 @@ Run setup and login yourself in a private terminal, without `--json`. Noninterac
 
 ## Reviewed agent writes
 
-Use `--agent` on every agent invocation. It allows scoped reads and three reviewed actions: plain text, native rich blocks and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
+Use `--agent` on every agent invocation. It allows scoped reads and reviewed actions for plain text, native rich blocks, single media and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
 
 ```bash
 # Agent: preview an exact action and show its effect to the user.
@@ -233,7 +233,16 @@ For native Rich Messages, pipe JSON into `tgharness --agent --json --account wor
 
 For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
 
-- `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
+For a single Telegram attachment, stage the file in the same outbox and run `tgharness --agent --json --account work send-media photo @example sample.png --caption Report --dry-run`. Use `--reply-to`, `--topic` and `--silent` as needed. The session owner needs a system `ffprobe` with the `fd` protocol (the test suite also needs `ffmpeg`). The reviewed path accepts:
+
+- `photo`: JPEG or static PNG, up to 10 MiB, width + height at most 10000, ratio at most 20:1.
+- `video`: H.264 MP4 with optional AAC, up to 16 MiB.
+- `voice`: Ogg Opus (`.ogg`), up to 16 MiB.
+- `sticker`: static WebP, up to 512 KiB, longest side 512 pixels. Omit the caption.
+
+Review the media type, filename, size, digest, caption and destination before approval. The probe checks the container and stream metadata, not every decoded frame. A changed file needs a new review. Never silently switch to a document or an interactive send.
+
+- `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Media checks the Telegram type, attachment identity and caption. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
 - `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
 - `outcome_unknown`: a send may have happened. Check `receipt PLAN_ID` and the chat. A delayed daemon can still finish. Missing receipts never prove non-delivery.
 

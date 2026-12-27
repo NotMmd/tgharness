@@ -584,3 +584,21 @@ class Wire(OfflineCase):
         result = self.tool("send_rich", **args, execute=plan)
         self.assertEqual(result["data"]["verification"], "native_rich_blocks")
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["native"])
+
+    def test_media_reviewed(self):
+        from .test_send_media import sample
+        self.configure()
+        (self.home / "outbox").mkdir()
+        (self.home / "outbox" / "p.png").write_bytes(sample("png"))
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, media_type="photo", file="p.png", caption="hello",
+                    topic=7, reply_to_message_id=42, disable_notification=True)
+        denied = self.tool("send_media", **dict(args, chat_id="13"))
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        key = self.tool("send_media", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(key)
+        result = self.tool("send_media", **args, execute=key)
+        self.assertEqual(result["data"]["verification"], "media_metadata")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["photo"])

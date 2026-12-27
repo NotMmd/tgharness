@@ -12,6 +12,8 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+      - name: Install media fixtures and probe
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -26,6 +28,8 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+      - name: Install media fixtures and probe
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
@@ -40,6 +44,8 @@ jobs:
         python-version: ["3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
+      - name: Install media fixtures and probe
+        run: sudo apt-get update -qq && sudo apt-get install -y ffmpeg
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}

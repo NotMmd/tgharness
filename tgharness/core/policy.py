@@ -1,4 +1,5 @@
 """Policy for the restricted agent entry point; the local OS and operator are trusted."""
+import asyncio
 import hashlib
 import os
 import stat
@@ -16,7 +17,7 @@ def check_command(command, *, interactive=False, agent=False):
     if not agent and command in {"serve", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
-                       "Use send or upload with --dry-run for review. Do not bypass the policy.")
+                       "Use send, send-media, send-rich or upload with --dry-run for review. Do not bypass the policy.")
 
 
 def single_account(cfg, names, all_accounts):
@@ -71,12 +72,20 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"send", "upload", "send_rich"}:
+    if operation not in {"send", "upload", "send_rich", "send_media"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
             or len(text) > (4096 if operation == "send" else 1024)):
         raise invalid()
+    if operation == "send_media":
+        from ..operations import send_media
+        kind = args.get("media_type")
+        if (kind not in send_media.KINDS or (args.get("caption") is not None
+                and (kind == "sticker" or not isinstance(args["caption"], str)))):
+            raise invalid()
+        file, content = await asyncio.to_thread(snapshot, cfg, args.get("file"))
+        details = await asyncio.to_thread(send_media.inspect_file, kind, file["name"], content)
     user = await app.get_me()
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
@@ -101,6 +110,8 @@ async def prepare(cfg, app, name, args):
     if operation == "send_rich":
         from ..operations import rich_send
         return await rich_send.prepare(app, effect, args.get("rich_message"))
+    if operation == "send_media":
+        return dict(effect, caption=text, media_type=kind, media=details, file=file), content
     if operation == "upload":
         effect["caption"] = text
         effect["file"], content = snapshot(cfg, args.get("file"))

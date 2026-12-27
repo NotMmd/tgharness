@@ -55,7 +55,7 @@ class Discovery(unittest.TestCase):
     def test_effects_and_constraints(self):
         self.assertEqual(schema(self.root, "search-global")["input_schema"]["properties"]["scope"]["enum"],
                          ["main", "archive", "all"])
-        for name in ("send", "upload", "send-rich"):
+        for name in ("send", "upload", "send-rich", "send-media"):
             spec = schema(self.root, name)["input_schema"]
             self.assertIn("account", spec["required"])
             self.assertIn("allOf", spec)

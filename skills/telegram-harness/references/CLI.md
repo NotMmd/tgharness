@@ -12,6 +12,28 @@ tgharness [--agent] [--direct] [--json] [--compact] [--view brief|detail] [--req
 
 Account targeting applies to Telegram operations. Without a selector, the configured default account is used.
 
+## Discovery and scripting
+
+```bash
+tgharness --agent --json commands search
+tgharness --agent --json commands --effect reviewed_write
+tgharness --agent --json schema account status
+tgharness --agent --json examples send
+```
+
+- Search locally by keyword and/or `--effect local|read|reviewed_write`. The effect describes the default operation. `account status --check` contacts Telegram. Discovery itself does not read messages or require login.
+- `schema COMMAND` describes normalized **single-account** input, not raw shell tokens or a grant of access. `data.input_schema` uses JSON Schema Draft 2020-12. Follow `x-cli-position` and `x-cli-flag` to map fields to arguments. `data.output` is a summary. The CLI still validates arguments, permissions and runtime state.
+- `examples COMMAND` returns `argv` (including the executable), normalized `input` and optional `stdin`. Pass arguments as a list, not through a shell. Replace the example account, destination, filenames and plan IDs with verified values. Write examples stop at preview.
+- With `--json`, parse one stdout object (`ok`, `data`, `error`, `meta`), including for help, version and usage errors. Add `--compact` for one line. Exit `0` means the command succeeded, **not** that a message was sent. Exit `1` means operation failure; inspect `error.code` and `error.next_action`. Exit `2` means a usage error: check the schema and examples before retrying. An interrupted operation can exit `130` without a result. If a write outcome is uncertain, check the receipt instead of trying again.
+
+For a multiline plain-text preview, pipe UTF-8 to `send --text-stdin` instead of passing positional text. This example requires a configured account, reads Telegram to resolve the destination and creates a local plan. It does not send.
+
+```bash
+printf '%s\n' 'سلام' 'خط دوم' | tgharness --agent --json --account work send @example --text-stdin --dry-run
+```
+
+The input must contain non-whitespace text and at most 4096 characters. Leading spaces, CRLF and the last newline count. Close the pipe after writing; interactive terminal input is rejected. To execute an approved plan, supply exactly the same text, including the final newline.
+
 ## Reviewed agent writes
 
 Use `--agent` on every agent invocation. It allows scoped reads and two reviewed actions: plain text (including replies) and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.

@@ -159,6 +159,21 @@ Two-Step Verification required
 
 For an autonomous agent, prefer a **separate Telegram account** on a secondary SIM/number you control instead of your primary account. A reputable long-lived virtual number can also be used, but disposable or recycled numbers are a poor choice because access can be lost or reassigned. Telegram may restrict accounts that behave like spam or abusive automation, so isolating agent activity reduces the blast radius; it does not make automation risk-free.
 
+## Find a command without logging in
+
+Search by task first, then ask for one command's inputs or examples. These lookups run locally without an account, a daemon or an MCP package.
+
+```bash
+tgharness --agent --json commands search --effect read
+tgharness --agent --json schema history
+tgharness --agent --json schema account status
+tgharness --agent --json examples send
+```
+
+`commands` lists the curated agent interface, not every method of the installed Telegram client. `schema` includes a [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) input contract. `examples` returns argument arrays, not shell scripts. Replace placeholders only after checking the account and destination. Asking for examples never runs them.
+
+For exit codes, multiline input and the review boundary, see the [CLI reference](skills/telegram-harness/references/CLI.md#discovery-and-scripting).
+
 ## Checking an account
 
 ```bash

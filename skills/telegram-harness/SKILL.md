@@ -96,6 +96,10 @@ tgharness account login NAME
 
 The wizard hides the API hash, confirmation code, and 2FA password. It needs a private local terminal and never prints a password hint. Read [references/AUTH.md](references/AUTH.md) and [references/ACCOUNTS.md](references/ACCOUNTS.md).
 
+## Find a command
+
+If the command is unclear, run `tgharness --agent --json commands KEYWORD` before guessing flags. Use `tgharness --agent --json schema COMMAND` for limits or `tgharness --agent --json examples COMMAND` for an argument list. These lookups work before login. Never treat an example destination or a preview as permission to send.
+
 ## Quick Reference
 
 Use `--check` only with permission to verify this identity. Choose the smallest read that answers the request:

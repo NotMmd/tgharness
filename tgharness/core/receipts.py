@@ -1,0 +1,56 @@
+"""Submit a single reviewed action, then verify without retrying the write."""
+from pyrogram import enums
+
+from . import review
+from .errors import HarnessError, unknown_outcome
+from .gateway import envelope, error_envelope
+
+
+def matches(message, effect, mid):
+    if (not message or getattr(message, "empty", False) or message.id != mid
+            or str(message.chat.id) != effect["chat_id"]
+            or str(getattr(getattr(message, "from_user", None), "id", None)) != effect["sender_id"]):
+        return False
+    reply = getattr(message, "reply_to_message_id", None)
+    topic = getattr(message, "message_thread_id", None)
+    if effect["topic"] and topic != effect["topic"]:
+        return False
+    if reply != effect["reply_to"] and not (effect["reply_to"] is None and reply == effect["topic"]):
+        return False
+    return message.text == effect["text"]
+
+
+async def submit(app, effect):
+    return await app.send_message(
+        int(effect["chat_id"]), effect["text"], parse_mode=enums.ParseMode.DISABLED,
+        disable_web_page_preview=True, disable_notification=effect["silent"],
+        message_thread_id=effect["topic"], reply_to_message_id=effect["reply_to"])
+
+
+async def execute(cfg, app, effect, key, rid):
+    meta = {"operation": effect["operation"], "account": effect["account"]}
+    data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
+    data.update(plan_id=key, request_id=rid, status="outcome_unknown")
+    review.claim(cfg, key, effect)
+    try:
+        sent = await submit(app, effect)
+        mid = getattr(sent, "id", None)
+        if type(mid) is int and mid > 0:
+            data.update(status="submitted_unverified", message_id=str(mid))
+            if str(sent.chat.id) == effect["chat_id"]:
+                fetched = await app.get_messages(int(effect["chat_id"]), message_ids=mid, replies=0)
+                if matches(fetched, effect, mid):
+                    data["status"] = "verified"
+    except Exception:
+        # An exception is not proof that Telegram did not accept the request.
+        pass
+    review.finish(cfg, key, data)
+    if data["status"] == "verified":
+        return envelope(data, request_id=rid, meta=meta)
+    error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(
+        "SUBMITTED_UNVERIFIED", "Telegram returned an ID but the readback did not match.",
+        "Inspect the destination and message ID. Do not send again.")
+    result = error_envelope(error, request_id=rid, operation=effect["operation"])
+    result["meta"].update(meta)
+    result["data"] = data
+    return result

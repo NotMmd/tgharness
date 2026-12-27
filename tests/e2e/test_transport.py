@@ -5,15 +5,23 @@ class TransportTests(OfflineCase):
     def test_timeout_does_not_repeat_write(self):
         self.configure()
         self.start_server()
+        cmd = ("--agent", "--account", "work", "--request-id", "r1", "send", "@example", "delayed")
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
         self.options["env"]["TGHARNESS_IPC_TIMEOUT"] = "0.15"
         try:
-            result = self.invoke("--account", "work", "--request-id", "r1", "send", "42", "delayed", code=1)
+            result = self.invoke(*cmd, "--execute", key, code=1)
         finally:
-            self.assertEqual((self.home / "writes").read_text().splitlines(), ["office 42"])
+            self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
         self.assertEqual(result["error"]["code"], "OUTCOME_UNKNOWN")
         self.assertFalse(result["error"]["retryable"])
         self.assertEqual(result["meta"]["request_id"], "r1")
         self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertEqual(result["data"]["status"], "outcome_unknown")
+        self.options["env"]["TGHARNESS_IPC_TIMEOUT"] = "5"
+        self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "verified")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
 
     def test_active_server_blocks_second_owner(self):
         self.configure()

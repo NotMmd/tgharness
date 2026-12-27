@@ -7,7 +7,7 @@ from .accounts import AccountPool, account_identity
 from .gateway import dispatch, envelope, error_envelope
 from .doctor import check_account
 from .errors import HarnessError
-from . import policy, review
+from . import policy, review, receipts
 
 
 def _select_accounts(
@@ -213,6 +213,8 @@ async def dispatch_request(
             name = policy.single_account(pool.config, account_names, all_accounts)
             app = await pool.get(name)
             effect = await policy.prepare(app, name, args)
+            if args.get("execute") is not None:
+                return await receipts.execute(pool.config, app, effect, args["execute"], rid)
             data = review.preview(pool.config, effect)
             return envelope(data, request_id=rid, meta={"operation": args["operation"], "account": name})
 

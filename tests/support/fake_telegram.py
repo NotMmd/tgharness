@@ -126,6 +126,12 @@ class OfflineClient:
 
     async def get_messages(self, chat_id, message_ids, *, replies):
         assert chat_id == -1001234567890 and replies == 0
+        if message_ids == 101 and hasattr(self, "sent"):
+            if self.sent.text == "missing":
+                raise TimeoutError
+            if self.sent.text == "wrong-reply":
+                self.sent.reply_to_message_id = 73
+            return self.sent
         if isinstance(message_ids, list):
             assert min(message_ids) > 0
             other = rich_message(44)
@@ -178,7 +184,17 @@ class OfflineClient:
             print(self.name, chat_id, file=log)
         if text == "delayed":
             await asyncio.sleep(0.6)
-        return SimpleNamespace(id=101)
+        if text == "lost":
+            raise TimeoutError
+        from pyrogram import Client, enums
+        import inspect
+        inspect.signature(Client.send_message).bind(self, chat_id, text, **kwargs)
+        assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
+        assert kwargs["disable_web_page_preview"] is True
+        self.sent = SimpleNamespace(id=101, text=text, chat=SimpleNamespace(id=chat_id),
+                                    from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
+                                    reply_to_message_id=kwargs["reply_to_message_id"])
+        return self.sent
 
     async def stop(self):
         pass

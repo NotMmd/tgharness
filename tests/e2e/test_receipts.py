@@ -42,3 +42,38 @@ class ReceiptTests(OfflineCase):
         self.approve(key)
         self.assertEqual(self.invoke("receipt", key)["data"]["status"], "approved")
         self.assertFalse((self.home / "writes").exists())
+
+    def test_execute_and_read_back(self):
+        key = self.invoke(*self.send, "--dry-run")["data"]["plan_id"]
+        cmd = (*self.send, "--execute", key)
+        self.assertEqual(self.invoke(*cmd, code=1)["error"]["code"], "APPROVAL_REQUIRED")
+        self.approve(key)
+        self.start_server()
+        for old, new in [("سلام", "متن تازه"), ("work", "home")]:
+            self.assertEqual(self.invoke(*(new if a == old else a for a in cmd), code=1)["error"]["code"],
+                             "SCOPE_CHANGED")
+        output = self.invoke(*cmd)
+        self.assertEqual(output["meta"]["transport"], "ipc")
+        self.assertEqual(output["data"]["status"], "verified")
+        self.assertEqual(output["data"]["sender_id"], "202")
+        self.assertEqual(output["data"]["chat_id"], "-1001234567890")
+        self.assertEqual(output["data"]["message_id"], "101")
+        self.assertEqual(output["data"]["reply_to"], 42)
+        self.assertEqual(self.invoke(*cmd, code=1)["error"]["code"], "ALREADY_CLAIMED")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
+        data = self.invoke("receipt", key)["data"]
+        self.assertNotIn("سلام", str(data))
+        self.assertEqual(data["status"], "verified")
+        self.assertEqual(data["request_id"], output["meta"]["request_id"])
+
+    def test_unverified_and_unknown_are_never_resent(self):
+        for text, status in [("wrong-reply", "submitted_unverified"), ("missing", "submitted_unverified"),
+                             ("lost", "outcome_unknown")]:
+            cmd = tuple(text if word == "سلام" else word for word in self.send)
+            key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+            self.approve(key)
+            result = self.invoke(*cmd, "--execute", key, code=1)
+            self.assertEqual(result["data"]["status"], status)
+            self.assertFalse(result["error"]["retryable"])
+            self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 3)

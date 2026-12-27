@@ -203,7 +203,9 @@ def build_parser() -> argparse.ArgumentParser:
     send.add_argument("chat_id", type=_chat_id)
     send.add_argument("text")
     send.add_argument("--topic", type=int, help="forum topic ID for a reviewed send")
-    send.add_argument("--dry-run", action="store_true", help="preview without sending")
+    review_args = send.add_mutually_exclusive_group()
+    review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
+    review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
@@ -537,7 +539,7 @@ async def _run(namespace: argparse.Namespace) -> int:
 
     action = getattr(namespace, "account_command", None)
     operation = "account_" + action if action else namespace.command.replace("-", "_")
-    if not getattr(namespace, "dry_run", False):
+    if not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
         check_command(operation, interactive=tty and not getattr(namespace, "topic", None), agent=namespace.agent)
     if namespace.command == "serve":
         await _serve()
@@ -547,7 +549,7 @@ async def _run(namespace: argparse.Namespace) -> int:
         return await _run_account_command(namespace)
 
     command, args = _command_args(namespace)
-    if args.pop("dry_run", False):
+    if args.pop("dry_run", False) or args.get("execute") is not None:
         args["operation"] = command
         command = "agent_write"
     selected, all_accounts = _selected_accounts(namespace)
@@ -558,6 +560,11 @@ async def _run(namespace: argparse.Namespace) -> int:
         account_names=selected,
         all_accounts=all_accounts,
     )
+    if command == "agent_write" and not response.get("data") and (response.get("error") or {}).get("code") == "OUTCOME_UNKNOWN":
+        key = args.get("execute")
+        if key:
+            response["data"] = {"plan_id": key, "status": "outcome_unknown"}
+            response["error"]["next_action"] = "Check receipt PLAN_ID and the destination. Do not resend."
     print(dumps(response, pretty=not namespace.compact and config.pretty_json))
     return 0 if response.get("ok") else 1
 

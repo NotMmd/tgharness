@@ -105,3 +105,8 @@ def review_local(cfg, key):
         raise HarnessError("NOT_APPROVED", "Not approved.", "Do not execute this action.")
     grant(cfg, key, effect)
     return status(cfg, key)
+
+def finish(cfg, key, receipt):
+    with _ledger(cfg) as db:
+        db.execute("UPDATE plans SET state=?, receipt=? WHERE id=? AND state='outcome_unknown'",
+                   (receipt["status"], json.dumps(receipt), key))

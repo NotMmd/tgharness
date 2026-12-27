@@ -27,7 +27,7 @@ from .core.refs import ADDRESS_OPS, SEARCH_OPS
 StrictValidator = validators.extend(Draft202012Validator, type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
     "integer", lambda _, value: type(value) is int))
 
-REVIEWED = {"copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
+REVIEWED = {"send_poll", "close_poll", "copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
             "upload", "send_rich", "send_media", "send_album"}
 
 LOCAL = {"status": "Check local daemon socket state and permissions. This does not verify login.",
@@ -50,7 +50,7 @@ def descriptor(key, description, inputs, kind, *, write=False):
                              "error": {"type": ["object", "null"]}, "meta": {"type": "object"}}}
     return types.Tool(name="tg_" + key, description=description, input_schema=inputs, output_schema=output,
                       annotations=types.ToolAnnotations(readOnlyHint=not write,
-                                                        destructiveHint=key in {"edit_message", "delete_message"},
+                                                        destructiveHint=key in {"close_poll", "edit_message", "delete_message"},
                                                         idempotentHint=not write, openWorldHint=key not in (*LOCAL, "receipt", "limits", "limits_set")))
 
 
@@ -136,7 +136,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
         if key == "search_global" and not any("*" in ids for ids in scope.values()):
             continue
         inputs, text = inputs_for(parser, key)
-        single = {"reactions", "resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
+        single = {"poll_results", "reactions", "resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
     from .core.discovery import change_modes
     inputs, _ = inputs_for(parser, "changes")
@@ -175,7 +175,9 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False)
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("forward_message", "one forward preserving attribution; both chats must be granted"),
+        for key, subject in (("send_poll", "a regular poll; anonymous unless public_voters exposes voter choices in Telegram"),
+                             ("close_poll", "permanently closing your own regular poll"),
+                             ("forward_message", "one forward preserving attribution; both chats must be granted"),
                              ("copy_message", "one copy removing the forward header, not names in the body; both grants required"),
                              ("edit_message", "replacing your plain text; changed versions invalidate approval"),
                              ("delete_message", "a single deletion; self only in private/basic chats, everyone only for own messages"),

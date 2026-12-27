@@ -118,6 +118,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Polls
+
+Use `poll-results CHAT MESSAGE_ID` / `tg_poll_results` for totals. Never vote to reveal hidden counts. For `send-poll` review the option order and timer; keep votes anonymous unless explicitly asked otherwise. `close-poll` is irreversible and needs a separate review. [CLI](references/CLI.md#regular-polls) · [Output](references/JSON_PROTOCOL.md#polls)
+
 ## Forward or copy
 
 Use `forward-message DEST SOURCE ID` / `tg_forward_message` to preserve attribution. Use `copy-message` / `tg_copy_message` only when the user wants the forward header removed. The body, caption or filename can still identify someone. If intent is unclear, ask. Check both numeric peers, the destination topic, content and attribution before approval. Never use copy or a re-upload to work around protection. [CLI examples](references/CLI.md#forward-or-copy-one-message) · [Receipts](references/JSON_PROTOCOL.md#reviewed-transfers).

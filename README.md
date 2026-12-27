@@ -260,6 +260,23 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Regular polls
+
+```bash
+# Read an existing poll. The number is the message ID, not the poll ID.
+tgharness --agent --json --account work poll-results @example 85
+# Preview a separate anonymous multi-select poll open for ten minutes.
+tgharness --agent --json --account work send-poll @example 'When?' Morning Evening --multiple-choice --open-period 600 --dry-run
+# Preview permanent closure of an existing poll you created.
+tgharness --agent --json --account work close-poll @example 85 --dry-run
+```
+
+`poll-results` returns only the visible aggregate snapshot, never voter identities. `null` means unknown, not zero. In a multi-select poll one person can count toward several options. No vote is cast to reveal results.
+
+Use 2–12 distinct plain options (up to 100 characters each) and a question of up to 255 characters. Defaults: anonymous, single choice, no timer. `--public-voters` makes choices public **in Telegram** and requires a group. Channel polls must be anonymous. `--open-period` is 5–2628000 seconds from sending. `--silent` affects notifications. Use `--topic ID` for a specific forum topic.
+
+Both writes need separate local approval. Check the chat, topic, exact option order, privacy, selection mode and timer. After approval replace `--dry-run` with `--execute PLAN_ID` once. Closure targets your own original plain regular poll, not a quiz, forwarded poll or poll with media, formatted options or shuffled answers. An observed change to the poll definition invalidates the closure plan; changing vote counts alone does not. Check the receipt before deciding what happened. Never retry an uncertain write.
+
 ## Forward or copy one message
 
 Give the **destination first**, then the source and its message ID. These commands preview different actions. Do not run both for the same request.

@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Polls
+
+- `poll_results` reports decimal-string `chat_id`, `message_id`, `poll_id`, plain `question`, ordered `options` with `text` and nullable `votes`, `total_voters`, `multiple_choice`, `anonymous`, `closed`, `quiz`, `open_period` (seconds) and `close_date` (Unix seconds when supplied). `counts` is `complete`, `incomplete` or `hidden`. Unknown counts are null. Use the total, not the sum of multiple-choice options. No individual voters, recent voters, chosen flags or quiz solutions are returned.
+- `send_poll` binds `effect.poll` (question, ordered strings, anonymity, selection mode and duration) and destination, topic and notification policy. `verification: poll_definition` requires a matched random ID and a matching readback. Keep `message_id` for subsequent commands.
+- `close_poll` binds the original poll ID, message, definition, topic and deadline, not the current voters. `verification: poll_closed` requires an update for that poll and a closed readback. Server changes between review checks and execution are not atomic. For uncertain outcomes, check `receipt` and `poll-results`, never submit again automatically.
+
 ## Reviewed transfers
 
 - `forward_message` and `copy_message` bind one sender, `from_chat_id`, `source_message_id`, `source_topic`, `source_author_id`, `source_date`, `edited_at`, destination `chat_id`, `topic`, notification setting and `attribution` (`preserve` or `remove`). Peer and message IDs are decimal strings in the preview. `content.text` includes the caption when present. `content.entities` uses Telegram UTF-16 offsets. `content.media` identifies the photo or document without access hashes, file references or bytes.

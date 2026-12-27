@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.polls import results as poll_results
 from ..operations.permissions import members, permissions, profile
 from ..operations.changes import changes
 from ..operations.dialogs import list_dialogs
@@ -81,6 +82,8 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "poll_results": Operation("read poll totals and ordered vote counts without voter identities or voting",
+                              poll_results, MESSAGE, "poll_snapshot", "poll-results @example 85", views=False),
     "members": Operation("page visible group or channel members; check visibility and partial before drawing conclusions",
                          members, CHAT + PAGE, "visible_member[]", "members @example --limit 2", views=False),
     "permissions": Operation("check the selected account's role and reported admin or member rights",

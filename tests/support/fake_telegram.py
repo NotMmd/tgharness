@@ -8,6 +8,94 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def poll_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions, raw.types
+
+    def roundtrip(obj):
+        buf = BytesIO(obj.write())
+        parsed = TLObject.read(buf)
+        assert not buf.read()
+        return parsed
+
+    def text(value):
+        return r.TextWithEntities(text=value, entities=[])
+
+    if isinstance(query, f.messages.EditMessage):
+        edit = roundtrip(query)
+        closing = edit.media.poll
+        assert edit.peer.channel_id == 1234567890 and edit.id == 85 and edit.message is None
+        assert closing.closed and closing.hash == 77 and closing.id == 9007199254740993
+        assert not closing.answers and not closing.question.text
+        with Path("writes").open("a") as out:
+            print("close-poll", file=out)
+        if Path("close-timeout").exists():
+            raise TimeoutError
+        app.poll_closed = not Path("still-open").exists()
+        update = r.UpdateMessagePoll(poll_id=closing.id, results=r.PollResults())
+        return SimpleNamespace(updates=[roundtrip(update)])
+    if isinstance(query, f.messages.SendMedia):
+        send = roundtrip(query)
+        assert send.peer.channel_id == 1234567890 and not send.message and send.media.poll.hash == 0
+        assert all(isinstance(answer, r.InputPollAnswer) for answer in send.media.poll.answers)
+        with Path("writes").open("a") as out:
+            print("send-poll", file=out)
+        if Path("missing-id").exists():
+            return SimpleNamespace(updates=[])
+        app.poll_request = send
+        return SimpleNamespace(updates=[r.UpdateMessageID(id=90, random_id=15),
+                                        r.UpdateMessageID(id=86, random_id=send.random_id)])
+    assert isinstance(query, f.channels.GetMessages) and query.channel.channel_id == 1234567890
+    mid = query.id[0].id
+    answers: list[raw.base.PollAnswer] = [r.PollAnswer(text=text(label), option=key) for label, key in [("صبح", b"a"), ("شب", b"b")]]
+    poll = r.Poll(id=9007199254740993, hash=77, question=text("کی؟"), answers=answers,
+                  multiple_choice=True, creator=True, close_period=60, close_date=160,
+                  closed=getattr(app, "poll_closed", False))
+    if Path("not-creator").exists():
+        poll.creator = False
+    if Path("new-id").exists():
+        poll.id += 1
+    reply = None
+    if mid == 86:
+        sent = app.poll_request
+        spec = sent.media.poll
+        poll.question = spec.question
+        poll.answers = [r.PollAnswer(text=a.text, option=bytes([i])) for i, a in enumerate(spec.answers)]
+        poll.multiple_choice, poll.public_voters = spec.multiple_choice, spec.public_voters
+        poll.close_period = spec.close_period
+        poll.close_date = 100 + spec.close_period if spec.close_period else None
+        if sent.reply_to:
+            reply = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=sent.reply_to.reply_to_msg_id)
+    voters: list[raw.base.Peer] = [r.PeerUser(user_id=70707070)]
+    rows = [r.PollAnswerVoters(option=b"b", voters=1, recent_voters=voters),
+            r.PollAnswerVoters(option=b"a", voters=3, recent_voters=[])]
+    results = r.PollResults(results=rows, total_voters=3, recent_voters=voters)
+    if Path("reordered").exists():
+        poll.answers.reverse()
+    if Path("different-date").exists():
+        poll.close_date = 161
+    if Path("real-zero").exists():
+        rows[0].voters = 0
+    if Path("hidden").exists():
+        poll.hide_results_until_close = True
+    if Path("partial").exists():
+        results.results = rows[:1]
+    if Path("minimal").exists():
+        results.min = True
+    if Path("duplicate").exists():
+        rows[1].option = b"b"
+    media = r.MessageMediaPoll(poll=poll, results=results)
+    msg = r.Message(id=mid, peer_id=r.PeerChannel(channel_id=1234567890), from_id=r.PeerUser(user_id=202),
+                    out=True, date=100, message="", media=media)
+    if Path("wrong-poll-chat").exists():
+        msg.peer_id = r.PeerChannel(channel_id=1)
+    if reply is not None:
+        msg.reply_to = reply
+    return roundtrip(r.messages.Messages(messages=[msg], chats=[], users=[], topics=[]))
+
+
 def transfer_rpc(app, query):
     from io import BytesIO
     from pyrogram import raw
@@ -496,6 +584,11 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, raw.functions.messages.EditMessage) and query.id == 85:
+            return poll_rpc(self, query)
+        if isinstance(query, raw.functions.messages.SendMedia) or (
+                isinstance(query, raw.functions.channels.GetMessages) and query.id[0].id in (85, 86)):
+            return poll_rpc(self, query)
         if isinstance(query, (raw.functions.messages.ForwardMessages, raw.functions.users.GetFullUser)) or (
                 isinstance(query, (raw.functions.messages.GetMessages, raw.functions.channels.GetMessages))
                 and query.id[0].id in (81, 91)):
@@ -553,6 +646,9 @@ class OfflineClient:
         if Path("not-member").exists():
             raise errors.UserNotParticipant()
         user = t.User(id=999 if Path("wrong-self").exists() else user_id, phone_number="PRIVATE_PHONE")
+        if Path("no-polls").exists():
+            return t.ChatMember(user=user, status=e.ChatMemberStatus.RESTRICTED, is_member=True,
+                                permissions=t.ChatPermissions(can_send_messages=True, can_send_polls=False))
         if Path("restricted").exists():
             return t.ChatMember(user=user, status=e.ChatMemberStatus.RESTRICTED, is_member=True,
                                 permissions=t.ChatPermissions(can_send_messages=False))

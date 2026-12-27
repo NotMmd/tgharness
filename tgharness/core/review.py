@@ -9,7 +9,7 @@ import uuid
 from .errors import HarnessError
 
 TTL = 300
-MUTATIONS = ("edit_message", "delete_message", "forward_message", "copy_message")
+MUTATIONS = ("close_poll", "edit_message", "delete_message", "forward_message", "copy_message")
 
 
 @contextmanager

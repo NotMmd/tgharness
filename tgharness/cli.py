@@ -324,7 +324,20 @@ def build_parser() -> argparse.ArgumentParser:
         action.add_argument("message_id", type=int, help="One message ID in SOURCE.")
         action.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate):
+    poll = sub.add_parser("send-poll", help="review one regular poll; anonymous by default")
+    poll.add_argument("chat_id", type=_chat_id)
+    poll.add_argument("question", help="Plain poll question (1–255 characters).")
+    poll.add_argument("options", nargs="+", help="2–12 distinct options in display order, up to 100 characters each.")
+    poll.add_argument("--multiple-choice", action="store_true", help="Allow more than one selection per voter.")
+    poll.add_argument("--public-voters", action="store_true", help="Expose voter choices in Telegram; groups only.")
+    poll.add_argument("--open-period", type=int, help="Auto-close after 5–2628000 seconds from sending.")
+    poll.add_argument("--silent", dest="disable_notification", action="store_true")
+
+    close_poll = sub.add_parser("close-poll", help="review permanently closing your own open poll")
+    close_poll.add_argument("chat_id", type=_chat_id)
+    close_poll.add_argument("message_id", type=int)
+
+    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate, poll, close_poll):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")

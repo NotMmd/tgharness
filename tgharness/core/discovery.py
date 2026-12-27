@@ -32,6 +32,8 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "send-poll": "Review one regular poll with ordered options, anonymous by default.",
+    "close-poll": "Review permanently closing your own open regular poll.",
     "forward-message": "Review one native forward with source attribution; destination first.",
     "copy-message": "Review one native copy without the forward header; destination first.",
     "edit-message": "Review replacing your plain text after comparing before and after.",
@@ -62,6 +64,8 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "send-poll": ("send-poll @example 'When?' Morning Evening --multiple-choice --open-period 600 --dry-run",),
+    "close-poll": ("close-poll @example 85 --dry-run",),
     "batch": ("batch",),
     "limits": ("limits",), "limits-set": ("limits-set --read 30 --write 10",),
     "commands": ("commands search --effect read", "commands --effect reviewed_write"),
@@ -89,6 +93,8 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "send-poll": "pending plan or poll definition receipt",
+    "close-poll": "pending plan or closure receipt",
     "forward-message": "pending plan or content and attribution receipt",
     "copy-message": "pending plan or content and header removal receipt",
     "edit-message": "pending plan or exact text readback receipt",
@@ -106,6 +112,9 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "poll-results": "Null votes are unknown, not zero. Do not add option counts to infer total voters.",
+    "send-poll": "Groups or anonymous channel polls. open_period starts on send, not approval.",
+    "close-poll": "Irreversible. Review the poll ID, deadline and choices. Do not repeat.",
     "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
     "forward-message": "Check both peers. Never switch to copy if protected or denied.",
     "copy-message": "Removes the forward header only. The body can still identify the author.",
@@ -224,7 +233,7 @@ def _field(action, position, name):
         prop.update(minimum=1, maximum=1000 if name == "history" else 100)
     if key in {"topic", "topic_id", "message_id", "reply_to_message_id"}:
         prop["minimum"] = 1
-        if name in {"edit-message", "delete-message", "forward-message", "copy-message"}:
+        if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results"}:
             prop["maximum"] = 2147483647
     if key in {"plan_id", "execute"}:
         prop["pattern"] = "^[0-9a-f]{32}$"
@@ -312,6 +321,11 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "send-poll":
+        props["question"].update(minLength=1, maxLength=255, pattern=r"\S")
+        props["options"].update(type="array", minItems=2, maxItems=12, uniqueItems=True,
+                                items={"type": "string", "minLength": 1, "maxLength": 100, "pattern": r"\S"})
+        props["open_period"].update(minimum=5, maximum=2628000)
     if name == "send-album":
         from ..operations import send_album
         props["items"] = send_album.schema()
@@ -363,7 +377,7 @@ def examples(root, name):
             value = getattr(parsed, action.dest)
             if value is None or value is False or (value == action.default and not action.required):
                 continue
-            if isinstance(value, list):
+            if isinstance(value, list) and action.dest != "options":
                 value = (" " if action.dest == "target" else ",").join(map(str, value))
             elif action.type is not int and type(value) is int:
                 value = str(value)

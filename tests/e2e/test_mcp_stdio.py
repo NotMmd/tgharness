@@ -683,3 +683,28 @@ class Wire(OfflineCase):
         result = self.tool("copy_message", **args, execute=key)
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["data"]["attribution"], "remove")
+
+    def test_polls(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "10")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        target = dict(account="work", chat_id=CHAT, message_id=85)
+        bad = dict(target, chat_id="73")
+        for op in ("poll_results", "close_poll"):
+            self.assertEqual(self.tool(op, **bad)["error"]["code"], "ACCESS_DENIED")
+        row = self.tool("poll_results", **target)["data"]
+        self.assertEqual(row["counts"], "complete")
+        self.assertNotIn("70707070", str(row))
+        send = dict(account="work", chat_id=CHAT, question="When?", options=["A", "B"], public_voters=True)
+        self.assertEqual(self.tool("send_poll", **dict(send, options=["A"]))["error"]["code"], "INVALID_ARGUMENT")
+        key = self.tool("send_poll", **send)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(key)
+        self.assertEqual(self.tool("send_poll", **send, execute=key)["data"]["status"], "verified")
+        key = self.tool("close_poll", **target)["data"]["plan_id"]
+        self.approve(key)
+        result = self.tool("close_poll", **target, execute=key)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["status"], "verified")
+        self.assertTrue(self.tool("poll_results", **target)["data"]["closed"])

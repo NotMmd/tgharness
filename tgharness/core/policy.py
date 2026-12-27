@@ -92,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if operation not in {"close_poll", "send_poll", "forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -135,6 +135,9 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation in ("send_poll", "close_poll"):
+        from ..operations import polls
+        return await polls.prepare(app, effect, args, chat)
     if operation in ("forward_message", "copy_message"):
         return await transfer.prepare(app, effect, args, chat)
     if operation in {"edit_message", "delete_message"}:

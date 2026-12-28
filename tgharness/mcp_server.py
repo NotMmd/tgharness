@@ -20,7 +20,7 @@ from .core.config import Config, config, validate_account_name
 from .core.doctor import socket_info
 from .core.errors import HarnessError
 from .core.gateway import envelope, error_envelope
-from .core.ipc import send_ipc_command
+from .core.ipc import DOWNLOADS, MCP_READS, send_ipc_command
 from .core.mcp_scope import PROFILES, READS, denied, check_chat
 from .core.refs import ADDRESS_OPS, SEARCH_OPS, parse_ref
 
@@ -182,9 +182,6 @@ def inputs_for(parser, key):
         props["view"] = {"type": "string", "enum": ["brief", "detail"], "default": "brief"}
         contract["description"] = "Fetch exact IDs in order in one chat. Inspect meta.unavailable for gaps."
     return inputs, contract["description"]
-
-
-DOWNLOADS = ("download", "download_album", "emoji", "media_preview")
 
 
 def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False, drafts=False,
@@ -591,7 +588,19 @@ class Bridge:
                 command, wire = "mcp_read", {"op": op, "inputs": args, "allowed": allowed}
             if skip_limit:
                 wire["_skip_local_limit"] = True
-            reply = await send_ipc_command(command, wire, request_id=rid, account_names=[account])
+            # The SDK owns the progress token; never send it to the daemon.
+            requested = (getattr(ctx, "meta", None) or {}).get("progress_token") is not None
+            stages = requested and command in MCP_READS
+            options = {}
+            if requested and command in DOWNLOADS:
+                async def received(count):
+                    await ctx.session.report_progress(count, message="Bytes received")
+
+                options["on_progress"] = received
+                await ctx.session.report_progress(0, message="Starting transfer")
+            elif stages:
+                await ctx.session.report_progress(0, total=1, message="Reading")
+            reply = await send_ipc_command(command, wire, request_id=rid, account_names=[account], **options)
             if reply.get("transport_available") is False:
                 raise failure("IPC_UNAVAILABLE", "Daemon unavailable.", "Start tgharness serve locally.")
             if reply["meta"].get("account", account if not reply["ok"] else None) != account:
@@ -618,6 +627,8 @@ class Bridge:
                 if len(self.plans) >= 128:
                     self.plans.pop(next(iter(self.plans)))
                 self.plans[reply["data"]["plan_id"]] = (account, args.get("chat_id"))
+            if stages and reply["ok"]:
+                await ctx.session.report_progress(1, total=1, message="Read complete")
             reply["meta"]["operation"] = op
             return reply
         return envelope(data, request_id=rid, meta={"operation": op, "transport": "local"})

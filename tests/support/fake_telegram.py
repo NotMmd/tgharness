@@ -1296,8 +1296,23 @@ class OfflineClient:
             if Path("switch-on-transfer").exists():
                 Path("swap-media").touch()
             return
+        if Path("many-chunks").exists():
+            for _ in range(900):
+                yield bytes([message.id]) * 10
+            return
         yield bytes([message.id]) * 5000
+        if Path("pause-file").exists():
+            await self.pause_read("file")
         yield bytes([message.id]) * {55: 3000, 56: 5000}.get(message.id, 4000)
+
+    async def pause_read(self, kind):
+        import asyncio
+        with Path("handlers").open("a") as log:
+            print(kind, "started", file=log, flush=True)
+            try:
+                await asyncio.sleep(8)
+            finally:
+                print(kind, "stopped", file=log)
 
     async def get_forum_topic(self, chat_id, message_thread_ids):
         if message_thread_ids == 7:
@@ -1399,6 +1414,8 @@ class OfflineClient:
             await self.dispatcher.stop()
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if Path("pause-history").exists():
+            await self.pause_read("history")
         if chat_id == "me":
             assert not is_scheduled and not reverse
             for mid in (91, 90)[:limit]:

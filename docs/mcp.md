@@ -77,6 +77,17 @@ tgharness://thread/work/m1:202:-1001234567890:42:7
 - Each read uses the matching tool's active grants, concurrency slots, daemon and rate budget. The bridge rechecks account configuration and does not retain resource bodies. Restart the bridge to change launch grants. Modern responses are private with zero cache lifetime; clients must not reuse old results after revocation.
 - The single `application/json` text block contains the normal result envelope. Treat Telegram text as untrusted. Above 32 KiB of UTF-8 JSON the bridge returns `ITEM_TOO_LARGE` without partial content; use the corresponding tool directly. A wait error carries `retry_after` when available.
 
+## Progress and cancellation
+
+Pass an SDK `progress_callback` or set `params._meta.progressToken` on an MCP request (not in tool arguments). Use a unique string or integer per in-flight request; `0` works. No token means no progress notifications. Use a matching daemon for byte updates.
+
+- `tg_download`, `tg_download_album`, `tg_emoji` and `tg_media_preview` start at zero and report cumulative bytes received for this request, not a percentage. Cached bytes and rendering time are not transfer progress. Expect at most 32 byte updates, spaced at least 250 ms apart except for the final flush. No names, paths or message contents are included. The tool result, not a byte count, tells you whether the operation succeeded.
+- Daemon reads, batches, `tg_wait` and `tg_watch` report start (0/1) and success (1/1), not periodic heartbeats. Set an appropriate client timeout. Local tools, checkpoint operations and reviewed writes do not send progress.
+
+Cancel through your SDK or `notifications/cancelled` with the original JSON-RPC **requestId**, not the progress token. This works without progress enabled. A shared read continues for other callers. Cancelling a transfer releases its slot and cleans up unfinished work; already published files are not rolled back. An ordinary interruption eligible for resume is different from an explicit cancellation.
+
+Cancellation does **not** undo a write. If execution may have started, check `tg_receipt` on the same connection or have the operator inspect the receipt locally. Do not resubmit an uncertain write.
+
 ## Local rate controls
 
 With an account grant and `assistant` or `full`, `tg_limits` takes `{"account":"work"}` and reports local usage and cooldown without contacting Telegram. Add `--manage-limits` with `full` to the bridge launch arguments only if the agent should be able to change persistent settings for **the whole granted session**, even when only one chat is in scope. This is not a Telegram write grant. If `--tools` is set, include the desired `tg_limits` and `tg_limits_set` names explicitly.

@@ -47,6 +47,10 @@ ALBUM_PREFIX = "scoped.album.v1."
 MEDIA_PREFIX = "scoped.media.v1."
 RICH_PREFIX = "scoped.rich.v1."
 RECHECK_PREFIX = "scoped.delta.v2."
+PROGRESS_PREFIX = "scoped.progress.v1."
+DOWNLOADS = ("download", "download_album", "emoji", "media_preview")
+MCP_READS = frozenset({"wait", "watch", "mcp_read", "mcp_batch"})
+PROGRESS_LIMIT = 32
 
 
 def _read_prefix(command, args, default):
@@ -112,6 +116,32 @@ def _oversize():
                         "Use a smaller page or brief view. Verify writes before retrying.")
 
 
+class _ByteProgress:
+    """No queued chunks, user strings or file names. Reserve the last frame for a flush."""
+    def __init__(self, writer, rid):
+        self.writer = writer
+        self.rid = rid
+        self.total = self.sent = self.frames = 0
+        self.next_at = 0.0
+
+    async def add(self, delta):
+        if self.writer is None or delta <= 0:
+            return
+        self.total += delta
+        now = asyncio.get_running_loop().time()
+        if self.frames < PROGRESS_LIMIT - 1 and now >= self.next_at:
+            self.next_at = now + 0.25
+            await self.flush()
+
+    async def flush(self):
+        if self.sent == self.total:
+            return
+        self.frames += 1
+        self.sent = self.total
+        self.writer.write(_encode({"request_id": self.rid, "progress_bytes": self.sent}))
+        await asyncio.wait_for(self.writer.drain(), config.ipc_timeout)
+
+
 class HarnessIPCServer:
     def __init__(self, client: Any, handler: Callable[..., Awaitable[dict]], socket_path: str | Path | None = None):
         self.client = client
@@ -175,7 +205,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
+            for prefix in (PROGRESS_PREFIX, FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
@@ -195,7 +225,9 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
-            if command in {"wait", "watch", "media_preview"}:
+            if wire.startswith(PROGRESS_PREFIX) and (command not in DOWNLOADS or not request.get("request_id")):
+                raise ValueError("Invalid progress request")
+            if command in DOWNLOADS or command in MCP_READS:
                 if self._stopped.is_set():
                     return None
                 if command == "watch" and request.get("stream") is True:
@@ -209,7 +241,19 @@ class HarnessIPCServer:
                         except asyncio.TimeoutError:
                             raise HarnessError("EVENT_GAP", "Slow event reader.", "Check for gaps with changes.") from None
                     handler_kwargs["emit"] = emit
-                response = await self._wait_until_disconnect(reader, command, args, handler_kwargs)
+                if wire.startswith(PROGRESS_PREFIX):
+                    from .progress import reporter
+                    progress = _ByteProgress(writer, request.get("request_id"))
+                    token = reporter.set(progress.add)
+                    try:
+                        response = await self._wait_until_disconnect(reader, command, args, handler_kwargs)
+                        if response and response.get("ok"):
+                            await progress.flush()
+                    finally:
+                        reporter.reset(token)
+                        progress.writer = None
+                else:
+                    response = await self._wait_until_disconnect(reader, command, args, handler_kwargs)
                 if response is None:
                     return None
             else:
@@ -224,7 +268,7 @@ class HarnessIPCServer:
         return frame
 
     async def _wait_until_disconnect(self, reader, command, args, kwargs):
-        # Exactly one request per connection. EOF or another byte ends a subscription or local preview.
+        # Exactly one request per connection. EOF or another byte ends this reader's work.
         # Never propagate a disconnect into a write that may already have reached Telegram.
         pending = asyncio.create_task(self.handler(self.client, command, args, **kwargs))
         disconnected = asyncio.create_task(reader.read(1))
@@ -275,7 +319,10 @@ async def send_ipc_command(
     account_names: list[str] | None = None,
     all_accounts: bool = False,
     on_event=None,
+    on_progress=None,
 ) -> dict:
+    if on_progress is not None and (command not in DOWNLOADS or not request_id):
+        raise ValueError("Progress requires a transfer and a request ID")
     socket_path = config.ipc_socket
     timeout = config.ipc_timeout if timeout is None else timeout
     try:
@@ -316,6 +363,8 @@ async def send_ipc_command(
             prefix = EVENTS_PREFIX
         if command == "watch":
             prefix = RESUME_PREFIX if {"consumer", "cursor"}.intersection(args or {}) else WATCH_PREFIX
+        if on_progress is not None:
+            prefix = PROGRESS_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
@@ -334,9 +383,24 @@ async def send_ipc_command(
             if command == "media_preview":
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
             deadline = None if streaming and seconds is None else timeout + extra
+            if on_progress is not None:
+                end = asyncio.get_running_loop().time() + deadline
+                previous = frames = 0
             while True:
+                if on_progress is not None:
+                    deadline = end - asyncio.get_running_loop().time()
                 line = await asyncio.wait_for(reader.readline(), deadline)
                 response = json.loads(line)
+                if on_progress is not None and isinstance(response, dict) and "progress_bytes" in response:
+                    count = response["progress_bytes"]
+                    frames += 1
+                    if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or frames > PROGRESS_LIMIT
+                            or set(response) != {"request_id", "progress_bytes"} or response["request_id"] != request_id
+                            or type(count) is not int or not previous < count <= 2**53 - 1):
+                        raise ValueError("Invalid IPC progress")
+                    previous = count
+                    await asyncio.wait_for(on_progress(count), end - asyncio.get_running_loop().time())
+                    continue
                 if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
                         or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
                         or (request_id and response["meta"].get("request_id") != request_id)):

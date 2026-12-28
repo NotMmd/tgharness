@@ -32,6 +32,8 @@ tgharness --agent --json --compact --account work --view brief history @example 
 
 ## Quick Reference
 
+Use the listed MCP schema, not CLI flag names. For a chat search, `tg_search` takes `account`, `chat_id` (numeric string), `query` and filters. To preview a reply use `tg_send(account, chat_id, text, reply_to_message_id, topic)` without `execute` or `dry_run`; omit `topic` outside topics. For that plan use `tg_receipt(account, chat_id, plan_id)`.
+
 - One message: `tg_inspect(ref)` / `inspect LINK`. Reply chain: `tg_context(link)` / `context LINK`. Destination only: `tg_resolve` / `resolve`. Keep private links inside the harness. Reuse returned `ref` on the same account; a bare message ID needs its chat. A ref grants nothing.
 - Scan `history` in brief; inspect detail for entities and rich blocks. Use `inbox` for triage. `search` sends the query to Telegram; `--local` / `local:true` filters a bounded fetch without sending the term. Add `--near ID` / `near` for neighbors. If network access is forbidden, use only supplied data. For repeated checks use `changes`; for the next event use `wait`, not polling.
 - Inspect `reactions` for custom emoji IDs, then `tg_emoji` with download permission. Fallback text is not artwork. For other images use `tg_media_preview`; no original without consent.

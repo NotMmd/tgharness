@@ -20,8 +20,8 @@ class DiscoveryCLI(OfflineCase):
         filtered = self.invoke("--json", "commands", "search", "--effect", "read")
         self.assertTrue({"search", "search-global"} <= {s["name"] for s in filtered["data"]})
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
-        self.assertEqual([x["name"] for x in writes], ["clear-draft", "close-poll", "copy-message", "delete-message", "edit-message",
-                                                       "forward-message", "react", "save-draft", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
+        self.assertEqual([x["name"] for x in writes], ["cancel-scheduled", "clear-draft", "close-poll", "copy-message", "delete-message", "edit-message",
+                                                       "forward-message", "react", "reschedule", "save-draft", "schedule", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
 
     def pipe(self, data, *flags, code=0):
@@ -85,6 +85,12 @@ class DiscoveryCLI(OfflineCase):
         self.assertNotIn("PRIVATE", str(err))
 
     def test_examples_execute_without_writes(self):
+        self._exercise_examples(reviewed=False)
+
+    def test_examples_review_without_writes(self):
+        self._exercise_examples(reviewed=True)
+
+    def _exercise_examples(self, *, reviewed):
         from tgharness.cli import build_parser
         from tgharness.core.discovery import catalog, examples
         self.configure()
@@ -96,11 +102,13 @@ class DiscoveryCLI(OfflineCase):
         (outbox / "report.pdf").write_bytes(b"offline file")
         key = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")["data"]["plan_id"]
         self.start_server()
-        # Exercise all examples in one minute on this isolated account. Run the
-        # policy-changing example last so it cannot shrink the fixture budget.
+        # Previews and reads together exceed one fixture's rolling minute. Use
+        # separate isolated accounts, keep admission enabled and change policy last.
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")
         parser = build_parser()
-        for name in sorted(catalog(), key=lambda name: name == "limits-set"):
+        names = [name for name, (mode, _) in catalog().items() if (mode == "reviewed_write") == reviewed]
+        self.assertTrue(names)
+        for name in sorted(names, key=lambda name: name == "limits-set"):
             for item in examples(parser, name):
                 with self.subTest(command=name):
                     argv = item["argv"][1:]

@@ -142,7 +142,8 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
+    return args.get("operation") in {"schedule", "reschedule", "cancel_scheduled",
+                                     "save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
                                      "delete_message", "forward_message", "copy_message"} or bool(args.get("custom_emoji"))
 
 
@@ -154,6 +155,8 @@ def review_reads(args):
         extra = 4
     if args.get("operation") in ("close_poll", "send_poll", "edit_message", "delete_message"):
         extra = 1  # Poll posting rights or target version before preview or claim.
+    if args.get("operation") in ("reschedule", "cancel_scheduled"):
+        extra = 1 + int(args.get("execute") is not None)  # Snapshot, then recheck after claim.
     if args.get("operation") in ("save_draft", "clear_draft"):
         # Identity, chat, scoped snapshot (includes topic), final compare and readback.
         return 3 if args.get("execute") is None else 5

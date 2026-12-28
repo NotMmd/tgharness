@@ -118,6 +118,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Scheduled messages
+
+For later delivery use `schedule`, not `send` or a draft. Confirm the UTC offset and exact time. Use `history --scheduled` (`tg_history` with `scheduled: true`) for the queue ID before `reschedule` or `cancel-scheduled`. Review one action at a time. Report “queued”, never “delivered”, on a verified schedule. [CLI](references/CLI.md#scheduled-messages) · [Receipts](references/JSON_PROTOCOL.md#scheduled-messages)
+
 ## Unsent drafts
 
 Read `draft CHAT` / `tg_draft` only when the user asks about private drafts. Use one account and an explicit topic for forums. `save-draft` creates only; never supply `--replace-version` without permission to overwrite that version. Review `clear-draft` separately. Neither sends anything. If a draft changes, stop and consult the user. MCP requires `--drafts`. [CLI](references/CLI.md#unsent-drafts) · [Output](references/JSON_PROTOCOL.md#unsent-drafts)

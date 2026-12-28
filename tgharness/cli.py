@@ -97,7 +97,7 @@ class CLIParser(argparse.ArgumentParser):
         name = self.prog.partition(" ")[2]
         # Use only static parser names and fixed hints, never echo a rejected value.
         if label == "--text-stdin":
-            name = "save-draft" if "save-draft" in sys.argv[1:] else "send"
+            name = next((n for n in ("schedule", "save-draft") if n in sys.argv[1:]), "send")
         hint = "Run tgharness --agent --json commands."
         if message.startswith("send-rich "):
             name = "send-rich"
@@ -338,6 +338,20 @@ def build_parser() -> argparse.ArgumentParser:
     close_poll.add_argument("chat_id", type=_chat_id)
     close_poll.add_argument("message_id", type=int)
 
+    schedule = sub.add_parser("schedule", help="review one plain message for the Telegram queue")
+    schedule.add_argument("chat_id", type=_chat_id)
+    source = schedule.add_mutually_exclusive_group(required=True)
+    source.add_argument("text", nargs="?", help="plain text, or pipe with --text-stdin")
+    source.add_argument("--text-stdin", action="store_true", help="pipe exact UTF-8, including final newline")
+    schedule.add_argument("--silent", dest="disable_notification", action="store_true")
+    move = sub.add_parser("reschedule", help="review changing only the time of one queued text")
+    cancel = sub.add_parser("cancel-scheduled", help="review cancelling one queued text")
+    for action in (move, cancel):
+        action.add_argument("chat_id", type=_chat_id)
+        action.add_argument("scheduled_id", type=int, help="queue ID from history --scheduled, not a delivered ID")
+    for action in (schedule, move):
+        action.add_argument("--at", required=True, help="YYYY-MM-DDTHH:MM:SS with Z or ±HH:MM, 60s to 365 days ahead")
+
     save = sub.add_parser("save-draft", help="review plain draft storage, never send; create only by default")
     save.add_argument("chat_id", type=_chat_id)
     source = save.add_mutually_exclusive_group(required=True)
@@ -349,7 +363,7 @@ def build_parser() -> argparse.ArgumentParser:
     clear.add_argument("chat_id", type=_chat_id)
 
     for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
-                   poll, close_poll, save, clear):
+                   poll, close_poll, save, clear, schedule, move, cancel):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")

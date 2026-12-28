@@ -59,7 +59,8 @@ class Discovery(unittest.TestCase):
         self.assertEqual(schema(self.root, "search-global")["input_schema"]["properties"]["scope"]["enum"],
                          ["main", "archive", "all"])
         for name in ("send", "upload", "send-rich", "send-media", "send-album", "react", "edit-message", "delete-message",
-                     "forward-message", "copy-message", "send-poll", "close-poll", "save-draft", "clear-draft"):
+                     "forward-message", "copy-message", "send-poll", "close-poll", "save-draft", "clear-draft",
+                     "schedule", "reschedule", "cancel-scheduled"):
             spec = schema(self.root, name)["input_schema"]
             self.assertIn("account", spec["required"])
             self.assertIn("allOf", spec)

@@ -32,6 +32,9 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "schedule": "Review one plain text for the Telegram scheduled queue, not immediate delivery.",
+    "reschedule": "Review changing only the time of your queued text.",
+    "cancel-scheduled": "Review cancelling your queued text, not deleting a sent message.",
     "save-draft": "Review saving unsent plain text; create only unless an exact replacement version is supplied.",
     "clear-draft": "Review clearing one unsent plain draft. Never sends a message.",
     "send-poll": "Review one regular poll with ordered options, anonymous by default.",
@@ -66,6 +69,9 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "schedule": ("schedule 73 --text-stdin --at TOMORROW --dry-run",),
+    "reschedule": ("reschedule 73 99 --at TOMORROW --dry-run",),
+    "cancel-scheduled": ("cancel-scheduled 73 99 --dry-run",),
     "save-draft": ("save-draft 73 --text-stdin --dry-run",),
     "clear-draft": ("clear-draft @example --topic 7 --dry-run",),
     "send-poll": ("send-poll @example 'When?' Morning Evening --multiple-choice --open-period 600 --dry-run",),
@@ -97,6 +103,9 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "schedule": "pending plan or queue receipt",
+    "reschedule": "pending plan or queue time-change receipt",
+    "cancel-scheduled": "pending plan or queue removal receipt",
     "save-draft": "pending plan or storage receipt",
     "clear-draft": "pending plan or clearance receipt",
     "send-poll": "pending plan or poll definition receipt",
@@ -118,6 +127,9 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "schedule": "Use an explicit topic in forums. A verified scheduled_id is not a delivery ID.",
+    "reschedule": "Use the id from history --scheduled. Check the original text and both times.",
+    "cancel-scheduled": "Use the id from history --scheduled. Disappearance alone is not proof of cancellation.",
     "draft": "Private unsent content. A missing or incomplete dialog does not prove an empty draft.",
     "save-draft": "Read draft first. Only replace a plain draft with explicit permission. Do not retry.",
     "clear-draft": "Check the exact unsent text before approval. Do not retry.",
@@ -170,7 +182,7 @@ HELP = {
     "name": "Exact configured account alias, not a Telegram username.",
     "min_id": "Exclude message IDs at or below this bound; zero disables it.",
     "max_id": "Exclude message IDs at or above this bound; zero disables it.",
-    "reverse": "Return older messages first.", "scheduled": "Read scheduled messages; cannot resume with a cursor.",
+    "reverse": "Return older messages first.", "scheduled": "Read the Telegram queue: id is scheduled_id, date is due time. No cursor.",
     "replies": "Depth of nested replies to fetch. Use zero to request only the target.",
     "method": "Exact public Client method name, for example get_chat_history.",
     "disable_notification": "Use --silent for a notification without sound.",
@@ -240,10 +252,13 @@ def _field(action, position, name):
         prop["minimum"], prop["maximum"] = BOUNDS[key]
     if key == "limit":
         prop.update(minimum=1, maximum=1000 if name == "history" else 100)
-    if key in {"topic", "topic_id", "message_id", "reply_to_message_id"}:
+    if key == "at":
+        from ..operations.scheduled import AT
+        prop["pattern"] = AT
+    if key in {"topic", "topic_id", "message_id", "scheduled_id", "reply_to_message_id"}:
         prop["minimum"] = 1
         if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results",
-                    "draft", "save-draft", "clear-draft"}:
+                    "draft", "save-draft", "clear-draft", "schedule", "reschedule", "cancel-scheduled"}:
             prop["maximum"] = 2147483647
     if key in {"plan_id", "execute", "replace_version"}:
         prop["pattern"] = "^[0-9a-f]{32}$"
@@ -350,7 +365,7 @@ def schema(root, name):
         describe(inputs)
     if name in WRITES:
         inputs["allOf"] = [_either("dry_run", "execute")]
-        if name in ("send", "save-draft"):
+        if name in ("send", "save-draft", "schedule"):
             inputs["allOf"].append(_either("text", "text_stdin"))
     extra = {}
     if name == "history":
@@ -380,6 +395,10 @@ def examples(root, name):
         argv = ["--agent", "--json"]
         if name in LIMIT_COMMANDS or (name not in LOCAL and name != "account list"):
             argv.extend(["--account", "work"])
+        if name in ("schedule", "reschedule"):
+            from datetime import datetime, timedelta, timezone
+            tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
+            recipe = recipe.replace("TOMORROW", tomorrow.strftime("%Y-%m-%dT%H:%M:%SZ"))
         argv.extend(shlex.split(recipe))
         parsed = root.parse_args(argv)
         values = {}

@@ -27,7 +27,8 @@ from .core.refs import ADDRESS_OPS, SEARCH_OPS
 StrictValidator = validators.extend(Draft202012Validator, type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
     "integer", lambda _, value: type(value) is int))
 
-REVIEWED = {"save_draft", "clear_draft", "send_poll", "close_poll", "copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
+REVIEWED = {"schedule", "reschedule", "cancel_scheduled",
+            "save_draft", "clear_draft", "send_poll", "close_poll", "copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
             "upload", "send_rich", "send_media", "send_album"}
 
 LOCAL = {"status": "Check local daemon socket state and permissions. This does not verify login.",
@@ -50,7 +51,8 @@ def descriptor(key, description, inputs, kind, *, write=False):
                              "error": {"type": ["object", "null"]}, "meta": {"type": "object"}}}
     return types.Tool(name="tg_" + key, description=description, input_schema=inputs, output_schema=output,
                       annotations=types.ToolAnnotations(readOnlyHint=not write,
-                                                        destructiveHint=key in {"save_draft", "clear_draft", "close_poll", "edit_message", "delete_message"},
+                                                        destructiveHint=key in {"reschedule", "cancel_scheduled",
+                                                                                "save_draft", "clear_draft", "close_poll", "edit_message", "delete_message"},
                                                         idempotentHint=not write, openWorldHint=key not in (*LOCAL, "receipt", "limits", "limits_set")))
 
 
@@ -100,7 +102,7 @@ def inputs_for(parser, key):
     if key in REVIEWED:
         inputs.pop("allOf")
         props.pop("dry_run")
-        if key in ("send", "save_draft"):
+        if key in ("send", "save_draft", "schedule"):
             props.pop("text_stdin")
             props["text"]["description"] = "Exact plain text, including final newlines."
             inputs["required"].append("text")
@@ -177,7 +179,10 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             yield descriptor(key, text, inputs, "object", write=True)
     if writes in {"preview", "reviewed"}:
-        for key, subject in (("save_draft", "saving unsent plain text; only replace an existing draft with replace_version"),
+        for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),
+                             ("reschedule", "moving only the time of a queued text from tg_history(scheduled=true)"),
+                             ("cancel_scheduled", "cancelling one queued text from tg_history(scheduled=true)"),
+                             ("save_draft", "saving unsent plain text; only replace an existing draft with replace_version"),
                              ("clear_draft", "erasing one unsent plain draft; never sends"),
                              ("send_poll", "a regular poll; anonymous unless public_voters exposes voter choices in Telegram"),
                              ("close_poll", "permanently closing your own regular poll"),

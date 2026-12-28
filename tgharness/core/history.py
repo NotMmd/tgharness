@@ -68,6 +68,8 @@ async def history_page(app, args, account):
     page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
     meta = {"collect_limit": limit, "truncated": False, "has_more": False, "next_cursor": None}
+    if scheduled:
+        meta["id_kind"] = "scheduled_id"
     if view:
         meta["view"] = view
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}

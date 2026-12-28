@@ -260,6 +260,22 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Scheduled messages
+
+```bash
+# Inspect one account's Telegram queue. The row id is a scheduled ID, not a delivered ID.
+tgharness --agent --json --account work --view brief history @example --scheduled
+# Set AT to the user-confirmed time with offset, e.g. YYYY-MM-DDT18:30:00+03:30.
+tgharness --agent --json --account work schedule @example --topic 7 --text-stdin --at "$AT" --dry-run < note.txt
+# Two independent alternatives for queue ID 99; neither sends a new message.
+tgharness --agent --json --account work reschedule @example 99 --topic 7 --at "$AT" --dry-run
+tgharness --agent --json --account work cancel-scheduled @example 99 --topic 7 --dry-run
+```
+
+Use `examples schedule` for a fresh UTC sample. Use whole seconds and `Z` or a numeric offset; never assume the server's timezone. Check both `at` and `at_utc` before independent local approval. Replace `--dry-run` with `--execute PLAN_ID` once with identical inputs. Execution queues the text on **Telegram** for future sending; no local scheduler is needed. `verified` confirms queue state at readback, **not delivery**. On ambiguity, inspect both the queue and regular history; never retry automatically.
+
+Only your own one-time plain text in private chats and groups. Specify `--topic` in forums only. Creation supports `--silent` and suppresses link previews. Moving a message changes only the time. No channels, repeats, send-when-online, replies, rich content or attachments. Local policy requires both old and new times to be 60 seconds to 365 days ahead, within Telegram's signed timestamp range. The time and original entry are checked again before submission. Changes from other devices, clock skew and network delays can still race Telegram; manage imminent sends in Telegram itself.
+
 ## Unsent drafts
 
 ```bash

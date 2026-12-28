@@ -48,12 +48,22 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge
         full = Bridge(["work:*"], "reviewed", 8)
-        writes = {"tg_close_poll", "tg_send_poll", "tg_forward_message", "tg_copy_message", "tg_edit_message", "tg_delete_message", "tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
+        writes = {"tg_schedule", "tg_reschedule", "tg_cancel_scheduled",
+                  "tg_close_poll", "tg_send_poll", "tg_forward_message", "tg_copy_message", "tg_edit_message", "tg_delete_message", "tg_react", "tg_emoji", "tg_download", "tg_download_album", "tg_upload", "tg_send", "tg_send_rich", "tg_send_media", "tg_send_album"}
         self.assertIn("tg_inspect", full.tools)
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 46)
+        self.assertEqual(len(full.tools), 49)
+        preview = Bridge(["work:1"], "preview")
+        for name in ("tg_schedule", "tg_reschedule", "tg_cancel_scheduled"):
+            self.assertNotIn("execute", preview.tools[name].input_schema["properties"])
+            self.assertEqual(full.tools[name].annotations.destructive_hint, name != "tg_schedule")
+        schedule = Validator(full.tools["tg_schedule"].input_schema)
+        good = dict(account="work", chat_id="1", text="hi", at="2027-01-02T10:00:00+03:30")
+        self.assertTrue(schedule.is_valid(good))
+        for change in (dict(at="2027-01-02T10:00:00"), dict(at="tomorrow"), dict(text=" "), dict(message_id=1)):
+            self.assertFalse(schedule.is_valid(dict(good, **change)))
         self.assertTrue(full.tools["tg_poll_results"].annotations.read_only_hint)
         self.assertTrue(full.tools["tg_close_poll"].annotations.destructive_hint)
         poll = Validator(full.tools["tg_send_poll"].input_schema)

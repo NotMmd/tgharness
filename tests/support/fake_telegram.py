@@ -8,6 +8,89 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def scheduled_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions.messages, raw.types
+
+    def wire(obj):
+        buf = BytesIO(obj.write())
+        value = TLObject.read(buf)
+        assert not buf.read()
+        return value
+
+    query = wire(query)
+    forum = isinstance(query.peer, r.InputPeerChannel)
+    peer = r.PeerChannel(channel_id=query.peer.channel_id) if forum else r.PeerUser(user_id=query.peer.user_id)
+    if isinstance(query, f.SendMessage):
+        assert query.no_webpage and not query.clear_draft and not query.entities and not query.schedule_repeat_period
+        assert query.schedule_date and not query.allow_paid_stars
+        if forum:
+            assert query.reply_to.top_msg_id == query.reply_to.reply_to_msg_id == 7
+        with Path("writes").open("a") as out:
+            print("schedule", file=out)
+        if Path("queue-timeout").exists():
+            raise TimeoutError
+        reply = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=7) if forum else None
+        app.queued = r.Message(id=101, peer_id=peer, out=True, from_id=r.PeerUser(user_id=202),
+                               message=query.message, silent=query.silent, date=query.schedule_date, reply_to=reply)
+        updates = [r.UpdateMessageID(id=2, random_id=4), r.UpdateMessageID(id=101, random_id=query.random_id)]
+        if not Path("no-queued-update").exists():
+            updates.append(r.UpdateNewScheduledMessage(message=app.queued))
+        return SimpleNamespace(updates=[wire(x) for x in updates])
+    if not hasattr(app, "queued"):
+        import time
+        topic = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=7) if forum else None
+        app.queued = r.Message(id=99, peer_id=peer, out=True, from_id=r.PeerUser(user_id=202),
+                               message="original", date=int(time.time()) + 7200, reply_to=topic)
+    if isinstance(query, f.EditMessage):
+        assert query.id == app.queued.id and query.message is None and not query.media and not query.entities
+        with Path("writes").open("a") as out:
+            print("reschedule", file=out)
+        app.queued.date = query.schedule_date
+        app.queued.edit_date = 12
+        return SimpleNamespace(updates=[wire(r.UpdateNewScheduledMessage(message=app.queued))])
+    if isinstance(query, f.DeleteScheduledMessages):
+        assert query.id == [app.queued.id]
+        with Path("writes").open("a") as out:
+            print("cancel", file=out)
+        if not Path("queue-retained").exists():
+            app.queued = None
+        sent = [405] if Path("queue-delivered").exists() else None
+        update = r.UpdateDeleteScheduledMessages(peer=peer, messages=query.id, sent_messages=sent)
+        return SimpleNamespace(updates=[] if Path("queue-no-ack").exists() else [wire(update)])
+    if isinstance(query, f.GetScheduledHistory):
+        assert query.hash == 0
+        return wire(r.messages.Messages(messages=[app.queued] if app.queued else [], topics=[], chats=[], users=[]))
+    assert isinstance(query, f.GetScheduledMessages) and len(query.id) == 1
+    if Path("queue-missing").exists() or not app.queued or query.id != [app.queued.id]:
+        return wire(r.messages.Messages(messages=[], topics=[], chats=[], users=[]))
+    from copy import copy
+    msg = copy(app.queued)
+    if Path("queue-raced").exists():
+        app.race = getattr(app, "race", 0) + 1
+        if app.race == 2:
+            msg.message = "changed after claim"
+    if Path("queue-edited").exists():
+        msg.message = "changed"
+    if Path("queue-moved").exists():
+        msg.date += 300
+    if Path("queue-other").exists():
+        msg.from_id = r.PeerUser(user_id=201)
+    if Path("queue-wrong-peer").exists():
+        msg.peer_id = r.PeerUser(user_id=100)
+    if Path("queue-quote").exists():
+        msg.reply_to = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=7, quote=True, quote_text="private")
+    if Path("queue-repeat").exists():
+        msg.schedule_repeat_period = 86400
+    if Path("queue-soon").exists():
+        msg.date = 1
+    if Path("queue-mismatch").exists():
+        msg.date += 1
+    return wire(r.messages.Messages(messages=[msg], topics=[], chats=[], users=[]))
+
+
 def draft_rpc(app, query):
     from io import BytesIO
     from pyrogram import raw
@@ -662,6 +745,9 @@ class OfflineClient:
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
         f = raw.functions.messages
+        if isinstance(query, (f.GetScheduledMessages, f.GetScheduledHistory, f.DeleteScheduledMessages)) or (
+                isinstance(query, (f.SendMessage, f.EditMessage)) and query.schedule_date is not None):
+            return scheduled_rpc(self, query)
         if isinstance(query, (f.GetPeerDialogs, f.GetForumTopicsByID, f.SaveDraft)):
             return draft_rpc(self, query)
         if isinstance(query, raw.functions.messages.EditMessage) and query.id == 85:
@@ -946,6 +1032,13 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if is_scheduled and hasattr(self, "queued"):
+            from pyrogram import utils
+            msg = self.queued
+            if msg and utils.get_peer_id(msg.peer_id) == chat_id:
+                yield SimpleNamespace(id=msg.id, text=msg.message, date=utils.timestamp_to_datetime(msg.date),
+                                      chat=SimpleNamespace(id=chat_id), message_thread_id=7 if msg.reply_to else None)
+            return
         if Path("deny-history").exists():
             raise type("ChannelPrivate", (Exception,), {})("private")
         if Path("premium-flood").exists():

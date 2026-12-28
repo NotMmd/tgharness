@@ -709,6 +709,29 @@ class Wire(OfflineCase):
         self.assertEqual(result["data"]["status"], "verified")
         self.assertTrue(self.tool("poll_results", **target)["data"]["closed"])
 
+    def test_scheduled_queue(self):
+        from .test_scheduled import future
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        target = dict(account="work", chat_id=CHAT, topic=7)
+        send = dict(target, text="سلام 🌱", at=future())
+        self.assertEqual(self.tool("schedule", **dict(send, chat_id="73"))["error"]["code"], "ACCESS_DENIED")
+        for op, args in (("schedule", send), ("reschedule", dict(target, scheduled_id=101, at=future(2))),
+                         ("cancel_scheduled", dict(target, scheduled_id=101))):
+            plan = self.tool(op, **args)
+            self.assertTrue(plan["ok"], plan)
+            key = plan["data"]["plan_id"]
+            self.approve(key)
+            result = self.tool(op, **args, execute=key)
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(result["data"]["delivery"], "unconfirmed")
+            page = self.tool("history", account="work", chat_id=CHAT, scheduled=True)
+            self.assertEqual(page["meta"]["id_kind"], "scheduled_id")
+            self.assertEqual([x["id"] for x in page["data"]], [] if op == "cancel_scheduled" else ["101"])
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["schedule", "reschedule", "cancel"])
+
     def test_private_drafts(self):
         self.configure()
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")

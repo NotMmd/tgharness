@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Scheduled messages
+
+- `history --scheduled` returns `meta.id_kind: scheduled_id`. In projected rows `id` is a decimal string; use its **integer** value as `scheduled_id` with the same chat and account. `date` is the due time, not proof of delivery. No references or continuation cursors.
+- Previews bind exact `at` (offset included), `at_utc` and Unix seconds `scheduled_at` when applicable. `reschedule` and `cancel_scheduled` include the old `before` snapshot for review. Check the text, topic and date before granting approval.
+- Verified receipts use `verification: scheduled | rescheduled | cancelled` and `delivery: unconfirmed`, with `scheduled_id`, not `message_id`. They include `previous_at` for changes, `scheduled_at` for creation or moves, and no text. Removal requires a matching deletion update without sent IDs and absence from a complete queue read. `not_applied` means the last preflight stopped before a write. `outcome_unknown` or `submitted_unverified` is not a reason to repeat an operation.
+
 ## Unsent drafts
 
 - `draft` returns `chat_id`, `topic`, `exists`, nullable `text` and Unix `date`, and `editable`. An unavailable, partial or mismatched slot is an error, not an empty draft. `protected_fields` identifies unsupported data without expanding attachments. `topic_unavailable` means the topic cannot be changed here. The opaque `version` for editable slots binds the selected account alias, chat, topic, date and content. It is not an authorization or a server-side lock.

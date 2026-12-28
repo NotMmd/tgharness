@@ -1,5 +1,6 @@
 """Small allowlisted projections. Never serialize a raw peer or participant."""
 import re
+from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
 from ..core.views import peer, present
@@ -74,6 +75,136 @@ async def permissions(app, command, args, account):
     elif role == "member" and chat.type.name != "CHANNEL":
         data["default_permissions"] = _flags(chat.permissions, _MEMBER)
     return data, {}
+
+
+def _evidence(flag, reason):
+    status = "allowed" if flag is True else "denied" if flag is False else "unknown"
+    return {"status": status, "reason": reason}
+
+
+def _member_rights(chat, member, role, channel):
+    rights = {"read": _evidence(True, "active_member"),
+              "delete": (_evidence(None, "channel_authorship_unverified") if channel else
+                         _evidence(True, "own_outgoing"))}
+    if role == "owner":
+        for key in ("send", "pin", "delete", "manage_members"):
+            rights[key] = _evidence(True, "owner")
+    elif role == "administrator":
+        flags = _flags(member.privileges, _ADMIN)
+        rights["manage_members"] = _evidence(flags.get("can_restrict_members"), "restrict_members")
+        if channel:
+            rights["send"] = _evidence(flags.get("can_post_messages"), "post_messages")
+            rights["pin"] = _evidence(flags.get("can_edit_messages"), "edit_messages")
+            if flags.get("can_delete_messages"):
+                rights["delete"] = _evidence(True, "delete_messages")
+        else:
+            rights["send"] = _evidence(True, "group_admin")
+            rights["pin"] = _evidence(flags.get("can_pin_messages"), "pin_messages")
+    elif channel:
+        for key in ("send", "pin", "manage_members"):
+            rights[key] = _evidence(False, "channel_subscriber")
+    else:
+        rights["manage_members"] = _evidence(False, "not_admin")
+        restricted = role == "restricted"
+        reason = "individual_permissions" if restricted else "group_defaults"
+        flags = _flags(getattr(member if restricted else chat, "permissions", None), _MEMBER)
+        rights["pin"] = _evidence(flags.get("can_pin_messages"), reason)
+        # ChatPermissions._parse drops send_plain; ChatMember doesn't keep the raw ban.
+        raw = getattr(chat, "_raw", None)
+        bans = getattr(raw, "banned_rights" if restricted else "default_banned_rights", None)
+        plain_ban = getattr(bans, "send_plain", None)
+        send = flags.get("can_send_messages")
+        if plain_ban is True:
+            rights["send"] = _evidence(False, "plain_text_banned")
+        elif restricted and send is True and plain_ban is not False:
+            rights["send"] = _evidence(None, "plain_text_unverified")
+        else:
+            rights["send"] = _evidence(send, reason)
+    return rights
+
+
+async def _capability_member(app, chat, me):
+    from pyrogram.errors import ChatAdminRequired, UserNotParticipant
+
+    try:
+        member = await app.get_chat_member(chat.id, me.id)
+    except (ChatAdminRequired, UserNotParticipant):
+        # This can also be a hidden basic-group roster. Never infer a ban.
+        return None, None
+    uid = getattr(getattr(member, "user", None), "id", None)
+    if type(uid) is not int or uid != me.id:
+        raise HarnessError("TARGET_MISMATCH", "Unexpected member identity.", "Verify the account and chat.")
+    role = getattr(getattr(member, "status", None), "name", "").lower()
+    if role not in {"member", "owner", "administrator", "restricted", "left", "banned"}:
+        return None, None
+    return member, role
+
+
+def _check_subject(chat, me, ref):
+    if (type(getattr(me, "id", None)) is not int or not 0 < me.id < 2**63 or
+            type(chat.id) is not int or not 0 < abs(chat.id) < 2**63 or
+            (ref in ("me", "self") and chat.id != me.id)):
+        raise HarnessError("TARGET_MISMATCH", "Unexpected peer identity.", "Verify the account and chat.")
+    if isinstance(ref, str) and ref.startswith("@"):
+        aliases = getattr(chat, "active_usernames", None) or ()
+        names = [getattr(chat, "username", None), *(a.username for a in aliases if a.is_active is True)]
+        if not any(name and name.lower() == ref[1:].lower() for name in names):
+            raise HarnessError("TARGET_MISMATCH", "Unexpected chat username.", "Verify the chat and account.")
+
+
+async def capability_evidence(app, ref):
+    """Project metadata for the selected account, never probe an action."""
+    chat = await _chat(app, ref)
+    me = await app.get_me()
+    _check_subject(chat, me, ref)
+    kind = getattr(getattr(chat, "type", None), "name", "").lower()
+    group = kind in {"group", "supergroup", "channel"}
+    reason = "membership_unverified" if group else "private_access_unverified"
+    if not group and kind not in {"private", "bot"}:
+        kind, reason = "unknown", "unknown_chat_type"
+    rights = {key: _evidence(None, reason) for key in
+              ("read", "send", "pin", "delete", "download", "manage_members")}
+    data = dict(chat_id=str(chat.id), chat_type=kind, user_id=str(me.id), telegram=rights, runtime={})
+
+    if group and getattr(chat, "is_banned", None) is True:
+        data["telegram"] = {key: _evidence(False, "chat_forbidden") for key in rights}
+        return data
+    if group:
+        member, role = await _capability_member(app, chat, me)
+        active = getattr(member, "is_member", None)
+        if role:
+            data["role"] = role
+        if role == "banned":
+            for key in rights:
+                rights[key] = _evidence(False, "view_banned")
+        elif role == "left":
+            rights["manage_members"] = _evidence(False, "not_admin")
+        elif role and (active is True or (role != "restricted" and active is None)):
+            rights.update(_member_rights(chat, member, role, kind == "channel"))
+    elif kind != "unknown":
+        rights["manage_members"] = _evidence(False, "not_group_or_channel")
+
+    if getattr(chat, "is_restricted", None) is True:
+        for key, entry in rights.items():
+            if entry["status"] == "allowed":
+                rights[key] = _evidence(None, "chat_restricted")
+    if getattr(me, "is_bot", None) is True:
+        rights["read"] = _evidence(False, "bot_history_unavailable")
+    if (getattr(chat, "paid_message_star_count", None) and data.get("role") not in {"owner", "administrator"}
+            and rights["send"]["status"] == "allowed"):
+        rights["send"] = _evidence(None, "paid_messages")
+
+    until = getattr(chat, "slowmode_next_send_date", None)
+    if isinstance(until, datetime) and until.tzinfo is not None and until > datetime.now(timezone.utc):
+        data["runtime"]["send"] = _evidence(False, "slow_mode")
+
+    protection = getattr(chat, "has_protected_content", None)
+    if protection is True:
+        rights["download"] = _evidence(False, "protected_content")
+    elif rights["read"]["status"] == "allowed":
+        rights["download"] = (_evidence(True, "per_file_check") if protection is False else
+                              _evidence(None, "protection_unknown"))
+    return data
 
 
 def _denied():

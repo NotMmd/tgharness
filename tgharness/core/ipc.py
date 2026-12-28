@@ -30,6 +30,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
+SAVED_PREFIX = "scoped.saved.v1."
 DRAFT_PREFIX = "scoped.drafts.v1."
 POLL_PREFIX = "scoped.polls.v1."
 TRANSFER_PREFIX = "scoped.transfer.v1."
@@ -53,8 +54,13 @@ def _read_prefix(command, args, default):
     for op, opts in reads:
         if not isinstance(op, str) or not isinstance(opts, dict):
             continue
+        if op == "saved" or (op == "agent_write" and opts.get("operation") == "save_message"):
+            return SAVED_PREFIX
+        if prefix == DRAFT_PREFIX:
+            continue
         if op == "draft" or (op == "agent_write" and opts.get("operation") in ("save_draft", "clear_draft")):
-            return DRAFT_PREFIX
+            prefix = DRAFT_PREFIX
+            continue
         if prefix == POLL_PREFIX:
             continue
         if op == "poll_results" or (op == "agent_write" and opts.get("operation") in ("send_poll", "close_poll")):
@@ -155,7 +161,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
+            for prefix in (SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):

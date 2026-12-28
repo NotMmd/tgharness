@@ -236,7 +236,7 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
-        if command in {"changes", "emoji", "draft"}:
+        if command in {"changes", "emoji", "draft", "saved"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"batch", "mcp_batch"}:

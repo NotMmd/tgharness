@@ -39,6 +39,7 @@ WRITES = {
     "clear-draft": "Review clearing one unsent plain draft. Never sends a message.",
     "send-poll": "Review one regular poll with ordered options, anonymous by default.",
     "close-poll": "Review permanently closing your own open regular poll.",
+    "save-message": "Review saving one source message with attribution to this account only.",
     "forward-message": "Review one native forward with source attribution; destination first.",
     "copy-message": "Review one native copy without the forward header; destination first.",
     "edit-message": "Review replacing your plain text after comparing before and after.",
@@ -92,6 +93,7 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "save-message": ("save-message -77 81 --dry-run",),
     "forward-message": ("forward-message @example -77 81 --topic 7 --dry-run",),
     "copy-message": ("copy-message @example -77 81 --dry-run",),
     "edit-message": ("edit-message @example 71 'Updated text' --dry-run",),
@@ -110,6 +112,7 @@ RESULTS = {
     "clear-draft": "pending plan or clearance receipt",
     "send-poll": "pending plan or poll definition receipt",
     "close-poll": "pending plan or closure receipt",
+    "save-message": "pending plan or verified saved address",
     "forward-message": "pending plan or content and attribution receipt",
     "copy-message": "pending plan or content and header removal receipt",
     "edit-message": "pending plan or exact text readback receipt",
@@ -137,6 +140,8 @@ NOTES = {
     "send-poll": "Groups or anonymous channel polls. open_period starts on send, not approval.",
     "close-poll": "Irreversible. Review the poll ID, deadline and choices. Do not repeat.",
     "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
+    "saved": "Use only this account’s saved ID or saved reference, not the source message ID.",
+    "save-message": "chat_id is the source. Only use the returned ref after verification.",
     "forward-message": "Check both peers. Never switch to copy if protected or denied.",
     "copy-message": "Removes the forward header only. The body can still identify the author.",
     "edit-message": "Plain text only. A changed message invalidates approval; preview again.",
@@ -258,7 +263,7 @@ def _field(action, position, name):
     if key in {"topic", "topic_id", "message_id", "scheduled_id", "reply_to_message_id"}:
         prop["minimum"] = 1
         if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results",
-                    "draft", "save-draft", "clear-draft", "schedule", "reschedule", "cancel-scheduled"}:
+                    "saved", "save-message", "draft", "save-draft", "clear-draft", "schedule", "reschedule", "cancel-scheduled"}:
             prop["maximum"] = 2147483647
     if key in {"plan_id", "execute", "replace_version"}:
         prop["pattern"] = "^[0-9a-f]{32}$"
@@ -290,10 +295,15 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name == "draft") and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "saved":
+        props["query"].update(minLength=1, maxLength=512, pattern=r"\S")
+        props["ref"].update(minLength=1, maxLength=160)
+        inputs["not"] = {"anyOf": [{"required": [a, b]} for a in ("ref", "message_id") for b in ("query", "cursor")]
+                         + [{"required": ["ref", "message_id"]}]}
     if name.replace("-", "_") in SEARCH_OPS:
         inputs["dependentRequired"] = {"tokenizer": ["max_tokens"]}
     if name == "search":
@@ -385,6 +395,8 @@ def schema(root, name):
 def examples(root, name):
     spec = OPERATIONS.get(name.replace("-", "_"))
     recipes = (spec.example,) if spec else SAMPLES[name]
+    if name == "saved":
+        recipes += ("saved طرح", "saved --ref m1:202:202:91")
     if name == "search":
         recipes += ("search -1001234567890 میرسیم --local --scan-limit 20 --refs --limit 3",
                     "search -1001234567890 میکنم --local --near 42 --before 2 --after 2")

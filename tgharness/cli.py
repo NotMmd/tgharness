@@ -136,7 +136,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     mcp = sub.add_parser("mcp", help="serve scoped MCP tools on stdio (Python 3.11+, optional extra)")
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
-                     help="repeat for each permitted chat; ACCOUNT:* grants all chats including global search")
+                     help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
     mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
     mcp.add_argument("--checkpoints", action="store_true", help="allow local change-stream progress and ACKs")
@@ -317,6 +317,10 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--scope", required=True, choices=("self", "everyone"),
                         help="self: private/basic chats only; everyone: your own message only.")
 
+    bookmark = sub.add_parser("save-message", help="review a native forward into your own Saved Messages")
+    bookmark.add_argument("chat_id", type=_chat_id, metavar="SOURCE", help="Source chat ID or @username.")
+    bookmark.add_argument("message_id", type=int, help="One message ID in SOURCE.")
+
     relay = sub.add_parser("forward-message", help="review forwarding one message with Telegram attribution")
     duplicate = sub.add_parser("copy-message", help="review sending one copy without the forward header")
     for action in (relay, duplicate):
@@ -363,8 +367,9 @@ def build_parser() -> argparse.ArgumentParser:
     clear.add_argument("chat_id", type=_chat_id)
 
     for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
-                   poll, close_poll, save, clear, schedule, move, cancel):
-        action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
+                   poll, close_poll, save, clear, schedule, move, cancel, bookmark):
+        if action is not bookmark:
+            action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")

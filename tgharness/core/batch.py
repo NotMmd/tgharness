@@ -130,6 +130,8 @@ def prepare(row, allowed, enabled, *, cli):
             args["chat_id"] = int(chat)
         elif not cli or not re.fullmatch(r"@[A-Za-z0-9_]{1,32}", chat):
             raise invalid()
+    if op == "saved" and "self" not in allowed:
+        raise denied()
     if op == "search_global" and "*" not in allowed:
         raise denied()
     if "view" in fields:
@@ -168,7 +170,7 @@ async def run(pool, account, command, args, rid, perform):
         raise invalid()
     rows = args["requests"]
     validate(rows)
-    allowed, enabled = (["*"], READS) if cli else (args["allowed"], args["enabled"])
+    allowed, enabled = (["*", "self"], READS) if cli else (args["allowed"], args["enabled"])
     if not allowed or not isinstance(allowed, list) or not isinstance(enabled, (list, tuple)):
         raise denied()
     connection = SharedClient()

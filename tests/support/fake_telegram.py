@@ -271,11 +271,14 @@ def transfer_rpc(app, query):
     if isinstance(query, f.messages.ForwardMessages):
         buf = BytesIO(query.write())
         q = TLObject.read(buf)
-        assert not buf.read() and q.from_peer.chat_id == 77 and q.to_peer.channel_id == 1234567890
+        saving = isinstance(q.to_peer, r.InputPeerSelf)
+        assert not buf.read() and q.from_peer.chat_id == 77 and (saving or q.to_peer.channel_id == 1234567890)
+        if saving:
+            assert not q.drop_author and not q.top_msg_id
         assert q.id == [81] and len(q.random_id) == 1 and not q.allow_paid_stars and not q.allow_paid_floodskip
         assert q.top_msg_id in (7, None)
         with Path("writes").open("a") as log:
-            print("copy" if q.drop_author else "forward", file=log)
+            print("save" if saving else "copy" if q.drop_author else "forward", file=log)
         if Path("transfer-timeout").exists():
             raise TimeoutError
         app.transferred = q
@@ -292,12 +295,21 @@ def transfer_rpc(app, query):
         Path("source-read").touch()
         peer = r.PeerChat(chat_id=78 if Path("wrong-source").exists() else 77)
     else:
-        assert mid == 91 and query.channel.channel_id == 1234567890
-        peer = r.PeerChannel(channel_id=1234567890)
+        assert mid == 91
+        saving = isinstance(app.transferred.to_peer, r.InputPeerSelf)
+        if saving:
+            assert isinstance(query, f.messages.GetMessages)
+            peer = r.PeerUser(user_id=202)
+        else:
+            assert query.channel.channel_id == 1234567890
+            peer = r.PeerChannel(channel_id=1234567890)
         if app.transferred.top_msg_id:
             reply = r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=app.transferred.top_msg_id)
         if bool(app.transferred.drop_author) == Path("bad-header").exists():
             header = r.MessageFwdHeader(from_id=r.PeerUser(user_id=91), date=100)
+            if saving:
+                header.saved_from_peer = r.PeerChat(chat_id=77)
+                header.saved_from_msg_id = 82 if Path("wrong-origin").exists() else 81
     media = None
     if Path("photo").exists():
         photo = r.Photo(id=888 if not source and Path("swapped").exists() else 777, access_hash=2,
@@ -561,6 +573,13 @@ class OfflineClient:
             raise sqlite3.OperationalError("database is locked PRIVATE_LOCK_DETAIL")
         return True
 
+    def saved_message(self, mid):
+        from pyrogram import types, enums
+        uid = 202 if self.name == "office" else 101
+        foreign = Path("foreign-result").exists()
+        chat = types.Chat(id=73 if foreign else uid, type=enums.ChatType.PRIVATE, first_name="Me")
+        return types.Message(id=mid, chat=chat, text="PRIVATE_RESULT" if foreign else "طرح" if mid == 90 else "سلام 🌱")
+
     async def get_me(self):
         if Path("switched").exists():
             return SimpleNamespace(id=999)
@@ -576,6 +595,10 @@ class OfflineClient:
     async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
                               message_thread_id=None, min_date=None, max_date=None):
         from pyrogram.enums import MessagesFilter
+        if chat_id == "me":
+            assert query == "طرح" and filter == MessagesFilter.EMPTY
+            yield self.saved_message(90)
+            return
         if Path("filtered-search").exists():
             assert query == ""  # Let the local matcher see alternate spellings.
         if query == "طرح" or Path("filtered-search").exists():
@@ -657,6 +680,10 @@ class OfflineClient:
 
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
+        if chat_id == "me":
+            if Path("other-self").exists():
+                return raw.types.InputPeerUser(user_id=73, access_hash=1)
+            return raw.types.InputPeerSelf()
         if chat_id == 73:
             return raw.types.InputPeerUser(user_id=73, access_hash=1)
         if chat_id == -77:
@@ -846,6 +873,9 @@ class OfflineClient:
         return chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):
+        if chat_id == "me":
+            assert replies == 0
+            return self.saved_message(message_ids)
         assert chat_id == -1001234567890 and replies == 0
         if isinstance(message_ids, list) and hasattr(self, "album_parts"):
             return await self.read_album(message_ids)
@@ -1032,6 +1062,11 @@ class OfflineClient:
         pass
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if chat_id == "me":
+            assert not is_scheduled and not reverse
+            for mid in (91, 90)[:limit]:
+                yield self.saved_message(mid)
+            return
         if is_scheduled and hasattr(self, "queued"):
             from pyrogram import utils
             msg = self.queued

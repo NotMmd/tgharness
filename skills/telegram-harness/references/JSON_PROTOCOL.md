@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Saved Messages
+
+`saved` always returns an array, including for a single exact lookup. Rows carry `chat_id` and a portable `m1:OWNER:OWNER:SAVED_ID` reference. `query`, `ref` and `message_id` are alternatives. Continue lists or searches only with `meta.next_cursor`; `partial: true` does not imply completeness. A list change can invalidate the cursor. A reference is not an access grant.
+
+`save_message` takes the source as `chat_id`. The reviewed effect and receipt instead identify the destination as `chat_id`, with `from_chat_id` and `source_message_id` for the original. Only `status: verified` and `verification: saved_message` include the new `ref`, after checking the native mapping, destination, content and saved source header. Missing evidence means uncertain outcome: check the receipt, never auto-retry.
+
 ## Scheduled messages
 
 - `history --scheduled` returns `meta.id_kind: scheduled_id`. In projected rows `id` is a decimal string; use its **integer** value as `scheduled_id` with the same chat and account. `date` is the due time, not proof of delivery. No references or continuation cursors.

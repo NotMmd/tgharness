@@ -82,6 +82,9 @@ async def verified_peer(app, effect):
 
 async def prepare(cfg, app, name, args):
     operation = args["operation"]
+    if operation == "save_message":
+        from ..operations import saved
+        return await saved.prepare(app, name, args)
     target = args["chat_id"]
     reply, topic = args.get("reply_to_message_id"), args.get("topic")
     for value in (reply, topic):

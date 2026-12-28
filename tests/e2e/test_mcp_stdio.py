@@ -668,6 +668,38 @@ class Wire(OfflineCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["data"]["verification"], "delete_ack_and_empty")
 
+    def test_saved_grants(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.start_server()
+        self.open_mcp("--allow", "home:-77", "--allow", "work:self", "--allow", "work:-77", "--writes", "reviewed")
+        args = dict(account="work", chat_id="-77", message_id=81)
+        self.assertEqual(self.tool("saved", account="home")["error"]["code"], "ACCESS_DENIED")
+        for bad in (dict(args, account="home"), dict(args, chat_id="73")):
+            self.assertEqual(self.tool("save_message", **bad)["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "source-read").exists())
+        req = [dict(id="q", op="saved", args=dict(query="طرح"))]
+        self.assertEqual(self.tool("batch", account="home", requests=req)["data"][0]["error"]["code"], "ACCESS_DENIED")
+        item = self.tool("batch", account="work", requests=req)["data"][0]["data"][0]
+        self.assertEqual(item["ref"], "m1:202:202:90")
+        self.assertEqual(self.tool("saved", account="work", ref=item["ref"])["data"], [item])
+        key = self.tool("save_message", **args)["data"]["plan_id"]
+        self.approve(key)
+        saved = self.tool("save_message", **args, execute=key)["data"]
+        self.assertEqual(saved["ref"], "m1:202:202:91")
+        receipt = self.tool("receipt", account="work", chat_id="-77", plan_id=key)
+        self.assertEqual(receipt["data"]["status"], "verified")
+
+    def test_no_saved_by_default(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        tools = str(self.rpc("tools/list"))
+        self.assertNotIn("tg_saved", tools)
+        self.assertNotIn("tg_save_message", tools)
+        batch = self.tool("batch", account="work", requests=[dict(id="q", op="saved", args={})])
+        self.assertEqual(batch["data"][0]["error"]["code"], "ACCESS_DENIED")
+
     def test_transfer_grants(self):
         self.configure()
         self.start_server()

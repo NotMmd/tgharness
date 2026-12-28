@@ -171,6 +171,13 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
 
+    def test_saved_cost(self):
+        self.assertEqual(limits.cost("saved", {"limit": 1}), 2)
+        self.assertEqual(limits.cost("mcp_read", {"op": "saved", "inputs": {"limit": 100}}), 3)
+        self.assertEqual(limits.cost("saved", {"message_id": 81, "limit": 100}), 2)
+        self.assertEqual(limits.cost("agent_write", {"operation": "save_message"}), 4)
+        self.assertEqual(limits.review_reads({"operation": "save_message", "execute": "plan"}), 5)
+
     def test_schedule_cost(self):
         for op in ("schedule", "reschedule", "cancel_scheduled"):
             args = dict(operation=op, topic=7)

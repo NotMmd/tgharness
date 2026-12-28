@@ -135,10 +135,16 @@ def topic(msg):
 
 
 async def prepare(app, effect, args, chat):
-    dest = await verified_peer(app, effect)
     sender = int(effect["sender_id"])
-    rights = await destination(app, chat, dest, sender)
+    saving = effect["operation"] == "save_message"
+    if saving:
+        dest, rights = r.InputPeerSelf(), None
+    else:
+        dest = await verified_peer(app, effect)
+        rights = await destination(app, chat, dest, sender)
     source = await checked_chat(app, args["from_chat_id"])
+    if saving and source.id == sender:
+        raise invalid()
     origin = await verified_peer(app, dict(effect, chat_id=str(source.id)))
     if source.has_protected_content or source.is_restricted:
         raise protected()
@@ -192,4 +198,12 @@ async def execute(app, effect, query, data):
             return
         if header.channel_post and str(header.channel_post) != effect["source_message_id"]:
             return
-    data.update(status="verified", verification="transfer_content_and_header")
+    if effect["operation"] == "save_message":
+        from ..core.refs import format_ref
+        if (not header.saved_from_peer or str(utils.get_peer_id(header.saved_from_peer)) != effect["from_chat_id"]
+                or str(header.saved_from_msg_id) != effect["source_message_id"]):
+            return
+        uid = int(effect["sender_id"])
+        data.update(status="verified", verification="saved_message", ref=format_ref(uid, uid, mid, None))
+    else:
+        data.update(status="verified", verification="transfer_content_and_header")

@@ -260,6 +260,19 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Saved Messages
+
+```bash
+tgharness --agent --account work saved --limit 5
+tgharness --agent --account work saved "flight details"
+tgharness --agent --account work saved --ref m1:202:202:91
+tgharness --agent --account work save-message -77 81 --dry-run
+```
+
+Use one explicit user account. Search runs on Telegram within that user's Saved Messages. To read one item, pass its returned `--ref` or `--message-id`, not the ID in the source chat. The numbers above are examples.
+
+`save-message SOURCE ID` previews one native forward with attribution. Its only destination is the current account. Review the source and content; after independent approval replace `--dry-run` with `--execute PLAN_ID` once. Protected content, nested forwards and unsupported media are rejected, not reconstructed. Only trust a saved address after verification. Never resend an uncertain write.
+
 ## Scheduled messages
 
 ```bash

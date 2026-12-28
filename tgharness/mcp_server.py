@@ -27,7 +27,7 @@ from .core.refs import ADDRESS_OPS, SEARCH_OPS
 StrictValidator = validators.extend(Draft202012Validator, type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
     "integer", lambda _, value: type(value) is int))
 
-REVIEWED = {"schedule", "reschedule", "cancel_scheduled",
+REVIEWED = {"save_message", "schedule", "reschedule", "cancel_scheduled",
             "save_draft", "clear_draft", "send_poll", "close_poll", "copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
             "upload", "send_rich", "send_media", "send_album"}
 
@@ -39,7 +39,7 @@ def grants(values):
     result = {}
     for value in values:
         name, _, chat = value.partition(":")
-        if validate_account_name(name) != name or not re.fullmatch(r"-?[1-9][0-9]{0,18}|\*", chat):
+        if validate_account_name(name) != name or not re.fullmatch(r"-?[1-9][0-9]{0,18}|\*|self", chat):
             raise ValueError("invalid grant")
         result.setdefault(name, set()).add(chat)
     return {name: sorted(ids) for name, ids in sorted(result.items())}
@@ -96,6 +96,8 @@ def inputs_for(parser, key):
             "Temporary msg_ refs for this connection (15 min, 256 entries). Omit " + ", ".join(conflicts) + "."}
         inputs["allOf"] = [{"if": {"required": ["short_refs"], "properties": {"short_refs": {"const": True}}},
                             "then": {"not": {"anyOf": [{"required": [k]} for k in conflicts]}}}]
+    if key == "save_message":
+        props["chat_id"]["description"] = "Granted source chat ID; destination is always your Saved Messages."
     if "from_chat_id" in props:
         props["from_chat_id"] = dict(props["chat_id"], description="Granted numeric source chat ID as a string.")
         props["chat_id"]["description"] = "Granted numeric destination chat ID as a string."
@@ -134,7 +136,10 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
     for key in (("limits", "limits_set") if manage_limits else ("limits",)):
         inputs, text = inputs_for(parser, key)
         yield descriptor(key, text, inputs, "object", write=key == "limits_set")
+    saved = any("self" in ids for ids in scope.values())
     for key in READS:
+        if key == "saved" and not saved:
+            continue
         if key == "draft" and not drafts:
             continue
         if key == "search_global" and not any("*" in ids for ids in scope.values()):
@@ -186,6 +191,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                              ("clear_draft", "erasing one unsent plain draft; never sends"),
                              ("send_poll", "a regular poll; anonymous unless public_voters exposes voter choices in Telegram"),
                              ("close_poll", "permanently closing your own regular poll"),
+                             ("save_message", "one forward to Saved Messages; requires self and source grants"),
                              ("forward_message", "one forward preserving attribution; both chats must be granted"),
                              ("copy_message", "one copy removing the forward header, not names in the body; both grants required"),
                              ("edit_message", "replacing your plain text; changed versions invalidate approval"),
@@ -196,6 +202,8 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                              ("send_media", "one outbox photo, video, voice or sticker (requires ffprobe)"),
                              ("send_rich", "native rich blocks; no plain-text fallback"),
                              ("upload", "one staged outbox document")):
+            if key == "save_message" and not any("self" in ids and len(ids) > 1 for ids in scope.values()):
+                continue
             if key in ("save_draft", "clear_draft") and not drafts:
                 continue
             inputs, _ = inputs_for(parser, key)
@@ -208,6 +216,8 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
         inputs, _ = inputs_for(parser, "receipt")
         inputs["properties"]["chat_id"] = {"type": "string", "pattern": "^-?[1-9][0-9]{0,18}$"}
         inputs["required"].append("chat_id")
+        if saved:
+            inputs["properties"]["chat_id"]["description"] = "Original chat_id argument (source for save_message)."
         yield descriptor("receipt", "Check a plan created on this connection without resending.", inputs, "object")
 
 
@@ -288,6 +298,8 @@ class Bridge:
                 else:
                     data = await asyncio.to_thread(limits.status, path)
                 return envelope(data, request_id=rid, meta={"transport": "local", "operation": op, "account": account})
+            if op in ("saved", "save_message") and "self" not in allowed:
+                raise denied()
             short_refs = (op == "history" or op in SEARCH_OPS) and args.pop("short_refs", False)
             if short_refs:
                 args["refs"] = True
@@ -315,8 +327,10 @@ class Bridge:
                 if self.plans.get(key) != (account, args["chat_id"]):
                     raise denied()
                 receipt = await asyncio.to_thread(status, config, key)
+                # save_message takes the SOURCE chat; the receipt destination is self.
+                field = "from_chat_id" if receipt.get("operation") == "save_message" else "chat_id"
                 if (receipt.get("account", account) != account or
-                        receipt.get("chat_id", str(args["chat_id"])) != str(args["chat_id"])):
+                        receipt.get(field, str(args["chat_id"])) != str(args["chat_id"])):
                     raise denied()
                 return envelope(receipt, request_id=rid, meta={"operation": op, "transport": "local"})
             if socket_info(config.ipc_socket)["state"] != "present":

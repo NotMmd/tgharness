@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.saved import saved
 from ..operations.drafts import draft
 from ..operations.polls import results as poll_results
 from ..operations.permissions import members, permissions, profile
@@ -83,6 +84,11 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "saved": Operation("list or search this account's Saved Messages, or read one saved ID or reference",
+                       saved, (("query", dict(nargs="?", help="Telegram search within Saved Messages")),
+                               ("--ref", dict(help="Saved m1 address for this account")),
+                               ("--message-id", dict(type=int, help="ID in Saved Messages, not the original chat"))) + PAGE,
+                       "message[]", "saved --limit 5"),
     "draft": Operation("read one unsent Telegram draft; specify the exact topic for forums",
                        draft, CHAT + TOPIC, "draft_snapshot", "draft @example --topic 7", views=False),
     "poll_results": Operation("read poll totals and ordered vote counts without voter identities or voting",

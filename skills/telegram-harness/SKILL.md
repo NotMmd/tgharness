@@ -116,6 +116,8 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 ## Profiles and permissions
 
+When unsure what you can do, use `--account NAME capabilities --chat CHAT` or `tg_capabilities`. Check the action's overall status, not just Telegram rights. Never try a write to test access.
+
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
 ## Watching live events

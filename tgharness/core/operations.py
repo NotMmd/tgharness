@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from typing import Callable
 
+from .capabilities import capabilities
 from .refs import inspect_message
 from ..operations.folders import folders
 from ..operations.saved import saved
@@ -86,6 +87,11 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "capabilities": Operation(
+        "check read, send, pin, delete, download and member management without trying those actions",
+        capabilities, (("--chat", dict(dest="chat_id", required=True, help="numeric chat ID or @username")),
+                       ("--local", dict(action="store_true", help="inspect local support only; login and rights stay unknown"))),
+        "capability_snapshot", "capabilities --chat @example", views=False),
     "folders": Operation("list custom chat folders; detail shows explicit peers and rules, not expanded matches",
                          folders, (("--folder-id", dict(type=int, help="Exact custom folder ID, not main or archive.")),
                                    ("--query", dict(help="Local case-insensitive title substring."))),
@@ -162,7 +168,7 @@ def add_parsers(sub, chat_id):
     for name, spec in OPERATIONS.items():
         parser = sub.add_parser(name.replace("_", "-"), help=spec.help, epilog="Example: tgharness --account work " + spec.example)
         for flag, options in spec.inputs:
-            if flag in {"chat_id", "--from-user"}:
+            if flag in {"chat_id", "--chat", "--from-user"}:
                 options = dict(options, type=chat_id)
             parser.add_argument(flag, **options)
         if name == "media_preview":

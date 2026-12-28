@@ -184,7 +184,9 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 50)
+        self.assertEqual(len(full.tools), 51)
+        self.assertTrue(full.tools["tg_capabilities"].annotations.read_only_hint)
+        self.assertNotIn("capabilities", full.batch_reads)
         self.assertNotIn("tg_media_preview", Bridge(["work:*"], "reviewed").tools)
         self.assertNotIn("media_preview", full.batch_reads)
         self.assertTrue(full.tools["tg_media_preview"].annotations.read_only_hint)
@@ -287,6 +289,21 @@ class Contract(unittest.IsolatedAsyncioTestCase):
             await scoped_read(client, req, "work")
         self.assertEqual(caught.exception.code, "ACCESS_DENIED")
         client.get_discussion_replies.assert_not_called()
+
+    async def test_capabilities_rejects_mismatched_daemon_peer(self):
+        from unittest.mock import patch
+        from tgharness import mcp_server as server
+        from tgharness.core.errors import HarnessError
+        bridge = server.Bridge(["work:12", "work:13"], profile="reader")
+        self.assertNotIn("tg_capabilities", server.Bridge(["work:12"], profile="minimal").tools)
+        self.assertNotIn("tg_capabilities", server.Bridge(["work:self"]).tools)
+        reply = {"ok": True, "meta": {"account": "work"}, "data": {"chat_id": "13"}}
+        with (patch.object(server, "config") as cfg, patch.object(server, "socket_info", return_value={"state": "present"}),
+              patch.object(server, "send_ipc_command", return_value=reply)):
+            cfg.account_names.return_value = ["work"]
+            with self.assertRaises(HarnessError) as caught:
+                await bridge.execute("capabilities", {"account": "work", "chat_id": "12"}, "test")
+            self.assertEqual(caught.exception.code, "ACCESS_DENIED")
 
     async def test_capacity_and_strict_validation(self):
         from mcp.types import CallToolRequestParams as Params

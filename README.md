@@ -555,8 +555,12 @@ A vision-capable local agent can then open the returned image path when it actua
 ```bash
 tgharness --agent --json --account work profile @example
 tgharness --agent --json --account work permissions @example
+tgharness --agent --json --account work capabilities --chat @example
+tgharness --agent --json --account work capabilities --chat @example --local
 tgharness --agent --json --account work members @example --limit 20
 ```
+
+Use `capabilities` to decide which actions are available here. For example, an admin may have Telegram pin rights while the harness offers no pin command. The report separates the two without pinning anything. `--local` checks local support only; it cannot verify a login or resolve the chat.
 
 Use `profile` for visible identity and badges, `permissions` for the selected account's role and reported rights in a group or channel. Checking whether the account can pin a message does not require paging through members. An absent flag means unknown, and a Telegram permission is not approval to act.
 

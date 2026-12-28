@@ -825,6 +825,18 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         return await _run_account_command(namespace)
 
     command, args = _command_args(namespace)
+    if command == "capabilities":
+        from .core.capabilities import fork_support, report
+        if not namespace.account:
+            raise HarnessError("ACCOUNT_REQUIRED", "One explicit account is required.", "Specify --account NAME.")
+        if args.pop("local", False):
+            info = local_status(config, namespace.account)
+            data = report({"auth": info["auth"], "fork": fork_support()}, agent=namespace.agent,
+                          tools=None if info["enabled"] else ())
+            response = envelope(data, request_id=namespace.request_id,
+                                meta={"operation": command, "account": namespace.account, "transport": "local"})
+            print(dumps(response, pretty=not namespace.compact and config.pretty_json))
+            return 0
     if namespace.agent and command in {"me", "get_chat"}:
         args["_safe_profile"] = True
     if args.pop("dry_run", False) or args.get("execute") is not None:
@@ -838,6 +850,11 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         account_names=selected,
         all_accounts=all_accounts,
     )
+    if command == "capabilities" and response["ok"]:
+        if (response["meta"].get("account") != namespace.account or
+                (type(args["chat_id"]) is int and response["data"].get("chat_id") != str(args["chat_id"]))):
+            raise HarnessError("TARGET_MISMATCH", "Unexpected capability snapshot.", "Check account and chat.")
+        response["data"] = report(response["data"], agent=namespace.agent)
     if command == "watch":
         _print_event(response)
         return 0 if response.get("ok") else 1

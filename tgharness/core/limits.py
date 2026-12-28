@@ -200,7 +200,7 @@ def cost(command, args, *, media_cache=False):
         return 1 + math.ceil(window(args) / 100)  # identity + bounded search/history
     if command in ("poll_results", "draft", "folders"):
         return 2  # identity or chat + raw snapshot
-    if command == "permissions":
+    if command in ("permissions", "capabilities"):
         return 3  # chat, current identity, member record
     if command == "members":
         from ..operations.pages import window
@@ -245,6 +245,23 @@ def _charge(state, key, cap, cost, stamp, label):
     if excess > 0:
         raise Throttled(hits[excess - 1] + WINDOW - stamp, bucket=label, limit=cap, window_seconds=WINDOW)
     state[key] = hits + [stamp] * cost
+
+
+def blockers(path, chat):
+    """Only immediate known waits; do not reserve units or return the ledger."""
+    key = hashlib.sha256(str(chat).casefold().encode()).hexdigest()
+    with _store(path) as state:
+        stamp = now()
+        info = _report(state, stamp)
+        waits = {k + "_limit": max(1, math.ceil(info["next_refill_seconds"][k]))
+                 for k in ("read", "write", "burst") if not info["remaining"][k]}
+        if info["cooldown_seconds"]:
+            waits["cooldown"] = info["cooldown_seconds"]
+        cap = info["effective"]["per_chat"]
+        hits = _hits(state.get("chats", {}), key, stamp)
+        if len(hits) >= cap:
+            waits["per_chat_limit"] = math.ceil(hits[-cap] + WINDOW - stamp)
+        return waits
 
 
 def charge_chat(path, chat, *, skip=False):

@@ -434,9 +434,13 @@ Text, captions and cells accept a nonempty string or a flat list of 1–128 stri
 ```bash
 tgharness --agent --json --account work profile @person
 tgharness --agent --json --account work permissions @example
+tgharness --agent --json --account work capabilities --chat @example
+tgharness --agent --json --account work capabilities --chat @example --local
 tgharness --agent --json --account work members @example --limit 20
 tgharness --agent --json --account work members @example --limit 20 --cursor "$cursor"
 ```
+
+Use `capabilities` with one explicit account for a read-only snapshot. `--local` skips Telegram and the daemon; it cannot confirm the account is logged in. A live check consumes read budget but never calls the actions being checked. Use [the overall decision](JSON_PROTOCOL.md#profiles-and-permissions) rather than inferring access from a role.
 
 Use a numeric peer ID or `@username`, not a phone number or invite URL. `permissions` and `members` require a group or channel. For a self check use `permissions`, not a roster scan. In `--agent` mode, `me` and `get-chat` also limit output to identity fields. Do not use operator mode to obtain extra profile fields.
 

@@ -181,6 +181,7 @@ NOTES = {
     "methods": "Use commands for supported agent actions. This is library inspection only.",
     "describe": "A method signature is not authorization to run it.",
     "get-chat": "Agent mode returns only identity fields. Use history for messages.",
+    "capabilities": "One account and chat. Snapshot only, never approval.",
     "permissions": "Missing flags are unknown. Reported rights never authorize an action.",
     "members": "Check meta.visibility and meta.partial. A limited or denied view is not an empty group.",
     "album": "Only visible members are included. This does not save files.",
@@ -318,7 +319,7 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait", "watch")) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait", "watch", "capabilities")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}

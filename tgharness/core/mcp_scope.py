@@ -10,7 +10,7 @@ READS = ("identity", "dialogs", "inbox", "unread", "chat", "resolve", "inspect",
 
 # Explicit opt-in lists: future tools enter full, never a narrower profile by accident.
 MINIMAL = frozenset({"resolve", "inspect", "context", "history"})
-READER = MINIMAL | {"identity", "dialogs", "search", "search_global", "topics", "thread", "replies",
+READER = MINIMAL | {"capabilities", "identity", "dialogs", "search", "search_global", "topics", "thread", "replies",
                     "pinned", "reactions", "media_info", "album", "batch"}
 ASSISTANT = READER | {"limits", "inbox", "mentions", "changes", "saved", "draft", "wait", "watch",
                        "download", "emoji", "media_preview", "send", "react", "save_draft", "receipt"}
@@ -32,7 +32,9 @@ async def scoped_read(app, request, account):
 
     op = request["op"]
     args, allowed = request["inputs"], request["allowed"]
-    if not allowed or op not in READS:
+    if not allowed or (op not in READS and op != "capabilities"):
+        raise denied()
+    if op == "capabilities" and type(args.get("chat_id")) is not int:
         raise denied()
     if op == "resolve":
         target, _ = await resolve(app, args["link"], allowed=allowed)

@@ -225,6 +225,10 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
         inputs, text = inputs_for(parser, key)
         single = {"draft", "poll_results", "reactions", "resolve", "inspect", "context", "probe_message", "media_info", "identity", "chat", "profile", "permissions"}
         yield descriptor(key, text, inputs, "object" if key in single else "array")
+    if any(chat != "self" for ids in scope.values() for chat in ids) and include("capabilities"):
+        inputs, text = inputs_for(parser, "capabilities")
+        inputs["properties"].pop("local")
+        yield descriptor("capabilities", text + " Active tools only.", inputs, "object")
     if include("changes"):
         from .core.discovery import change_modes
         inputs, _ = inputs_for(parser, "changes")
@@ -605,8 +609,12 @@ class Bridge:
                 raise failure("IPC_UNAVAILABLE", "Daemon unavailable.", "Start tgharness serve locally.")
             if reply["meta"].get("account", account if not reply["ok"] else None) != account:
                 raise denied()
-            if op in {"wait", "watch"} and reply["ok"] and reply["data"].get("chat_id") != str(args["chat_id"]):
+            if op in {"wait", "watch", "capabilities"} and reply["ok"] and reply["data"].get("chat_id") != str(args["chat_id"]):
                 raise denied()
+            if op == "capabilities" and reply["ok"]:
+                from .core.capabilities import report
+                reply["data"] = report(reply["data"], tools=self.tools, writes=self.writes,
+                                       download_mib=self.download_mib)
             if op == "watch" and "tg_changes" not in self.tools:
                 reply["meta"].pop("recovery", None)
             if op in {"resolve", "batch"} and reply["ok"]:

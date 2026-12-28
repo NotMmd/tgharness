@@ -49,6 +49,10 @@ Inspect `error.code`, `retryable` and `next_action`. `FLOOD_WAIT` may carry `ret
 
 ## Profiles and permissions
 
+- `capabilities`: check `data.capabilities[ACTION].status` (`allowed`, `denied`, `unknown`) and `reason`. Actions cover history (`read`), plain text (`send`), `pin`, deleting your own outgoing message (`delete`), visible media (`download`) and moderation (`manage_members`). A snapshot does not check a specific message, file, user or topic.
+- `fork` describes installed support, `telegram` has the account's status and reason, `host` reflects the selected surface and `runtime` reports known blockers. `no_known_blocker` is not a guarantee. If `retry_after` is present, wait at least that many seconds before rechecking. Reviewed writes still need approval. No named tool means `not_exposed`; do not switch to raw calls.
+- A verified response includes `chat_id` and `user_id` as strings. Local checks keep `auth` unknown and omit unverified identities. An active MCP download tool also reports `data.download_max_bytes`.
+
 - `profile`: string `id`, plus visible `name`, `username`, `type` and reported boolean flags. No contact number, bio, access hash or raw peer. Agent `me` and `get-chat` retain numeric IDs for compatibility.
 - `permissions`: `chat_id`, `user_id` (strings), `role` and, when reported, `is_member`. Check `admin_rights` for owners/admins, `member_permissions` for individual restrictions, and `default_permissions` for ordinary group defaults. Missing rights are unknown. `NOT_PARTICIPANT` does not authorize joining.
 - `members`: rows with string `id`, `role` and optional `name` and `username`. `meta.scanned` includes the prefix and lookahead, not a group size. `visibility: limited` indicates hidden, inconsistent or incomplete data. `partial` can also indicate a scan cap. `has_more: true` means a continuation exists; `null` means no further page is proven, not that the list is exhausted. An empty visible, non-partial result is different from `ACCESS_DENIED` (`data: null`).

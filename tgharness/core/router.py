@@ -170,6 +170,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 if command == "changes":
                     args["_root"] = path.parent
                 result = await dispatch(app, command, args, request_id=request_id, account=account)
+        if command == "capabilities" or (command == "mcp_read" and args.get("op") == "capabilities"):
+            if result["ok"]:
+                data = result["data"]
+                data["limits"] = await asyncio.to_thread(limits.blockers, path, data["chat_id"])
         # Only setup consumes a read and a parallel Telegram slot.
         if command in {"wait", "watch"}:
             meta = {"operation": command, "account": account}
@@ -303,7 +307,7 @@ async def dispatch_request(
                 raise HarnessError("EVENTS_DISABLED", "Live events are off for this account.",
                                    "Ask the operator about serve --events ACCOUNT and no_updates.")
             return await _perform(pool, name, command, args, request_id=rid, emit=emit)
-        if command in {"changes", "emoji", "media_preview", "draft", "saved", "folders"}:
+        if command in {"changes", "emoji", "media_preview", "draft", "saved", "folders", "capabilities"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"batch", "mcp_batch"}:

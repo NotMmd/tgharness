@@ -10,6 +10,8 @@
 - **Operator:** review disabled accounts, file access, setup or daemon compatibility. Do not enable accounts, replace sessions, restart services or bypass the owner automatically. Coordinate with the owner before login. For multiple accounts use `tgharness setup --no-login` for shared settings, then `tgharness account login work` in a private terminal. Fix an invalid configured default explicitly.
 - **Agent:** `verify_with_permission` is a possible read, not consent. Stop on missing or mismatched identity. Do not send login input through a pipe, JSON, MCP or an agent terminal.
 
+Identity checks over IPC require a compatible daemon. `SESSION_CHANGED` means the caller and daemon disagree on the alias-to-session mapping. Stop and ask the operator to reconcile it. A matching path does not prove the file contents or Telegram identity.
+
 ## Private terminal only
 
 The harness user-login flow follows PyroTGFork's authorization primitives:

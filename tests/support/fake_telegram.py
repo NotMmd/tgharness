@@ -832,6 +832,8 @@ class OfflineClient:
             return SimpleNamespace(id=999)
         if Path("bad-identity").exists():
             return SimpleNamespace(id=True, username="PRIVATE")
+        if Path("identity-expired").exists():
+            raise type("SessionExpired", (Exception,), {})("PRIVATE")
         if Path("identity-denied").exists():
             raise type("Forbidden", (Exception,), {})("PRIVATE")
         if Path("revoked").exists():

@@ -57,6 +57,26 @@ class AccountGuidance(OfflineCase):
         self.assertNotIn("login", str(err))
         self.assertNotIn("PRIVATE", str(err))
 
+    def test_expired_session_requires_user_not_alias_switch(self):
+        self.session()
+        (self.home / "identity-expired").touch()
+        err = self.invoke("--agent", "account", "status", "work", "--check", code=1)["error"]
+        self.assertEqual(err["guidance"], {"actor": "user", "reason": "session_expired"})
+        self.assertIn("account login work", err["next_action"])
+        self.assertNotIn("PRIVATE", str(err))
+
+    def test_stale_daemon_with_the_same_alias_cannot_verify_another_session(self):
+        path = self.session()
+        self.start_server()
+        self.config.write_text(self.config.read_text().replace("office", "second"))
+        path.with_name("second.session").touch()
+        result = self.invoke("account", "status", "work", "--check", code=1)
+        self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertEqual(result["error"]["guidance"], {"actor": "operator", "reason": "session_changed"})
+        self.assertIsNone(result["data"])
+        for marker in ("office", "second.session", "202", "identity.id"):
+            self.assertNotIn(marker, str(result["error"]))
+
     def test_not_a_session_is_not_missing(self):
         path = self.session()
         path.unlink()

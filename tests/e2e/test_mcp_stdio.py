@@ -180,6 +180,18 @@ class Wire(OfflineCase):
         self.assertEqual(self.tool("identity", account="work")["error"]["code"], "ACCESS_DENIED")
         self.assertEqual(self.tool("status")["data"]["guidance"]["reason"], "access_denied")
 
+    def test_stale_daemon_cannot_supply_identity_to_new_bridge(self):
+        self.configure()
+        self.start_server()
+        self.config.write_text(self.config.read_text().replace("office", "second"))
+        self.open_mcp("--allow", ALLOW)
+        for result in (self.tool("identity", account="work"),
+                       self.tool("batch", account="work", requests=[{"id": "who", "op": "identity"}])):
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"]["code"], "SESSION_CHANGED")
+            self.assertIsNone(result["data"])
+            self.assertNotIn("office", str(result))
+
     def test_modern_no_login(self):
         self.open_mcp()
         listing = self.rpc("tools/list")["result"]["tools"]

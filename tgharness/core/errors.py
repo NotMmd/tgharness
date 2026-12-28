@@ -53,7 +53,7 @@ def account_guidance(error):
         actor, reason = "user", "choose_account" if code in {"UNKNOWN_ACCOUNT", "ACCOUNT_REQUIRED"} else code.lower()
     elif code in {"ACCOUNT_DISABLED", "DAEMON_OUTDATED", "IDENTITY_UNAVAILABLE", "ACCESS_DENIED",
                   "SETUP_REQUIRED", "SESSION_REQUIRED", "SESSION_BUSY", "UNSAFE_SOCKET", "INVALID_CONFIG",
-                  "IPC_UNAVAILABLE", "SESSION_INACCESSIBLE"}:
+                  "IPC_UNAVAILABLE", "SESSION_INACCESSIBLE", "SESSION_CHANGED"}:
         actor, reason = "operator", code.lower()
     else:
         return

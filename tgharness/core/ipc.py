@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import os
 import inspect
@@ -30,6 +31,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 CAPABILITIES_PREFIX = "scoped.capabilities.v1."
+IDENTITY_PREFIX = "scoped.identity.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
 FRAMES_PREFIX = "scoped.preview.v2."
@@ -52,6 +54,32 @@ PROGRESS_PREFIX = "scoped.progress.v1."
 DOWNLOADS = ("download", "download_album", "emoji", "media_preview")
 MCP_READS = frozenset({"wait", "watch", "mcp_read", "mcp_batch"})
 PROGRESS_LIMIT = 32
+
+
+def _identity_request(command, args):
+    if command in {"batch", "mcp_batch"}:
+        rows = args.get("requests")
+        return isinstance(rows, list) and any(isinstance(row, dict) and row.get("op") == "identity" for row in rows)
+    return command == "account_status" or (command == "mcp_read" and args.get("op") == "identity")
+
+
+def _mapping_error():
+    return HarnessError("SESSION_CHANGED", "Account mapping does not match the daemon.",
+                        "Ask the operator to reconcile the session owner and alias. Do not switch accounts.")
+
+
+def _account_binding(cfg, names):
+    # Detect stale mappings, not credentials or identity. Never open the session file.
+    if not isinstance(names, list) or len(names) != 1 or not isinstance(names[0], str):
+        raise _mapping_error()
+    try:
+        account = cfg.account(names[0], allow_disabled=True)
+    except (KeyError, ValueError):
+        raise _mapping_error() from None
+    if account.name != names[0]:
+        raise _mapping_error()
+    parts = (account.name.encode(), os.fsencode(account.session_file), bytes([account.in_memory]))
+    return hashlib.sha256(b"\0".join(parts)).hexdigest()
 
 
 def _read_prefix(command, args, default):
@@ -208,7 +236,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (CAPABILITIES_PREFIX, PROGRESS_PREFIX, FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
+            for prefix in (IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
@@ -228,6 +256,10 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
+            if wire.startswith(IDENTITY_PREFIX):
+                if (request.get("all_accounts") or not _identity_request(command, args)
+                        or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
+                    raise _mapping_error()
             if wire.startswith(PROGRESS_PREFIX) and (command not in DOWNLOADS or not request.get("request_id")):
                 raise ValueError("Invalid progress request")
             if command in DOWNLOADS or command in MCP_READS:
@@ -371,10 +403,14 @@ async def send_ipc_command(
             prefix = RESUME_PREFIX if {"consumer", "cursor"}.intersection(args or {}) else WATCH_PREFIX
         if on_progress is not None:
             prefix = PROGRESS_PREFIX
+        if _identity_request(command, args or {}):
+            prefix = IDENTITY_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
+        if prefix == IDENTITY_PREFIX:
+            request["account_binding"] = _account_binding(config, account_names)
         if streaming:
             request["stream"] = True
         frame = _encode(request)

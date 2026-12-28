@@ -142,7 +142,7 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"schedule", "reschedule", "cancel_scheduled",
+    return args.get("operation") in {"manage_topic", "schedule", "reschedule", "cancel_scheduled",
                                      "save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
                                      "delete_message", "forward_message", "copy_message", "save_message"} or bool(args.get("custom_emoji"))
 
@@ -150,6 +150,10 @@ def reviewed_native(args):
 def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
     extra = 3 if args.get("operation") == "react" else int(bool(args.get("custom_emoji")))
+    if args.get("operation") == "manage_topic":
+        # Identity, forum, rights, existing state; on execution recheck then verify.
+        edit = args.get("action") != "create"
+        return 3 + int(edit) + (1 + int(edit) if args.get("execute") is not None else 0)
     if args.get("operation") == "save_message":
         return 4 + int(args.get("execute") is not None)  # identity, source chat/protection/message, readback
     if args.get("operation") in ("forward_message", "copy_message"):

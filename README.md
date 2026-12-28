@@ -260,6 +260,18 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Forum administration
+
+```bash
+tgharness --agent --account work topics @example
+tgharness --agent --account work manage-topic @example create --title "Project" --dry-run
+tgharness --agent --account work manage-topic @example rename --topic 17 --title "Updates" --dry-run
+tgharness --agent --account work manage-topic @example close --topic 17 --dry-run
+tgharness --agent --account work manage-topic @example reopen --topic 18 --dry-run
+```
+
+These are independent previews, not a sequence. Use one explicit account and a forum supergroup where it is the owner or an admin with Manage Topics. Use the ID from `topics` in that group, never a title match, last message ID or General (1). Create has no topic ID. Each change needs its own local approval; repeat the exact reviewed command once with `--execute PLAN_ID` instead of `--dry-run`. If the outcome is uncertain, check `receipt PLAN_ID` and `topics` before doing anything else. Never recreate automatically.
+
 ## Saved Messages
 
 ```bash

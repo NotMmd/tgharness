@@ -95,7 +95,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"schedule", "reschedule", "cancel_scheduled",
+    if operation not in {"manage_topic", "schedule", "reschedule", "cancel_scheduled",
                           "save_draft", "clear_draft", "close_poll", "send_poll", "forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
@@ -122,6 +122,9 @@ async def prepare(cfg, app, name, args):
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
+    if operation == "manage_topic":
+        from ..operations import topics
+        return await topics.prepare(app, name, user, chat, args)
     # Draft snapshots already validate the raw topic and its state in the same RPC.
     if topic is not None and operation not in ("save_draft", "clear_draft"):
         if not getattr(chat, "is_forum", False):

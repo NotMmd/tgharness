@@ -21,6 +21,27 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_topic_admin_contract(self):
+        from tgharness.mcp_server import Bridge
+        from jsonschema import Draft202012Validator
+        name = "tg_manage_topic"
+        for mode in ("off", "preview", "reviewed"):
+            self.assertNotIn(name, Bridge(["work:*"], mode).tools)
+            bridge = Bridge(["work:73"], mode, manage_topics=True)
+            self.assertNotIn("manage_topic", bridge.batch_reads)
+            if mode == "off":
+                self.assertNotIn(name, bridge.tools)
+                continue
+            tool = bridge.tools[name]
+            self.assertTrue(tool.annotations.destructive_hint)
+            self.assertEqual("execute" in tool.input_schema["properties"], mode == "reviewed")
+            check = Draft202012Validator(tool.input_schema)
+            args = dict(account="work", chat_id="-1001234567890", action="close", topic=7)
+            self.assertTrue(check.is_valid(args))
+            for bad in (dict(args, topic=1), dict(args, title="name"), dict(args, action="rename"),
+                        dict(args, action="create", title="name"), dict(args, topic=True)):
+                self.assertFalse(check.is_valid(bad))
+
     def test_private_draft_contract(self):
         from tgharness.mcp_server import Bridge
         from jsonschema import Draft202012Validator as Validator

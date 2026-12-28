@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Forum administration
+
+`manage_topic` takes `action` (`create`, `rename`, `close`, `reopen`), `chat_id`, and the applicable `topic` (integer > 1) and `title`. The preview binds the group, actor, action and `before`/`after` state. The source snapshot excludes private drafts, unread counters and activity. Creation starts with `topic: null` and `before: null`.
+
+A `verified` receipt includes `topic` and `verification: forum_topic_readback`. Creation needs the matching random-ID mapping, outgoing service message and exact topic readback. Anonymous or incomplete updates can leave the outcome unknown. For edits, verification confirms the final state, not exclusive authorship. Telegram has no conditional edit: a remote change can still race the last check. `not_applied` means the last check failed before the write. For `outcome_unknown` or `submitted_unverified`, never auto-retry.
+
 ## Saved Messages
 
 `saved` always returns an array, including for a single exact lookup. Rows carry `chat_id` and a portable `m1:OWNER:OWNER:SAVED_ID` reference. `query`, `ref` and `message_id` are alternatives. Continue lists or searches only with `meta.next_cursor`; `partial: true` does not imply completeness. A list change can invalidate the cursor. A reference is not an access grant.

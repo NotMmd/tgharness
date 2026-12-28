@@ -91,6 +91,68 @@ def scheduled_rpc(app, query):
     return wire(r.messages.Messages(messages=[msg], topics=[], chats=[], users=[]))
 
 
+def topic_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions.messages, raw.types
+
+    def wire(obj):
+        buf = BytesIO(obj.write())
+        value = TLObject.read(buf)
+        assert not buf.read()
+        return value
+
+    req = wire(query)
+    assert req.peer.channel_id == 1234567890
+    peer = r.PeerChannel(channel_id=1234567890)
+    author = r.PeerUser(user_id=202)
+    if not hasattr(app, "forum_rows"):
+        app.forum_rows = {17: ("Topic", False), 18: ("Closed", True)}
+    if isinstance(req, f.GetForumTopicsByID):
+        topic, = req.topics
+        title, closed = app.forum_rows[topic]
+        row = r.ForumTopic(id=topic, date=100, peer=peer, title=title, icon_color=0, closed=closed,
+                           top_message=topic, read_inbox_max_id=0, read_outbox_max_id=0, unread_count=0,
+                           unread_mentions_count=0, unread_reactions_count=0, unread_poll_votes_count=0,
+                           from_id=author, notify_settings=r.PeerNotifySettings())
+        if Path("wrong-topic").exists():
+            row.id = 1
+        if Path("foreign-forum").exists():
+            row.peer = r.PeerChannel(channel_id=999)
+        if Path("late-topic").exists():
+            app.late_topic = getattr(app, "late_topic", 0) + 1
+        if Path("changed-topic").exists() or getattr(app, "late_topic", 0) > 1 or Path("wrong-created-title").exists():
+            row.title = "Changed"
+        row.short = Path("short-topic").exists()
+        rows = [] if Path("absent-row").exists() else [row]
+        return wire(r.messages.ForumTopics(count=1, topics=rows, messages=[], chats=[], users=[], pts=1))
+    updates = []
+    if isinstance(req, f.EditForumTopic):
+        assert req.topic_id in (17, 18, 23) and req.hidden is None and req.icon_emoji_id is None
+        assert (req.title is None) != (req.closed is None)
+        title, closed = app.forum_rows[req.topic_id]
+        action = "rename" if req.title else "close" if req.closed else "reopen"
+        if not Path("ignore-topic").exists():
+            app.forum_rows[req.topic_id] = (req.title or title, closed if req.closed is None else req.closed)
+    else:
+        assert isinstance(req, f.CreateForumTopic)
+        action = "create"
+        app.forum_rows[23] = (req.title, False)
+        msg = r.MessageService(id=23, peer_id=peer, date=100, from_id=author, out=True,
+                               action=r.MessageActionTopicCreate(title=req.title, icon_color=0))
+        if Path("wrong-created-peer").exists():
+            msg.peer_id = r.PeerChannel(channel_id=999)
+        if not Path("no-map").exists():
+            updates.append(r.UpdateMessageID(id=1 if Path("wrong-map").exists() else 23, random_id=req.random_id))
+        updates.append(r.UpdateNewChannelMessage(message=msg, pts=2, pts_count=1))
+    with Path("writes").open("a") as log:
+        print(action, file=log)
+    if Path("topic-timeout").exists():
+        raise TimeoutError
+    return wire(r.Updates(updates=updates, users=[], chats=[], date=101, seq=2))
+
+
 def draft_rpc(app, query):
     from io import BytesIO
     from pyrogram import raw
@@ -775,6 +837,9 @@ class OfflineClient:
         if isinstance(query, (f.GetScheduledMessages, f.GetScheduledHistory, f.DeleteScheduledMessages)) or (
                 isinstance(query, (f.SendMessage, f.EditMessage)) and query.schedule_date is not None):
             return scheduled_rpc(self, query)
+        if isinstance(query, (f.CreateForumTopic, f.EditForumTopic)) or (
+                isinstance(query, f.GetForumTopicsByID) and query.topics[0] in (17, 18, 23)):
+            return topic_rpc(self, query)
         if isinstance(query, (f.GetPeerDialogs, f.GetForumTopicsByID, f.SaveDraft)):
             return draft_rpc(self, query)
         if isinstance(query, raw.functions.messages.EditMessage) and query.id == 85:
@@ -839,6 +904,8 @@ class OfflineClient:
         if Path("not-member").exists():
             raise errors.UserNotParticipant()
         user = t.User(id=999 if Path("wrong-self").exists() else user_id, phone_number="PRIVATE_PHONE")
+        if Path("forum-owner").exists():
+            return t.ChatMember(user=user, status=e.ChatMemberStatus.OWNER)
         if Path("no-polls").exists():
             return t.ChatMember(user=user, status=e.ChatMemberStatus.RESTRICTED, is_member=True,
                                 permissions=t.ChatPermissions(can_send_messages=True, can_send_polls=False))
@@ -846,7 +913,7 @@ class OfflineClient:
             return t.ChatMember(user=user, status=e.ChatMemberStatus.RESTRICTED, is_member=True,
                                 permissions=t.ChatPermissions(can_send_messages=False))
         return t.ChatMember(user=user, status=e.ChatMemberStatus.ADMINISTRATOR, promoted_by=user,
-                            privileges=t.ChatPrivileges(can_pin_messages=True))
+                            privileges=t.ChatPrivileges(can_pin_messages=True, can_manage_topics=not Path("no-topics").exists()))
 
     async def get_chat(self, chat_id, *, force_full=True):
         if chat_id == -77:

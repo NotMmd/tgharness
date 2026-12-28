@@ -39,6 +39,7 @@ WRITES = {
     "clear-draft": "Review clearing one unsent plain draft. Never sends a message.",
     "send-poll": "Review one regular poll with ordered options, anonymous by default.",
     "close-poll": "Review permanently closing your own open regular poll.",
+    "manage-topic": "Review one forum topic creation, rename, closure or reopening, never General.",
     "save-message": "Review saving one source message with attribution to this account only.",
     "forward-message": "Review one native forward with source attribution; destination first.",
     "copy-message": "Review one native copy without the forward header; destination first.",
@@ -93,6 +94,10 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "manage-topic": ("manage-topic @example create --title Project --dry-run",
+                     "manage-topic @example rename --topic 17 --title Updates --dry-run",
+                     "manage-topic @example close --topic 17 --dry-run",
+                     "manage-topic @example reopen --topic 18 --dry-run"),
     "save-message": ("save-message -77 81 --dry-run",),
     "forward-message": ("forward-message @example -77 81 --topic 7 --dry-run",),
     "copy-message": ("copy-message @example -77 81 --dry-run",),
@@ -112,6 +117,7 @@ RESULTS = {
     "clear-draft": "pending plan or clearance receipt",
     "send-poll": "pending plan or poll definition receipt",
     "close-poll": "pending plan or closure receipt",
+    "manage-topic": "pending plan or forum topic receipt",
     "save-message": "pending plan or verified saved address",
     "forward-message": "pending plan or content and attribution receipt",
     "copy-message": "pending plan or content and header removal receipt",
@@ -141,6 +147,7 @@ NOTES = {
     "close-poll": "Irreversible. Review the poll ID, deadline and choices. Do not repeat.",
     "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
     "saved": "Use only this account’s saved ID or saved reference, not the source message ID.",
+    "manage-topic": "Owner or Manage Topics admin only. Check topics before editing. Never retry an uncertain creation.",
     "save-message": "chat_id is the source. Only use the returned ref after verification.",
     "forward-message": "Check both peers. Never switch to copy if protected or denied.",
     "copy-message": "Removes the forward header only. The body can still identify the author.",
@@ -356,6 +363,14 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "manage-topic":
+        props["topic"].update(minimum=2, maximum=2147483647, description="Exact non-General topic ID; omit on create.")
+        props["title"].update(minLength=1, maxLength=128, pattern=r"^(?=.*\S)[^\x00-\x1f\x7f]+$")
+        inputs["oneOf"] = [
+            {"properties": {"action": {"const": "create"}}, "required": ["title"], "not": {"required": ["topic"]}},
+            {"properties": {"action": {"const": "rename"}}, "required": ["topic", "title"]},
+            {"properties": {"action": {"enum": ["close", "reopen"]}}, "required": ["topic"], "not": {"required": ["title"]}},
+        ]
     if name == "send-poll":
         props["question"].update(minLength=1, maxLength=255, pattern=r"\S")
         props["options"].update(type="array", minItems=2, maxItems=12, uniqueItems=True,

@@ -668,6 +668,33 @@ class Wire(OfflineCase):
         self.assertTrue(out["ok"], out)
         self.assertEqual(out["data"]["verification"], "delete_ack_and_empty")
 
+    def test_topic_admin_opt_in(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        self.assertNotIn("tg_manage_topic", str(self.rpc("tools/list")))
+        args = dict(chat_id=CHAT, action="close", topic=17)
+        self.assertIn("error", self.rpc("tools/call", name="tg_manage_topic", arguments=dict(account="work", **args)))
+        batch = self.tool("batch", account="work", requests=[dict(op="manage_topic", id="a", args=args)])
+        self.assertFalse(batch["data"][0]["ok"])
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_topic_admin(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--manage-topics", "--writes", "reviewed")
+        args = dict(account="work", chat_id=CHAT, action="rename", topic=17, title="خبر")
+        self.assertEqual(self.tool("manage_topic", **dict(args, chat_id="-77"))["error"]["code"], "ACCESS_DENIED")
+        key = self.tool("manage_topic", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(key)
+        result = self.tool("manage_topic", **args, execute=key)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["topic"], 17)
+        self.assertEqual(self.tool("receipt", account="work", chat_id=CHAT, plan_id=key)["data"]["status"], "verified")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["rename"])
+
     def test_saved_grants(self):
         self.configure()
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")

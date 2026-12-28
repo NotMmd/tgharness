@@ -138,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--manage-topics", action="store_true", help="opt in to forum administration with --writes")
     mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
     mcp.add_argument("--checkpoints", action="store_true", help="allow local change-stream progress and ACKs")
     mcp.add_argument("--manage-limits", action="store_true", help="allow local rate tuning for granted accounts")
@@ -317,6 +318,12 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--scope", required=True, choices=("self", "everyone"),
                         help="self: private/basic chats only; everyone: your own message only.")
 
+    manage = sub.add_parser("manage-topic", help="review one change in a forum supergroup, never General")
+    manage.add_argument("chat_id", type=_chat_id)
+    manage.add_argument("action", choices=("create", "rename", "close", "reopen"),
+                        help="One change per approval. Create needs a title; edits need the exact topic ID.")
+    manage.add_argument("--title", help="Exact new topic name (1–128 characters).")
+
     bookmark = sub.add_parser("save-message", help="review a native forward into your own Saved Messages")
     bookmark.add_argument("chat_id", type=_chat_id, metavar="SOURCE", help="Source chat ID or @username.")
     bookmark.add_argument("message_id", type=int, help="One message ID in SOURCE.")
@@ -367,7 +374,7 @@ def build_parser() -> argparse.ArgumentParser:
     clear.add_argument("chat_id", type=_chat_id)
 
     for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
-                   poll, close_poll, save, clear, schedule, move, cancel, bookmark):
+                   poll, close_poll, save, clear, schedule, move, cancel, bookmark, manage):
         if action is not bookmark:
             action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
@@ -788,7 +795,7 @@ def main() -> None:
         try:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
-                              namespace.manage_limits, namespace.checkpoints, namespace.drafts))
+                              namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

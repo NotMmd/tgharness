@@ -69,7 +69,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] in ("schedule", "reschedule", "cancel_scheduled"):
+        if effect["operation"] == "manage_topic":
+            from ..operations import topics
+            await topics.execute(app, effect, content, data)
+            mid = None
+        elif effect["operation"] in ("schedule", "reschedule", "cancel_scheduled"):
             from ..operations import scheduled
             await scheduled.execute(app, effect, content, data)
             mid = None
@@ -135,6 +139,12 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(
         "SUBMITTED_UNVERIFIED", "Telegram returned an ID but the readback did not match.",
         "Inspect the destination and message ID. Do not send again.")
+    if effect["operation"] == "manage_topic":
+        error = HarnessError(error.code, "Forum change could not be confirmed.",
+                             "Check the receipt and topics in the original chat. Never repeat automatically.")
+        if data["status"] == "not_applied":
+            error = HarnessError("TOPIC_CHANGED", "Final topic check failed. No write attempted.",
+                                 "Inspect the original forum and review a fresh plan.")
     if effect["operation"] == "send_album":
         error = HarnessError(error.code, "Album delivery could not be fully verified.",
                              "Check the saved receipt and each member at the destination. Do not resend the group.")

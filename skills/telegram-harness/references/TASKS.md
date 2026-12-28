@@ -64,6 +64,8 @@ For a visual question, prefer `tg_media_preview` with a download grant. Set `alb
 
 ## Custom emoji and reactions
 
+For a message or attached bot menu, start with `tg_media_preview` and `{"account":"work","chat_id":"73","message_id":62,"emojis":true}` (or replace both IDs with `ref`). This uses one call, no clicks. Match `index` in the JPEG to the position or button label in `occurrences`. A thumbnail shows only one pose. With approval for the originals, add `"allow_original":true` for timed samples of TGS and WebM. Inspect each `error`, `motion_error`, `times_ms` and `meta.partial`; never infer movement from a static fallback or describe unseen frames. Request `emoji_page` from `meta.next_emoji_page` only as needed. If your host cannot display the image, report that limitation. No picker, pack or separate bot app is inspected.
+
 Use `reactions` or `tg_reactions` for the message's `custom_emoji` IDs. The fallback character is not the artwork. With explicit download access, pass the same message and `emoji_id` to `tg_emoji` for an inline image. A static preview cannot establish motion. Do not fetch the pack, parent file or original automatically. [CLI and review flow](CLI.md#custom-emoji-and-reactions)
 
 For reactions, check `mine` (not `counts`) and `policy` before previewing `react` or `tg_react`. `set` replaces your choices. Never change a partial selection or spend Stars. [Receipt fields](JSON_PROTOCOL.md#emoji-and-reaction-results)

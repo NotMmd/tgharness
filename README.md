@@ -460,7 +460,17 @@ Local saves are not available under `--agent`. For a vision agent use `tg_media_
 
 ## Custom emoji and reactions
 
-Start with `reactions` to identify the artwork. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.
+To **see** custom emoji and the icons on a message's bot keyboard, call `tg_media_preview` with `emojis:true` and a scoped download grant. The operator CLI saves the same numbered JPEG:
+
+```bash
+tgharness --json --account work media preview @example 62 --emojis
+# Only with permission for original emoji files, not the parent attachment:
+tgharness --json --account work media preview @example 62 --emojis --allow-original --frames 3
+```
+
+Install the `preview` extra on the session owner for stills or `frames` for TGS/WebM. Numbers map to `items[].occurrences`, including button labels and positions. Each page covers up to six unique IDs in first-seen order. Use `--emoji-page 2` only when indicated. This is not a screenshot of the chat or a playable animation. No button is pressed.
+
+For IDs only, start with `reactions`. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.
 
 ```bash
 tgharness --agent --json --account work reactions https://t.me/example/7/42

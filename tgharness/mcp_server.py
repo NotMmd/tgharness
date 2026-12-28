@@ -303,11 +303,21 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                                                    "description": "Timed MP4/WebM/TGS samples. Requires allow_original, no album."}
                 inputs["properties"]["emoji_id"] = {"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
                                                     "description": "With frames: animated emoji on this message."}
+                inputs["properties"]["emojis"] = {"type": "boolean", "default": False,
+                    "description": "Numbered custom emoji and button icons. With allow_original: 3 frames per animation unless frames set."}
+                inputs["properties"]["emoji_page"] = {"type": "integer", "minimum": 1, "maximum": 1024,
+                    "description": "With emojis: page of six unique IDs, starting at 1."}
+                inputs["allOf"] = [
+                    {"if": {"required": ["emoji_page"]}, "then": {"required": ["emojis"],
+                        "properties": {"emojis": {"const": True}}}},
+                    {"if": {"required": ["emojis"], "properties": {"emojis": {"const": True}}},
+                     "then": {"not": {"required": ["emoji_id"]}, "properties": {"album": {"const": False}}}},
+                ]
                 inputs["dependentRequired"] = {"emoji_id": ["frames"]}
                 inputs["if"] = {"required": ["frames"]}
                 inputs["then"] = {"required": ["allow_original"],
                                   "properties": {"allow_original": {"const": True}, "album": {"const": False}}}
-                text = "Inline JPEG: photo/album thumbnails or timed frames of one clip, sticker or emoji. Check partial. No file saved."
+                text = "Inline JPEG: emojis=true for message and bot menu icons, or photo/album thumbnails or timed frames. Check partial. No file saved."
             yield descriptor(key, text, inputs, "object", write=key != "media_preview")
     if writes in {"preview", "reviewed"}:
         for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),

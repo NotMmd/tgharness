@@ -120,7 +120,7 @@ def missing():
                         "Check reactions for a visible custom emoji ID. Do not substitute another file.")
 
 
-async def documents(app, ids):
+async def documents(app, ids, *, allow_missing=False):
     from pyrogram import raw
     if not 1 <= len(ids) <= 32 or not all(map(valid, ids)):
         raise HarnessError("INVALID_ARGUMENT", "Invalid custom emoji selection.", "Use 1–32 decimal Telegram document IDs.")
@@ -134,7 +134,7 @@ async def documents(app, ids):
         if len(attrs) != 1:
             raise missing()
         found[str(doc.id)] = doc, attrs[0]
-    if found.keys() != set(ids):
+    if not allow_missing and found.keys() != set(ids):
         raise missing()
     return found
 

@@ -519,6 +519,21 @@ def emoji_rpc(query):
         if not Path("ignore-reaction").exists():
             Path("selected").write_text(",".join(str(getattr(row, "document_id", "")) or row.emoticon for row in req.reaction))
         return r.UpdatesTooLong()
+    if Path("bot-menu").exists():
+        ids = list(range(9007199254740993, 9007199254740996))
+        assert sorted(req.document_id) == ids
+        with Path("emoji-lookups").open("a") as log:
+            print("batch", file=log)
+        docs = []
+        for eid, filename, mime in zip(ids, ("clip", "emoji.webp", "menu.webm"),
+                                       ("application/x-tgsticker", "image/webp", "video/webm")):
+            attr = r.DocumentAttributeCustomEmoji(alt="👋", stickerset=r.InputStickerSetEmpty())
+            doc = r.Document(id=eid, access_hash=2, file_reference=b"fixture", date=1, mime_type=mime,
+                             dc_id=2, size=Path(filename).stat().st_size, attributes=[attr])
+            docs.append(TLObject.read(BytesIO(doc.write())))
+        if Path("omit-emoji").exists():
+            docs.pop()
+        return docs[::-1]  # Never assume Telegram returns the requested order.
     Path("emoji-lookups").touch()
     assert req.document_id == [9007199254740993]
     content = gzip.compress(b'{"v":"5.5.0","layers":[]}', mtime=0)
@@ -546,6 +561,13 @@ def emoji_message(client, item):
         counts.append(r.ReactionCount(reaction=kind, count=5, chosen_order=selected.index(key) if key in selected else None))
     obj = r.MessageReactions(results=counts, min=Path("partial-choices").exists())
     item._raw = SimpleNamespace(reactions=TLObject.read(BytesIO(obj.write())))
+    if Path("bot-menu").exists():
+        buttons = [r.KeyboardButtonCallback(text=label, data=b"PRIVATE_CALLBACK",
+                                           style=r.KeyboardButtonStyle(icon=9007199254740993 + n))
+                   for n, label in enumerate(("سلام", "خرید", "برگشت"))]
+        markup = r.ReplyInlineMarkup(rows=[r.KeyboardButtonRow(buttons=buttons)])
+        item._raw.reply_markup = TLObject.read(BytesIO(markup.write()))
+        item.from_user.is_bot = True
     item.reactions = types.MessageReactions._parse(client, item._raw.reactions)
     item.caption = "🌱 👋"
     item.caption_entities = [types.MessageEntity(type=enums.MessageEntityType.CUSTOM_EMOJI,
@@ -1136,6 +1158,15 @@ class OfflineClient:
         return chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):
+        if chat_id == 73 and Path("bot-menu").exists():
+            msg = rich_message(message_ids)
+            msg.chat = await self.get_chat(chat_id)
+            msg.message_thread_id = None
+            msg.is_topic_message = False
+            emoji_message(self, msg)
+            if Path("change-menu").exists() and Path("streams").exists():
+                msg._raw.reply_markup = None
+            return msg
         if chat_id == 73 and Path("cache-fixture").exists():
             msg = rich_message(message_ids)
             msg.chat = await self.get_chat(chat_id)
@@ -1268,6 +1299,12 @@ class OfflineClient:
                         with Path("handlers").open("a") as log:
                             print("transfer stopped", file=log)
                 yield Path("clip").read_bytes()
+                return
+            if Path("bot-menu").exists():
+                assert obj.file_type == FileType.STICKER
+                with Path("streams").open("a") as log:
+                    print(obj.media_id, file=log)
+                yield Path(("clip", "emoji.webp", "menu.webm")[obj.media_id - 9007199254740993]).read_bytes()
                 return
             assert obj.media_id == 9007199254740993
             thumb = obj.file_type == FileType.THUMBNAIL

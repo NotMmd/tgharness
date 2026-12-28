@@ -242,6 +242,10 @@ def cost(command, args, *, media_cache=False):
     if command == "resolve":
         return 4 if comment else 2
     if command == "media_preview":
+        if args.get("emojis"):
+            # Two scoped source checks, one document batch and up to six streams.
+            private = not (type(args.get("chat_id")) is int and args["chat_id"] < 0)
+            return 13 + 2 * int(private) + 4 * int(comment)
         return (14 if args.get("album") else 4) + 2 * int(comment) + int(bool(args.get("emoji_id")))
     if command in {"emoji", "reactions"}:
         return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))

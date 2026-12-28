@@ -35,6 +35,8 @@ IDENTITY_PREFIX = "scoped.identity.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
 FRAMES_PREFIX = "scoped.preview.v2."
+SHEET_PREFIX = "scoped.preview.v3."
+SHEET_PROGRESS = "scoped.progress.v2."
 RESUME_PREFIX = "scoped.events.v3."
 WATCH_PREFIX = "scoped.events.v2."
 EVENTS_PREFIX = "scoped.events.v1."
@@ -236,7 +238,8 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
+            for prefix in (IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+                           FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
@@ -260,7 +263,8 @@ class HarnessIPCServer:
                 if (request.get("all_accounts") or not _identity_request(command, args)
                         or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
                     raise _mapping_error()
-            if wire.startswith(PROGRESS_PREFIX) and (command not in DOWNLOADS or not request.get("request_id")):
+            with_progress = wire.startswith((PROGRESS_PREFIX, SHEET_PROGRESS))
+            if with_progress and (command not in DOWNLOADS or not request.get("request_id")):
                 raise ValueError("Invalid progress request")
             if command in DOWNLOADS or command in MCP_READS:
                 if self._stopped.is_set():
@@ -276,7 +280,7 @@ class HarnessIPCServer:
                         except asyncio.TimeoutError:
                             raise HarnessError("EVENT_GAP", "Slow event reader.", "Check for gaps with changes.") from None
                     handler_kwargs["emit"] = emit
-                if wire.startswith(PROGRESS_PREFIX):
+                if with_progress:
                     from .progress import reporter
                     progress = _ByteProgress(writer, request.get("request_id"))
                     token = reporter.set(progress.add)
@@ -403,6 +407,9 @@ async def send_ipc_command(
             prefix = RESUME_PREFIX if {"consumer", "cursor"}.intersection(args or {}) else WATCH_PREFIX
         if on_progress is not None:
             prefix = PROGRESS_PREFIX
+        # A legacy daemon could otherwise preview the parent attachment instead.
+        if command == "media_preview" and ((args or {}).get("emojis") or (args or {}).get("emoji_page") is not None):
+            prefix = SHEET_PROGRESS if on_progress is not None else SHEET_PREFIX
         if _identity_request(command, args or {}):
             prefix = IDENTITY_PREFIX
         wire_name = prefix + command if command in SCOPED else command

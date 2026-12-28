@@ -75,7 +75,7 @@ async def _render(parts, motion=None):
             # for exit before draining that pipe can hang even after kill().
             await process.stdout.read()
             await process.wait()
-    if process.returncode or not out or len(out) > 256 * 1024 + 512:
+    if process.returncode or not out or len(out) > 256 * 1024 + 2048:
         raise HarnessError("PREVIEW_FAILED", "Preview worker stopped.", "Verify decoder dependencies and input limits.")
     header, image = out.split(b"\n", 1)
     status = json.loads(header)
@@ -98,6 +98,12 @@ async def preview(app, command, args, account):
         raise HarnessError("INVALID_ARGUMENT", "Invalid preview options.", "Use boolean flags and --max-bytes 1..8388608.")
     count = args.get("frames")
     eid = args.get("emoji_id")
+    sheet = args.get("emojis", False)
+    page = args.get("emoji_page")
+    if (type(sheet) is not bool or (sheet and (album or eid is not None))
+            or (page is not None and (not sheet or type(page) is not int or not 1 <= page <= 1024))):
+        raise HarnessError("INVALID_ARGUMENT", "Invalid emoji sheet selection.",
+                           "Use --emojis with an optional positive --emoji-page, without --album or --emoji-id.")
     if eid is not None and count is None:
         raise HarnessError("INVALID_ARGUMENT", "Emoji selection needs frames.", "Use emoji for a static preview.")
     if count is not None and (type(count) is not int or not 2 <= count <= 6 or album or not allow):
@@ -112,6 +118,9 @@ async def preview(app, command, args, account):
             raise failure("CODEC_UNAVAILABLE")
         raise HarnessError("PREVIEW_UNAVAILABLE", "Optional image library not installed.",
                            "Install tgharness[preview] on the session owner.")
+    if sheet:
+        from .emoji_sheet import render_sheet
+        return await render_sheet(app, args, chat, anchor, owner, page or 1, budget, allow, count or 3)
     messages = await _members(app, anchor) if album else [anchor]
     if album and len(messages) < 2:
         raise HarnessError("ALBUM_INCOMPLETE", "Only one visible item.", "Preview the message without --album.")

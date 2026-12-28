@@ -27,6 +27,13 @@ DEFAULTS = {k: v[0] for k, v in OPTIONS.items()}
 BUCKETS = ("read", "write", "connections")
 
 
+class PageOverBudget(HarnessError):
+    def __init__(self, cap):
+        self.cap = cap  # Effective at admission; not part of the public payload.
+        super().__init__("PAGE_OVER_BUDGET", "Page exceeds the current rate budget.",
+                         "Inspect the current account budget before trying again.")
+
+
 class Throttled(HarnessError):
     reason = "LOCAL_RATE_LIMIT"
     message = "Local account budget exhausted."
@@ -236,10 +243,46 @@ def cost(command, args, *, media_cache=False):
     return 1
 
 
+def page_correction(command, args, cap):
+    """Return only a page-size change that fits the admission budget."""
+    if type(cap) is not int or cap <= 0:
+        return {}
+    if command == "history":
+        # h1 cursors exclude limit, but scheduled history cannot resume.
+        limit = args.get("limit")
+        if args.get("is_scheduled") or type(limit) is not int or not 1 <= limit <= 1000:
+            return {}
+        correction = {"limit": 100 * cap}
+    elif command in ("dialogs", "unread"):
+        # p1 binds scan_limit; adding it to legacy dialogs also changes the output format.
+        if args.get("cursor") is not None:
+            return {}
+        if command == "dialogs" and not any(args.get(k) for k in (
+                "view", "folder", "pinned_only", "chat_type", "scan_limit")):
+            return {}
+        scan = args.get("scan_limit")
+        if scan is not None and (type(scan) is not int or not 1 <= scan <= 2000):
+            return {}
+        limit = args.get("limit", 20)
+        if type(limit) is not int or not 1 <= limit <= 100:
+            return {}
+        folder = args.get("folder")
+        if folder not in (None, "main", "archive", "all"):
+            return {}
+        folders = 2 if folder == "all" else 1
+        if cap < folders:
+            return {}
+        correction = {"scan_limit": 100 * (cap // folders)}
+    else:
+        return {}
+    if cost(command, args) > cap >= cost(command, {**args, **correction}):
+        return correction
+    return {}
+
+
 def _charge(state, key, cap, cost, stamp, label):
     if cost > cap:
-        raise HarnessError("PAGE_OVER_BUDGET", "Page exceeds the current rate budget.",
-                           "Reduce limit or scan_limit. Inspect limits before trying again.")
+        raise PageOverBudget(cap)
     hits = _hits(state, key, stamp)
     excess = len(hits) + cost - cap
     if excess > 0:

@@ -147,6 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
     from .core.mcp_scope import PROFILES
     mcp.add_argument("--profile", choices=tuple(PROFILES), default="full",
                      help="minimal for links, reader for search, assistant for daily tasks, full (default) for all granted tools")
+    mcp.add_argument("--discovery", action="store_true",
+                     help="list local tools first; search and describe granted tools to enable them on this connection")
     mcp.add_argument("--tools", help="further narrow the profile to comma-separated tg_ names plus local status/accounts")
     mcp.add_argument("--writes", choices=("off", "preview", "reviewed"), default="off",
                      help="allow local previews or submissions after separate local approval")
@@ -868,7 +870,8 @@ def main() -> None:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
                               namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
-                              namespace.manage_folders, namespace.events, profile=namespace.profile))
+                              namespace.manage_folders, namespace.events, profile=namespace.profile,
+                              discovery=namespace.discovery))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

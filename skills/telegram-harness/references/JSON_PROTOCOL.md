@@ -316,6 +316,14 @@ With a managed `recheck` window, handle both `data` and `meta.updates` before AC
 
 Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` rows have no extra address by default. Add `--refs` to unscheduled history to get a `ref` per row. A portable `m1:account_id:chat_id:message_id[:topic_id]` is readable and contains identifiers, not authorization. Pass it unchanged instead of `CHAT MESSAGE_ID` to `inspect`, `media-info`, `replies` or `album`. A message link works too. Do not combine addressing styles. On `REF_ACCOUNT_MISMATCH` or `TOPIC_MISMATCH` stop and verify the target. On `REF_EXPIRED`, recover the original address; `msg_` shortcuts only work in their originating MCP bridge.
 
+## Photo previews
+
+`data.items` maps one-based `index` to `ref` and `source` (`thumbnail`, `original`, or null). `error` marks an unavailable cell; `meta.partial` indicates missing tiles, not verified completeness of the Telegram album. Visible members are ordered by message ID, left to right then top to bottom. Check `meta.coverage: visible_members_only`. New observations may have a different visible set. Use the **ref**, not the cell number, for the next operation.
+
+`data.input_bytes` counts verified media bytes, not network overhead. `size` is the resulting JPEG byte count. CLI returns `path` under the fixed download root; MCP returns one separate image block. No original saved by the renderer. A restricted or temporary member rejects the selection before file streams. A short or overlong stream fails the call. An unsupported, corrupt or oversized image can leave a numbered placeholder; if none can be shown the operation fails.
+
+Limits: still JPEG/PNG/WebP, 16 million pixels per input and 16384 per edge, 8 MiB total input, 256 KiB JPEG output, 640px single-image edge or up to ten 224px cells. One active job per download root. The isolated decoder has 12s wall time inside a 30s transfer/render deadline (Linux: 8 CPU seconds and 512 MiB address-space ceiling). `BUSY` means another job holds the slot; `PREVIEW_UNAVAILABLE` means the session owner needs the preview extra. Local read reservation: 4 units per single or 14 per album, plus 2 for a comment link.
+
 ## Emoji and reaction results
 
 - `reactions` returns `chat_id`, `message_id`, `protected`, `counts`, `mine`, `policy` and `custom_emoji`. `mine` lists the account’s non-paid reactions in chosen order. `[]` means none; `null` means incomplete or unsupported, not permission to replace. `counts` are aggregate numbers. A reaction key is Unicode, `custom:ID` or `paid` (display only).

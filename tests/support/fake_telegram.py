@@ -701,6 +701,36 @@ def watch_events(r, channel_id):
     yield r.UpdateDeleteChannelMessages(channel_id=channel_id, messages=[22, 23], pts=2, pts_count=2)
 
 
+def preview_message(app, mid):
+    from io import BytesIO
+    from pyrogram import types, enums, raw
+    from pyrogram.raw.core import TLObject
+    r = raw.types
+    msg = rich_message(mid)
+    msg.document = None
+    msg.media = enums.MessageMediaType.PHOTO
+    sizes = []
+    thumb = Path(f"thumb-{mid}.jpg")
+    if thumb.exists():
+        sizes.append(r.PhotoSize(type="m", w=160, h=120, size=thumb.stat().st_size))
+    sizes.append(r.PhotoSizeProgressive(type="y", w=800, h=600, sizes=[Path("original.jpg").stat().st_size]))
+    photo = r.Photo(id=mid, access_hash=1, file_reference=b"PRIVATE", date=1, sizes=sizes, dc_id=1)
+    msg.photo = types.Photo._parse(app, TLObject.read(BytesIO(photo.write())), ttl_seconds=5 if mid == 54 else None)
+    if mid == 46:
+        msg.media_group_id = "other"
+    if mid == 48:
+        msg.chat.id -= 1
+    if mid == 47 and Path("protected-member").exists():
+        msg.has_protected_content = True
+    if mid == 58:
+        doc = r.Document(id=mid, access_hash=1, file_reference=b"PRIVATE", date=1, dc_id=1,
+                         mime_type="image/jpeg", size=Path("original.jpg").stat().st_size,
+                         thumbs=sizes[:-1] or None, attributes=[r.DocumentAttributeFilename(file_name="private.jpg")])
+        msg.photo, msg.media = None, enums.MessageMediaType.DOCUMENT
+        msg.document = types.Document._parse(app, TLObject.read(BytesIO(doc.write())), "private.jpg")
+    return msg
+
+
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
@@ -1080,6 +1110,12 @@ class OfflineClient:
             assert replies == 0
             return self.saved_message(message_ids)
         assert chat_id == -1001234567890 and replies == 0
+        if Path("original.jpg").exists():
+            if isinstance(message_ids, list):
+                if Path("ten-photos").exists():
+                    return [preview_message(self, mid) for mid in reversed(range(70, 80)) if mid in message_ids]
+                return [preview_message(self, mid) for mid in (47, 46, 48, 42, 44)]
+            return preview_message(self, message_ids)
         if isinstance(message_ids, list) and hasattr(self, "album_parts"):
             return await self.read_album(message_ids)
         if message_ids == 108 and hasattr(self, "native"):
@@ -1153,6 +1189,17 @@ class OfflineClient:
         if isinstance(message, str):
             from pyrogram.file_id import FileId, FileType
             obj = FileId.decode(message)
+            if Path("original.jpg").exists():
+                if obj.media_id == 58:
+                    assert obj.file_type == FileType.THUMBNAIL and obj.thumbnail_size == "m"
+                else:
+                    assert obj.file_type == FileType.PHOTO and obj.thumbnail_size in ("m", "y")
+                with Path("streams").open("a") as log:
+                    print(obj.media_id, obj.thumbnail_size, file=log)
+                filename = f"thumb-{obj.media_id}.jpg" if obj.thumbnail_size == "m" else "original.jpg"
+                data = Path(filename).read_bytes()
+                yield data[:-1] if Path("short-file").exists() else data
+                return
             assert obj.media_id == 9007199254740993
             thumb = obj.file_type == FileType.THUMBNAIL
             assert obj.thumbnail_size == "m" if thumb else obj.file_type == FileType.STICKER

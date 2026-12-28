@@ -2,14 +2,12 @@
 import base64
 import os
 import re
-import tempfile
-from pathlib import Path
 
 from ..core.config import config
 from ..core.errors import HarnessError
 from ..core.refs import target
 from ..core.rich import add_rich
-from .media import _collision, _incomplete, KINDS
+from .media import _collision, _incomplete, protected, save_asset
 from .threads import reference
 
 MAX_PREVIEW = 256 * 1024
@@ -71,12 +69,6 @@ async def documents(app, ids):
     return found
 
 
-def protected(chat, msg):
-    return (any(getattr(obj, "has_protected_content", False) for obj in (chat, msg, msg.chat))
-            or any(getattr(getattr(msg, k, None), attr, None) for k in KINDS for attr in ("ttl_seconds", "view_once"))
-            or bool(getattr(getattr(getattr(msg, "_raw", None), "media", None), "ttl_seconds", None)))
-
-
 def _asset(doc, original):
     from pyrogram import types
     from pyrogram.file_id import FileId, FileType
@@ -90,24 +82,6 @@ def _asset(doc, original):
         raise missing()
     return FileId(file_type=FileType.STICKER, dc_id=doc.dc_id, media_id=doc.id, access_hash=doc.access_hash,
                   file_reference=doc.file_reference).encode(), doc.size, False
-
-
-def _save(name, data):
-    root = config.download_dir
-    root.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if root.resolve() != root:
-        raise HarnessError("INVALID_PATH", "Download root changed.", "Verify the configured folder.")
-    dst = root / name
-    with tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp:
-        staged = Path(tmp) / name
-        with staged.open("xb") as out:
-            os.fchmod(out.fileno(), 0o600)
-            out.write(data)
-        try:
-            os.link(staged, dst)
-        except FileExistsError:
-            raise _collision() from None
-    return str(dst)
 
 
 async def download(app, command, args, account):
@@ -149,7 +123,7 @@ async def download(app, command, args, account):
         info["_image"] = base64.b64encode(data).decode("ascii")
     else:
         name = f"{stem}.{FORMATS[mime]}"
-        info.update(name=name, path=_save(name, data))
+        info.update(name=name, path=save_asset(name, data))
     return info, {}
 
 

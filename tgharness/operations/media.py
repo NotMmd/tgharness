@@ -25,9 +25,32 @@ def _file(msg):
 
 
 def _restricted(msg, chat):
-    media = _file(msg)
-    return bool(chat.has_protected_content or msg.has_protected_content or msg.chat.has_protected_content
-                or getattr(media, "ttl_seconds", None) or getattr(media, "view_once", False))
+    _file(msg)  # Preserve NO_MEDIA before returning a protection flag.
+    return protected(chat, msg)
+
+
+def protected(chat, msg):
+    return (any(getattr(obj, "has_protected_content", False) for obj in (chat, msg, msg.chat))
+            or any(getattr(getattr(msg, k, None), attr, None) for k in KINDS for attr in ("ttl_seconds", "view_once"))
+            or bool(getattr(getattr(getattr(msg, "_raw", None), "media", None), "ttl_seconds", None)))
+
+
+def save_asset(name, data):
+    root = config.download_dir
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.resolve() != root:
+        raise HarnessError("INVALID_PATH", "Download root changed.", "Verify the configured folder.")
+    dst = root / name
+    with tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp:
+        staged = Path(tmp) / name
+        with staged.open("xb") as out:
+            os.fchmod(out.fileno(), 0o600)
+            out.write(data)
+        try:
+            os.link(staged, dst)
+        except FileExistsError:
+            raise _collision() from None
+    return str(dst)
 
 
 async def _members(app, target):

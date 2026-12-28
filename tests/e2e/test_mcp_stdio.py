@@ -714,6 +714,39 @@ class Wire(OfflineCase):
         self.assertEqual(receipt["data"]["items"], result["data"]["items"])
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["album"])
 
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "install the preview extra")
+    def test_media_preview_inline_and_granted(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from .test_preview import photos
+        self.configure()
+        photos(self.home)
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        opts = dict(account="work", ref=f"m1:202:{CHAT}:42:7", album=True)
+        for extra, reason in ((dict(ref="m1:202:12:42"), "ACCESS_DENIED"),
+                              (dict(max_bytes=1048577), "INVALID_ARGUMENT"),
+                              (dict(allow_original="true"), "INVALID_ARGUMENT")):
+            error = self.tool("media_preview", **dict(opts, **extra))["error"]
+            self.assertEqual(error["code"], reason)
+        self.assertFalse((self.home / "streams").exists())
+        result = self.rpc("tools/call", name="tg_media_preview", arguments=opts)["result"]
+        data = result["structuredContent"]["data"]
+        self.assertNotIn("_image", data)
+        self.assertNotIn("path", data)
+        self.assertEqual(data["items"][1]["ref"], f"m1:202:{CHAT}:44:7")
+        text, image = result["content"]
+        self.assertNotIn(image["data"], text["text"])
+        self.assertEqual((image["type"], image["mimeType"]), ("image", "image/jpeg"))
+        encoded = base64.b64decode(image["data"], validate=True)
+        self.assertEqual(len(encoded), data["size"])
+        self.assertLessEqual(len(encoded), 256 * 1024)
+        with Image.open(BytesIO(encoded)) as im:
+            self.assertGreater(im.getpixel((336, 112))[1], 235)
+        self.assertEqual((self.home / "streams").read_text().splitlines(), ["42 m", "44 m", "47 m"])
+        self.assertFalse(list((self.home / "downloads").glob("*")))
+
     def test_reaction_preview(self):
         from .test_send_media import sample
         import base64

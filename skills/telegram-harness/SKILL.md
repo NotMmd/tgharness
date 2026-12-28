@@ -158,6 +158,10 @@ Use `forward-message DEST SOURCE ID` / `tg_forward_message` to preserve attribut
 
 Use `edit-message` / `tg_edit_message` or `delete-message` / `tg_delete_message` for ordinary plain text only. Confirm the author, chat, topic, ID and exact `before` and `after` text or deletion scope. Ask if the scope is ambiguous. Never change `self` to `everyone` on failure. Follow the local review procedure below. Stop on a changed version. A verified deletion confirms an acknowledgement and this account’s empty readback only. [Examples and limits](references/CLI.md#review-an-edit-or-deletion).
 
+## Previewing photos
+
+For a visual question, prefer `tg_media_preview` with a download grant. Set `album:true` for one numbered sheet. Check `meta.partial` and use the selected `items[].ref`, never a guessed message ID. Keep `allow_original` off unless explicitly authorized. Without the tool, `media-info` and `album` give metadata only. See [photo previews](references/JSON_PROTOCOL.md#photo-previews).
+
 ## Custom emoji and reactions
 
 Use `reactions` or `tg_reactions` for the message's `custom_emoji` IDs. The fallback character is not the artwork. With explicit download access, pass the same message and `emoji_id` to `tg_emoji` for an inline image. A static preview cannot establish motion. Do not fetch the pack, parent file or original automatically. [CLI and review flow](references/CLI.md#custom-emoji-and-reactions)

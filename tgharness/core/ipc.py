@@ -30,6 +30,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
+PREVIEW_PREFIX = "scoped.preview.v1."
 RESUME_PREFIX = "scoped.events.v3."
 WATCH_PREFIX = "scoped.events.v2."
 EVENTS_PREFIX = "scoped.events.v1."
@@ -173,7 +174,8 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
+            for prefix in (PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
+                           SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
@@ -306,6 +308,8 @@ async def send_ipc_command(
             prefix = SCHEDULE_PREFIX
         if command == "agent_write" and (args or {}).get("operation") == "manage_topic":
             prefix = TOPICS_PREFIX
+        if command == "media_preview":
+            prefix = PREVIEW_PREFIX
         if command == "wait":
             prefix = EVENTS_PREFIX
         if command == "watch":

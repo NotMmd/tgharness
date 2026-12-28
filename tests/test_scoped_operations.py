@@ -22,7 +22,7 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
                 parsed = parser.parse_args(shlex.split(spec.example))
                 self.assertEqual(_command_args(parsed)[0], name)
                 # A local save is privileged even if its name does not start with download.
-                saves_file = name in {"download", "download_album", "emoji"}
+                saves_file = name in {"download", "download_album", "emoji", "media_preview"}
                 self.assertEqual(spec.effect, "local_write" if saves_file else "read")
                 if saves_file:
                     with self.assertRaises(HarnessError) as denied:

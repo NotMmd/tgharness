@@ -418,6 +418,19 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 - Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
 - `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
 
+## Preview photos and albums
+
+Install the optional decoder on the machine running the Telegram session (`pip install '.[preview]'` from this checkout). The operator CLI saves one JPEG in the configured downloads directory. `media preview` and `media-preview` are equivalent:
+
+```sh
+tgharness --account work media preview @example 42
+tgharness --account work media preview @example 42 --album --max-bytes 2097152
+```
+
+`--album` creates a numbered sheet for up to ten **visible** members. Follow `data.items[].index` to the corresponding `ref`, even when another tile is missing. Use that ref for an authorized single-file download instead of downloading the entire album. No originals by default. Only with permission, `--allow-original` allows the source still image when no suitable thumbnail exists. It does not retry corrupt thumbnails. No video frame extraction.
+
+Local saves are not available under `--agent`. For a vision agent use `tg_media_preview` with an explicit [MCP download grant](docs/mcp.md); it returns an inline image, not a saved file. See [preview limits](skills/telegram-harness/references/JSON_PROTOCOL.md#photo-previews).
+
 ## Custom emoji and reactions
 
 Start with `reactions` to identify the artwork. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.

@@ -122,7 +122,7 @@ def inputs_for(parser, key):
     return inputs, contract["description"]
 
 
-DOWNLOADS = ("download", "download_album", "emoji")
+DOWNLOADS = ("download", "download_album", "emoji", "media_preview")
 
 
 def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False, drafts=False, manage_topics=False, manage_folders=False, events=False):
@@ -195,7 +195,15 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                                                     "description": "Save original on daemon instead of inline image."}
                 inputs["properties"]["max_bytes"].update(maximum=1048576, default=1048576)
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
-            yield descriptor(key, text, inputs, "object", write=True)
+            if key == "media_preview":
+                limit = min(amount, 8 * 1024**2)
+                inputs["properties"]["max_bytes"].update(maximum=limit, default=limit)
+                inputs["properties"]["album"] = {"type": "boolean", "default": False,
+                                                  "description": "One numbered sheet of visible members. Match index to ref."}
+                inputs["properties"]["allow_original"] = {"type": "boolean", "default": False,
+                                                           "description": "Only with approval: use original stills if no thumbnail."}
+                text = "View one photo or album inline as JPEG. Thumbnail first; check partial and item errors. No file saved."
+            yield descriptor(key, text, inputs, "object", write=key != "media_preview")
     if writes in {"preview", "reviewed"}:
         for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),
                              ("reschedule", "moving only the time of a queued text from tg_history(scheduled=true)"),
@@ -377,8 +385,8 @@ class Bridge:
             elif op in ("wait", "watch", "changes"):
                 command, wire = op, dict(args, _allowed=allowed)
             elif op in DOWNLOADS:
-                args.setdefault("max_bytes", 1048576 if op == "emoji" else self.download_mib * 1024**2)
-                if op == "emoji":
+                args.setdefault("max_bytes", props["max_bytes"]["default"])
+                if op in ("emoji", "media_preview"):
                     args["_inline"] = True
                 args["_allowed"] = allowed
                 command, wire = op, args
@@ -444,7 +452,7 @@ class Bridge:
         except Exception:
             result = error_envelope(failure("BRIDGE_ERROR", "Cannot complete the request.",
                                             "Check tg_status and the local daemon."), operation=op, request_id=rid)
-        image = result["data"].pop("_image", None) if op == "emoji" and result["ok"] else None
+        image = result["data"].pop("_image", None) if op in ("emoji", "media_preview") and result["ok"] else None
         text = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
         if len(text) > 4096:
             # Never truncate structured message content. Avoid duplicating entire large pages.

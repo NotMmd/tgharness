@@ -286,7 +286,7 @@ async def dispatch_request(
                 raise HarnessError("EVENTS_DISABLED", "Live events are off for this account.",
                                    "Ask the operator about serve --events ACCOUNT and no_updates.")
             return await _perform(pool, name, command, args, request_id=rid, emit=emit)
-        if command in {"changes", "emoji", "draft", "saved", "folders"}:
+        if command in {"changes", "emoji", "media_preview", "draft", "saved", "folders"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"batch", "mcp_batch"}:

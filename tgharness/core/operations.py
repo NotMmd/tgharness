@@ -14,6 +14,7 @@ from ..operations.inbox import inbox
 from ..operations.emoji import download as download_emoji
 from ..operations.reactions import inspect_reactions
 from ..operations.media import media_operation
+from ..operations.preview import preview
 from ..operations.threads import browse_thread, probe_message
 from ..operations.search import FILTERS, search_messages
 
@@ -119,6 +120,11 @@ OPERATIONS = {
                                   ("--original", dict(action="store_true", help="original instead of static preview")),
                                   ("--max-bytes", dict(type=int, default=1048576, help="preview capped at 256 KiB, original 1 MiB"))),
                        "file_receipt", "emoji @example 42 --id 9007199254740993", effect="local_write", views=False),
+    "media_preview": Operation("save a small JPEG preview from Telegram thumbnails", preview,
+                               ADDRESS + (("--album", dict(action="store_true", help="number the visible album in one image")),
+                                          ("--allow-original", dict(action="store_true", help="if no thumbnail, allow original still images")),
+                                          ("--max-bytes", dict(type=int, default=8388608, help="total input bytes, up to 8 MiB"))),
+                               "preview", "media preview @example 42", effect="local_write", views=False),
     "media_info": Operation("inspect file metadata without downloading", media_operation,
                             ADDRESS, "media", "media-info @example 42", views=False),
     "download": Operation("download one verified file under the downloads root", media_operation,
@@ -157,3 +163,7 @@ def add_parsers(sub, chat_id):
             if flag in {"chat_id", "--from-user"}:
                 options = dict(options, type=chat_id)
             parser.add_argument(flag, **options)
+        if name == "media_preview":
+            group = sub.add_parser("media", help="preview media locally")
+            child = group.add_subparsers(required=True).add_parser("preview", parents=[parser], add_help=False)
+            child.set_defaults(command="media-preview")

@@ -130,7 +130,10 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertIn("tg_batch", full.tools)
         self.assertTrue(full.tools["tg_inbox"].annotations.read_only_hint)
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
-        self.assertEqual(len(full.tools), 49)
+        self.assertEqual(len(full.tools), 50)
+        self.assertNotIn("tg_media_preview", Bridge(["work:*"], "reviewed").tools)
+        self.assertNotIn("media_preview", full.batch_reads)
+        self.assertTrue(full.tools["tg_media_preview"].annotations.read_only_hint)
         preview = Bridge(["work:1"], "preview")
         for name in ("tg_schedule", "tg_reschedule", "tg_cancel_scheduled"):
             self.assertNotIn("execute", preview.tools[name].input_schema["properties"])

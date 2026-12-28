@@ -224,6 +224,12 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 - Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
 - `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
 
+## Photo previews (operator CLI)
+
+- `tgharness --account work media preview @example 42` saves a JPEG without overwriting. A single `m1` reference or message link can replace the chat and ID. `media-preview` is an alias. Requires the optional `preview` extra on the session owner.
+- Add `--album` to inspect a numbered sheet. Keep the index even if a cell reports an error. `--max-bytes` limits total selected input, not output. Only use `--allow-original` if the operator explicitly permits original stills when thumbnails are missing.
+- This local write is blocked by `--agent`. Agents should use `tg_media_preview` with an explicit MCP download grant, or stick to `media-info` / `album` for metadata. Never remove `--agent` to obtain a preview.
+
 ## Custom emoji and reactions
 
 Start with `reactions` to identify the artwork. It returns the custom IDs in the message, not the contents of a sticker pack. A Unicode fallback such as 👋 is not proof of what the custom image looks like.

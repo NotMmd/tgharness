@@ -184,6 +184,8 @@ def cost(command, args):
     comment = isinstance(link, str) and "?comment=" in link
     if command == "resolve":
         return 4 if comment else 2
+    if command == "media_preview":
+        return (14 if args.get("album") else 4) + 2 * int(comment)
     if command in {"emoji", "reactions"}:
         return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))
     if command == "saved":

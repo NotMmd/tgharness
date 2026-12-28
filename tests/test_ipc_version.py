@@ -51,6 +51,11 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         await send_ipc_command("media_preview", {"ref": "m1:1:2:3"}, request_id="preview")
                     self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
                     self.assertEqual(received[-1], "scoped.preview.v1.media_preview")
+                    with self.assertRaises(HarnessError) as raised:
+                        await send_ipc_command("media_preview", {"ref": "m1:1:2:3", "frames": 3,
+                                                                "allow_original": True}, request_id="frames")
+                    self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
+                    self.assertEqual(received[-1], "scoped.preview.v2.media_preview")
                     page = {"view": "brief", "max_tokens": 300}
                     for op, args in [("history", page), ("mcp_read", {"op": "history", "inputs": page})]:
                         with self.assertRaises(HarnessError) as raised:

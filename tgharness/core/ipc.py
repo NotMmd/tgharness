@@ -31,6 +31,7 @@ LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
+FRAMES_PREFIX = "scoped.preview.v2."
 RESUME_PREFIX = "scoped.events.v3."
 WATCH_PREFIX = "scoped.events.v2."
 EVENTS_PREFIX = "scoped.events.v1."
@@ -174,7 +175,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
+            for prefix in (FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
@@ -194,7 +195,7 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
-            if command in {"wait", "watch"}:
+            if command in {"wait", "watch", "media_preview"}:
                 if self._stopped.is_set():
                     return None
                 if command == "watch" and request.get("stream") is True:
@@ -223,7 +224,7 @@ class HarnessIPCServer:
         return frame
 
     async def _wait_until_disconnect(self, reader, command, args, kwargs):
-        # Exactly one request per connection. EOF or another byte ends a subscription.
+        # Exactly one request per connection. EOF or another byte ends a subscription or local preview.
         # Never propagate a disconnect into a write that may already have reached Telegram.
         pending = asyncio.create_task(self.handler(self.client, command, args, **kwargs))
         disconnected = asyncio.create_task(reader.read(1))
@@ -309,7 +310,8 @@ async def send_ipc_command(
         if command == "agent_write" and (args or {}).get("operation") == "manage_topic":
             prefix = TOPICS_PREFIX
         if command == "media_preview":
-            prefix = PREVIEW_PREFIX
+            motion = any((args or {}).get(k) is not None for k in ("frames", "emoji_id"))
+            prefix = FRAMES_PREFIX if motion else PREVIEW_PREFIX
         if command == "wait":
             prefix = EVENTS_PREFIX
         if command == "watch":
@@ -329,6 +331,8 @@ async def send_ipc_command(
             await asyncio.wait_for(writer.drain(), timeout)
             seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
+            if command == "media_preview":
+                extra = 30  # allow the bounded transfer and worker to return a typed timeout
             deadline = None if streaming and seconds is None else timeout + extra
             while True:
                 line = await asyncio.wait_for(reader.readline(), deadline)

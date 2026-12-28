@@ -418,7 +418,7 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 - Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
 - `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
 
-## Preview photos and albums
+## Preview photos, albums and motion
 
 Install the optional decoder on the machine running the Telegram session (`pip install '.[preview]'` from this checkout). The operator CLI saves one JPEG in the configured downloads directory. `media preview` and `media-preview` are equivalent:
 
@@ -427,7 +427,16 @@ tgharness --account work media preview @example 42
 tgharness --account work media preview @example 42 --album --max-bytes 2097152
 ```
 
-`--album` creates a numbered sheet for up to ten **visible** members. Follow `data.items[].index` to the corresponding `ref`, even when another tile is missing. Use that ref for an authorized single-file download instead of downloading the entire album. No originals by default. Only with permission, `--allow-original` allows the source still image when no suitable thumbnail exists. It does not retry corrupt thumbnails. No video frame extraction.
+`--album` creates a numbered sheet for up to ten **visible** members. Follow `data.items[].index` to the corresponding `ref`, even when another tile is missing. Use that ref for an authorized single-file download instead of downloading the entire album. No originals by default. Only with permission, `--allow-original` allows the source still image when no suitable thumbnail exists. It does not retry corrupt thumbnails.
+
+For short MP4/WebM clips, animated stickers or custom emoji, install `pip install '.[frames]'` on the session owner instead. With permission to fetch the whole original, request 2–6 timed samples in a **single JPEG**, not a playable animation:
+
+```sh
+tgharness --account work media preview @example 80 --frames 4 --allow-original
+tgharness --account work media preview @example 62 --frames 3 --allow-original --emoji-id 9007199254740993
+```
+
+Check size with `media-info` first. Motion mode reads one selected original in memory (8 MiB maximum; custom emoji 1 MiB), not just its thumbnail. No `--album`. See [sampling limits and times](skills/telegram-harness/references/JSON_PROTOCOL.md#timed-previews).
 
 Local saves are not available under `--agent`. For a vision agent use `tg_media_preview` with an explicit [MCP download grant](docs/mcp.md); it returns an inline image, not a saved file. See [preview limits](skills/telegram-harness/references/JSON_PROTOCOL.md#photo-previews).
 

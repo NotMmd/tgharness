@@ -185,7 +185,7 @@ def cost(command, args):
     if command == "resolve":
         return 4 if comment else 2
     if command == "media_preview":
-        return (14 if args.get("album") else 4) + 2 * int(comment)
+        return (14 if args.get("album") else 4) + 2 * int(comment) + int(bool(args.get("emoji_id")))
     if command in {"emoji", "reactions"}:
         return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))
     if command == "saved":

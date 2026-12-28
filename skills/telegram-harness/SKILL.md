@@ -160,7 +160,7 @@ Use `edit-message` / `tg_edit_message` or `delete-message` / `tg_delete_message`
 
 ## Previewing photos
 
-For a visual question, prefer `tg_media_preview` with a download grant. Set `album:true` for one numbered sheet. Check `meta.partial` and use the selected `items[].ref`, never a guessed message ID. Keep `allow_original` off unless explicitly authorized. Without the tool, `media-info` and `album` give metadata only. See [photo previews](references/JSON_PROTOCOL.md#photo-previews).
+For a visual question, prefer `tg_media_preview` with a download grant. Set `album:true` for one numbered sheet. Check `meta.partial` and use the selected `items[].ref`, never a guessed message ID. Keep `allow_original` off unless explicitly authorized. With permission for a full transfer, use `frames:3` plus `allow_original:true` for one short clip or animated sticker, optionally `emoji_id` from that message. Cite `time_ms` as samples, not proof of what happens between them. Without the tool, `media-info` and `album` give metadata only. See [photo previews](references/JSON_PROTOCOL.md#photo-previews).
 
 ## Custom emoji and reactions
 

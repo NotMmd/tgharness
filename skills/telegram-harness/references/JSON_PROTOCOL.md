@@ -324,6 +324,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 
 Limits: still JPEG/PNG/WebP, 16 million pixels per input and 16384 per edge, 8 MiB total input, 256 KiB JPEG output, 640px single-image edge or up to ten 224px cells. One active job per download root. The isolated decoder has 12s wall time inside a 30s transfer/render deadline (Linux: 8 CPU seconds and 512 MiB address-space ceiling). `BUSY` means another job holds the slot; `PREVIEW_UNAVAILABLE` means the session owner needs the preview extra. Local read reservation: 4 units per single or 14 per album, plus 2 for a comment link.
 
+## Timed previews
+
+`frames` (2–6) and `allow_original:true` select one original, never an album. Optional `emoji_id` selects a visible custom emoji instead of the attachment (one extra read unit; `data.emoji_id` is a decimal string). JPEG labels correspond to `data.items[].index` and `time_ms` relative to the first presented frame. All items share the same scoped `ref`. Samples include the first and last available frame with approximate spacing in between, not scene detection. `meta.requested_frames` can exceed the returned count: check `meta.partial`. Never infer continuous coverage or sound from samples.
+
+Same byte, renderer and deadline limits as above, except custom emoji input is at most 1 MiB. MP4/WebM: PyAV, up to 1,200 decoded frames, 60 s presentation span and 8,847,360 pixels per frame. TGS: rlottie, 1 MiB expanded JSON, 512px per edge, 240 frames, no external assets. Oversized clips fail, not a silent prefix. `FRAME_LIMIT` means a limit was exceeded; `INVALID_ANIMATION` means unreliable timing or invalid data. For `CODEC_UNAVAILABLE`, check the optional `frames` extra and its native codecs on the session owner. Do not retry with a larger download grant.
+
 ## Emoji and reaction results
 
 - `reactions` returns `chat_id`, `message_id`, `protected`, `counts`, `mine`, `policy` and `custom_emoji`. `mine` lists the account’s non-paid reactions in chosen order. `[]` means none; `null` means incomplete or unsupported, not permission to replace. `counts` are aggregate numbers. A reaction key is Unicode, `custom:ID` or `paid` (display only).

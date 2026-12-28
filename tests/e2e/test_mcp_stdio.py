@@ -747,6 +747,55 @@ class Wire(OfflineCase):
         self.assertEqual((self.home / "streams").read_text().splitlines(), ["42 m", "44 m", "47 m"])
         self.assertFalse(list((self.home / "downloads").glob("*")))
 
+    @unittest.skipUnless(importlib.util.find_spec("rlottie_python") and importlib.util.find_spec("PIL"),
+                         "install frames extra")
+    def test_media_frames(self):
+        from .test_frames import sticker
+        from io import BytesIO
+        import base64
+        from PIL import Image
+        self.configure()
+        sticker(self.home)
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        opts = dict(account="work", ref=f"m1:202:{CHAT}:82:7", frames=3, allow_original=True)
+        for change in (dict(album=True), dict(allow_original=False), dict(frames=True), dict(frames=7)):
+            self.assertEqual(self.tool("media_preview", **dict(opts, **change))["error"]["code"], "INVALID_ARGUMENT")
+        for change, reason in ((dict(max_bytes=1), "SIZE_LIMIT"), (dict(ref="m1:202:13:82"), "ACCESS_DENIED")):
+            self.assertEqual(self.tool("media_preview", **dict(opts, **change))["error"]["code"], reason)
+        self.assertFalse((self.home / "streams").exists())
+        reply = self.rpc("tools/call", name="tg_media_preview", arguments=opts)["result"]
+        data = reply["structuredContent"]["data"]
+        self.assertEqual([i["time_ms"] for i in data["items"]], [0, 67, 133])
+        self.assertNotIn("path", data)
+        self.assertNotIn("_image", data)
+        text, block = reply["content"]
+        self.assertEqual(block["mimeType"], "image/jpeg")
+        with Image.open(BytesIO(base64.b64decode(block["data"], validate=True))) as im:
+            self.assertEqual(im.size, (672, 224))
+        self.assertFalse(list((self.home / "downloads").iterdir()))
+
+    @unittest.skipUnless(importlib.util.find_spec("rlottie_python") and importlib.util.find_spec("PIL"),
+                         "install frames extra")
+    def test_frames_cancel_releases_renderer(self):
+        from .test_frames import sticker
+        self.configure()
+        sticker(self.home)
+        pause = self.home / "pause-clip"
+        pause.touch()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        opts = dict(account="work", chat_id=CHAT, message_id=82, frames=3, allow_original=True)
+        self.send_request("tools/call", name="tg_media_preview", arguments=opts)
+        self.assert_handler("transfer started")
+        notice = {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": self.seq}}
+        self.proc.stdin.write(json.dumps(notice) + "\n")
+        self.proc.stdin.flush()
+        self.assert_handler("transfer stopped")
+        pause.unlink()
+        self.assertTrue(self.tool("media_preview", **opts)["ok"])
+        self.assertFalse(list((self.home / "downloads").iterdir()))
+
     def test_reaction_preview(self):
         from .test_send_media import sample
         import base64

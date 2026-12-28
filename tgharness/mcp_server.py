@@ -201,8 +201,16 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                 inputs["properties"]["album"] = {"type": "boolean", "default": False,
                                                   "description": "One numbered sheet of visible members. Match index to ref."}
                 inputs["properties"]["allow_original"] = {"type": "boolean", "default": False,
-                                                           "description": "Only with approval: use original stills if no thumbnail."}
-                text = "View one photo or album inline as JPEG. Thumbnail first; check partial and item errors. No file saved."
+                                                           "description": "Only with approval: original for frames or missing still thumbnail."}
+                inputs["properties"]["frames"] = {"type": "integer", "minimum": 2, "maximum": 6,
+                                                   "description": "Timed MP4/WebM/TGS samples. Requires allow_original, no album."}
+                inputs["properties"]["emoji_id"] = {"type": "string", "pattern": "^[1-9][0-9]{0,18}$",
+                                                    "description": "With frames: animated emoji on this message."}
+                inputs["dependentRequired"] = {"emoji_id": ["frames"]}
+                inputs["if"] = {"required": ["frames"]}
+                inputs["then"] = {"required": ["allow_original"],
+                                  "properties": {"allow_original": {"const": True}, "album": {"const": False}}}
+                text = "Inline JPEG: photo/album thumbnails or timed frames of one clip, sticker or emoji. Check partial. No file saved."
             yield descriptor(key, text, inputs, "object", write=key != "media_preview")
     if writes in {"preview", "reviewed"}:
         for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),

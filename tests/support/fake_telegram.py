@@ -522,6 +522,8 @@ def emoji_rpc(query):
     Path("emoji-lookups").touch()
     assert req.document_id == [9007199254740993]
     content = gzip.compress(b'{"v":"5.5.0","layers":[]}', mtime=0)
+    if Path("clip").exists():
+        content = Path("clip").read_bytes()
     Path("fixture.tgs").write_bytes(content)
     doc = r.Document(id=1 if Path("other-id").exists() else req.document_id[0], access_hash=2,
                      file_reference=b"fixture", date=1, mime_type="application/x-tgsticker", dc_id=2,
@@ -1177,6 +1179,27 @@ class OfflineClient:
             item._raw = SimpleNamespace(reply_to=SimpleNamespace(reply_to_top_id=41, reply_to_msg_id=42))
         if message_ids == 52:
             item.media_group_id = None
+        if message_ids in (80, 81, 82) and Path("clip").exists():
+            from io import BytesIO
+            from pyrogram import raw, types, enums
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            mime = {80: "video/mp4", 81: "video/webm", 82: "application/x-tgsticker"}[message_ids]
+            attrs = [r.DocumentAttributeVideo(duration=99.0, w=96, h=96)]
+            if message_ids == 82:
+                attrs = [r.DocumentAttributeImageSize(w=512, h=512)]
+            if message_ids != 80:
+                attrs.append(r.DocumentAttributeSticker(alt="☀", stickerset=r.InputStickerSetEmpty()))
+            doc = r.Document(id=message_ids, access_hash=1, file_reference=b"PRIVATE", date=1, dc_id=1,
+                             mime_type=mime, size=Path("clip").stat().st_size, attributes=attrs)
+            doc = TLObject.read(BytesIO(doc.write()))
+            item.document = None
+            if message_ids == 80:
+                item.media = enums.MessageMediaType.VIDEO
+                item.video = types.Video._parse(self, r.MessageMediaDocument(document=doc), doc.attributes[0], "v.mp4")
+            else:
+                item.media = enums.MessageMediaType.STICKER
+                item.sticker = await types.Sticker._parse(self, doc, {type(a): a for a in doc.attributes})
         if message_ids == 62:
             emoji_message(self, item)
         if message_ids == 54:
@@ -1199,6 +1222,20 @@ class OfflineClient:
                 filename = f"thumb-{obj.media_id}.jpg" if obj.thumbnail_size == "m" else "original.jpg"
                 data = Path(filename).read_bytes()
                 yield data[:-1] if Path("short-file").exists() else data
+                return
+            if obj.media_id in (80, 81, 82):
+                assert obj.file_type == (FileType.VIDEO if obj.media_id == 80 else FileType.STICKER)
+                with Path("streams").open("a") as log:
+                    print(obj.media_id, file=log)
+                if Path("pause-clip").exists():
+                    import asyncio
+                    Path("handlers").write_text("transfer started\n")
+                    try:
+                        await asyncio.sleep(60)
+                    finally:
+                        with Path("handlers").open("a") as log:
+                            print("transfer stopped", file=log)
+                yield Path("clip").read_bytes()
                 return
             assert obj.media_id == 9007199254740993
             thumb = obj.file_type == FileType.THUMBNAIL

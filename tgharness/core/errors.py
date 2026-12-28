@@ -13,6 +13,14 @@ class HarnessError(Exception):
                 "retryable": self.retryable, "next_action": self.next_action}
 
 
+class AccountDisabled(HarnessError, RuntimeError):
+    """Preserve RuntimeError for existing Config callers."""
+
+
+class SessionMissing(HarnessError):
+    """Local absence is not evidence that Telegram revoked authorization."""
+
+
 def unknown_outcome():
     return HarnessError("OUTCOME_UNKNOWN", "The operation may have completed.",
                         "Check the original receipt for a reviewed write. Do not replay the request.")
@@ -28,7 +36,28 @@ def public_error(exc, operation):
     # Decide from stable codes and typed values, never Telegram text or command strings.
     error = _classify(exc, operation)
     error["suggested_action"] = suggested_action(error, operation)
+    account_guidance(error)
     return error
+
+
+def account_guidance(error):
+    """Explain who can unblock the request without granting a retry or an account switch."""
+    code = error.get("code")
+    if code == "AUTH_REQUIRED":
+        actor = "user"
+        reason = {"SessionExpired": "session_expired", "SessionRevoked": "session_revoked",
+                  "SessionMissing": "session_missing",
+                  "AuthKeyUnregistered": "session_unregistered"}.get(error.get("type"), "auth_required")
+    elif code in {"UNKNOWN_ACCOUNT", "ACCOUNT_REQUIRED", "ACCOUNT_DEACTIVATED", "LOCAL_TERMINAL_REQUIRED",
+                  "CODE_EXPIRED", "INVALID_CODE", "INVALID_2FA", "LOGIN_CANCELLED"}:
+        actor, reason = "user", "choose_account" if code in {"UNKNOWN_ACCOUNT", "ACCOUNT_REQUIRED"} else code.lower()
+    elif code in {"ACCOUNT_DISABLED", "DAEMON_OUTDATED", "IDENTITY_UNAVAILABLE", "ACCESS_DENIED",
+                  "SETUP_REQUIRED", "SESSION_REQUIRED", "SESSION_BUSY", "UNSAFE_SOCKET", "INVALID_CONFIG",
+                  "IPC_UNAVAILABLE", "SESSION_INACCESSIBLE"}:
+        actor, reason = "operator", code.lower()
+    else:
+        return
+    error["guidance"] = {"actor": actor, "reason": reason}
 
 
 def suggested_action(error, operation):

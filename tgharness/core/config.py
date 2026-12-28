@@ -92,11 +92,10 @@ class Config:
         self.bot_token = _env("TGHARNESS_BOT_TOKEN", telegram.get("bot_token"))
 
         legacy_session = str(_env("TGHARNESS_SESSION", telegram.get("session_name", "tgharness")))
-        configured_default = str(_env("TGHARNESS_ACCOUNT", telegram.get("default_account") or "default"))
-        try:
-            configured_default = validate_account_name(configured_default)
-        except ValueError:
-            configured_default = "default"
+        requested = _env("TGHARNESS_ACCOUNT", telegram.get("default_account"))
+        configured_default = "default" if requested is None else str(requested)
+        if configured_default != validate_account_name(configured_default):
+            raise ValueError("Invalid default account alias")
 
         raw_accounts = telegram.get("accounts")
         accounts: dict[str, dict[str, Any]] = {}
@@ -114,6 +113,8 @@ class Config:
             }
 
         if configured_default not in accounts:
+            if requested is not None:
+                raise ValueError("Unknown default account alias")
             configured_default = next(iter(accounts))
 
         self.accounts = accounts
@@ -194,14 +195,16 @@ class Config:
         return names
 
     def account(self, name: str | None = None, *, allow_disabled: bool = False) -> AccountConfig:
-        selected = validate_account_name(name or self.default_account)
+        selected = validate_account_name(self.default_account if name is None else name)
         if selected not in self.accounts:
             raise KeyError(f"Unknown tgharness account: {selected}")
         raw = self.accounts[selected]
         session_name = str(raw.get("session_name") or selected)
         enabled = _as_bool(raw.get("enabled"), True)
         if not enabled and not allow_disabled:
-            raise RuntimeError(f"Account '{selected}' is disabled. Enable it with `tgharness account enable {selected}`.")
+            from .errors import AccountDisabled
+            raise AccountDisabled("ACCOUNT_DISABLED", "Selected account is disabled.",
+                                  "Ask the operator to review this account. Do not switch accounts.")
         workdir = Path(raw.get("workdir") or self.workdir).expanduser().resolve()
         return AccountConfig(
             name=selected,

@@ -12,7 +12,7 @@ from .core.auth import login_interactive, setup_interactive
 from .core.config import Config, config
 from .core.errors import HarnessError, RECEIPT_ONLY
 from .core.gateway import envelope, error_envelope
-from .core.doctor import diagnose, local_status, require_check, socket_info
+from .core.doctor import checked_status, diagnose, local_status, require_check, socket_info
 from .core.policy import check_command
 from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
@@ -182,7 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     login = sub.add_parser("login", help="log in to a configured Telegram account (legacy shortcut)")
     login.add_argument("--phone")
-    login.add_argument("--account", dest="login_account", help="account name; defaults to the configured default")
+    login.add_argument("--account", dest="login_account", help="exact alias; required with multiple accounts")
 
     serve = sub.add_parser("serve", help="hold all enabled account sessions and serve commands over one Unix socket")
     serve.add_argument("--events", action="append", default=[], metavar="ACCOUNT",
@@ -221,7 +221,7 @@ def build_parser() -> argparse.ArgumentParser:
     account_add.add_argument("--phone")
 
     account_login = account_sub.add_parser("login", help="authorize one registered account interactively")
-    account_login.add_argument("name", nargs="?", help="defaults to the configured default account")
+    account_login.add_argument("name", nargs="?", help="exact alias; required with multiple accounts")
     account_login.add_argument("--phone")
 
     for action in ("enable", "disable", "default"):
@@ -516,7 +516,9 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
 
 
 def _selected_accounts(namespace: argparse.Namespace) -> tuple[list[str] | None, bool]:
-    if namespace.account:
+    if namespace.account is not None:
+        if not namespace.account or namespace.account.strip() != namespace.account:
+            raise HarnessError("ACCOUNT_REQUIRED", "Invalid alias.", "Specify an exact account name.")
         return [namespace.account], False
     if namespace.accounts:
         return namespace.accounts, False
@@ -625,11 +627,6 @@ async def _dispatch_with_transport(
 
 async def _run_account_command(namespace: argparse.Namespace) -> int:
     action = namespace.account_command
-    if action == "login":
-        active = Config()
-        name = namespace.name or active.default_account
-        await login_interactive(cfg=active, phone=namespace.phone, account=name)
-        return 0
 
     if action == "add":
         # When immediate login is requested, keep the new account disabled until authorization is complete.
@@ -737,7 +734,15 @@ async def _diagnostics(namespace):
         if getattr(namespace, "check", False):
             require_check(data)
             result = await _dispatch_with_transport(operation, {}, namespace=namespace, account_names=[name])
-            result["meta"].setdefault("account", name)
+            meta["transport"] = result["meta"].get("transport", "local")
+            if result["ok"]:
+                result["data"] = checked_status(data, result)
+            else:
+                result["meta"].setdefault("account", name)
+            if not result["ok"] and result["error"].get("code") == "AUTH_REQUIRED":
+                result["error"]["next_action"] = (
+                    f"Coordinate with the session owner first. Run tgharness account login {name} "
+                    "in a private local terminal. Never share credentials.")
         else:
             result = envelope(data, request_id=namespace.request_id, meta=meta)
     except Exception as exc:
@@ -745,6 +750,38 @@ async def _diagnostics(namespace):
         result["meta"].update(meta)
     print(dumps(result, pretty=not namespace.compact and config.pretty_json))
     return 0 if result["ok"] else 1
+
+
+def _login_target(namespace):
+    """Resolve once, before any setup prompt, registration or local connection."""
+    error = HarnessError("ACCOUNT_REQUIRED", "Choose exactly one account before login.",
+                         "Use setup --no-login for shared settings, then account login NAME locally.")
+    target = getattr(namespace, "login_account", getattr(namespace, "name", None))
+    if namespace.accounts or namespace.all_accounts or (namespace.account is not None and
+            (target is not None or namespace.command == "setup")):
+        raise error
+    if getattr(namespace, "no_login", False):
+        return None
+    if target is None:
+        target = namespace.account
+    if target is None:
+        names = config.account_names()
+        if len(names) != 1:
+            raise error
+        target = names[0]
+    if not target or target != target.strip():
+        raise error
+    if getattr(namespace, "account_command", None) == "add":
+        # Registered disabled; the daemon won't open it until login succeeds.
+        return target
+    account = config.account(target, allow_disabled=True)
+    state = socket_info(config.ipc_socket)["state"]
+    if state == "unsafe":
+        raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check daemon ownership locally.")
+    if state == "present" and account.enabled:
+        raise HarnessError("SESSION_BUSY", "A daemon may own this session.",
+                           "Coordinate with the session owner before logging in. Do not start a second client.")
+    return target
 
 
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
@@ -804,6 +841,11 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         print(dumps(envelope(data, request_id=namespace.request_id,
                              meta={"operation": namespace.command, "transport": "local"}), pretty=not namespace.compact))
         return 0
+    if interactive:
+        chosen = _login_target(namespace)
+        if namespace.command == "login" or getattr(namespace, "account_command", None) == "login":
+            await login_interactive(cfg=config, phone=namespace.phone, account=chosen)
+            return 0
     if namespace.command == "setup":
         cfg = setup_interactive(
             api_id=namespace.api_id,
@@ -811,12 +853,7 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             workdir=namespace.workdir,
         )
         if not namespace.no_login:
-            await login_interactive(cfg=cfg, phone=namespace.phone, account=cfg.default_account)
-        return 0
-
-    if namespace.command == "login":
-        chosen = namespace.login_account or namespace.account or Config().default_account
-        await login_interactive(phone=namespace.phone, account=chosen)
+            await login_interactive(cfg=cfg, phone=namespace.phone, account=chosen)
         return 0
 
     action = getattr(namespace, "account_command", None)

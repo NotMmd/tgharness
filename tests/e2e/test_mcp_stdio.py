@@ -160,6 +160,26 @@ class Wire(OfflineCase):
         reply = self.rpc("tools/call", name="tg_wait", arguments=dict(account="work", chat_id=CHAT))
         self.assertEqual(reply["error"]["code"], -32602)
 
+    def test_account_guidance_never_certifies_an_alias_locally(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW, "--profile", "reader")
+        status = self.tool("status")["data"]
+        self.assertEqual(status["auth"], "unknown")
+        self.assertEqual(status.get("guidance"), {"actor": "operator", "reason": "ipc_unavailable"})
+        self.start_server()
+        self.assertEqual(self.tool("status")["data"]["guidance"]["reason"], "verify_with_permission")
+        denied = self.tool("identity", account="home")["error"]
+        self.assertEqual(denied["guidance"]["reason"], "access_denied")
+        self.assertNotIn("home", str(denied))
+        self.assertEqual(self.tool("identity", account="work")["data"]["id"], "202")
+        self.assertEqual(self.tool("status")["data"]["auth"], "unknown")
+        (self.home / "bad-identity").touch()
+        self.assertEqual(self.tool("identity", account="work")["error"]["code"], "IDENTITY_UNAVAILABLE")
+        self.config.write_text(self.config.read_text().replace("office", "changed"))
+        self.assertEqual(self.tool("accounts")["data"], [])
+        self.assertEqual(self.tool("identity", account="work")["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("status")["data"]["guidance"]["reason"], "access_denied")
+
     def test_modern_no_login(self):
         self.open_mcp()
         listing = self.rpc("tools/list")["result"]["tools"]

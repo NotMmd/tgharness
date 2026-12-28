@@ -337,12 +337,13 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("tg_capabilities", server.Bridge(["work:12"], profile="minimal").tools)
         self.assertNotIn("tg_capabilities", server.Bridge(["work:self"]).tools)
         reply = {"ok": True, "meta": {"account": "work"}, "data": {"chat_id": "13"}}
-        with (patch.object(server, "config") as cfg, patch.object(server, "socket_info", return_value={"state": "present"}),
-              patch.object(server, "send_ipc_command", return_value=reply)):
-            cfg.account_names.return_value = ["work"]
+        with (patch.object(server, "resource_account_active", return_value=True),
+              patch.object(server, "socket_info", return_value={"state": "present"}),
+              patch.object(server, "send_ipc_command", return_value=reply) as send):
             with self.assertRaises(HarnessError) as caught:
                 await bridge.execute("capabilities", {"account": "work", "chat_id": "12"}, "test")
             self.assertEqual(caught.exception.code, "ACCESS_DENIED")
+            send.assert_awaited_once()
 
     async def test_capacity_and_strict_validation(self):
         from mcp.types import CallToolRequestParams as Params

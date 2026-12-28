@@ -45,14 +45,36 @@ RESOURCE_URI = re.compile(r"tgharness://([a-z]{1,16})/([A-Za-z0-9][A-Za-z0-9._-]
 RESOURCE_MAX_BYTES = 32 * 1024
 
 
-def resource_account_active(account):
-    # A resource or a local limits tool can outlive an account alias on a long-lived bridge.
-    # Never replace the startup config or acquire new grants from the new file.
+def active_aliases(names):
+    # Compare one fresh snapshot with startup; never acquire grants from the new file.
+    if not names:
+        return set()
     try:
         current = Config(config.config_path)
-        return current.account(account) == config.account(account) and current.ipc_socket == config.ipc_socket
+        if current.ipc_socket != config.ipc_socket:
+            return set()
+        enabled = set(current.account_names(enabled_only=True)) & set(config.account_names(enabled_only=True))
+        return {name for name in names if name in enabled and current.account(name) == config.account(name)}
     except Exception:
-        return False
+        return set()
+
+
+def resource_account_active(account):
+    return account in active_aliases([account])
+
+
+def status_guidance(state, count, tools):
+    if state == "unsafe":
+        return {"actor": "operator", "reason": "unsafe_socket"}
+    if not count:
+        return {"actor": "operator", "reason": "access_denied"}
+    if state != "present":
+        return {"actor": "operator", "reason": "ipc_unavailable"}
+    if count > 1:
+        return {"actor": "user", "reason": "choose_account"}
+    if "tg_identity" not in tools:
+        return {"actor": "operator", "reason": "identity_unavailable"}
+    return {"actor": "agent", "reason": "verify_with_permission"}
 
 
 def grants(values):
@@ -480,8 +502,10 @@ class Bridge:
         if "tg_" + op not in self.tools:
             raise denied()
         if op == "status":
-            data = {"socket": socket_info(config.ipc_socket)["state"], "writes": self.writes,
-                    "accounts": len(self.scope), "auth": "unknown", "profile": self.profile}
+            state = socket_info(config.ipc_socket)["state"]
+            count = len(await asyncio.to_thread(active_aliases, self.scope))
+            data = {"socket": state, "writes": self.writes, "accounts": count, "auth": "unknown",
+                    "profile": self.profile, "guidance": status_guidance(state, count, self.tools)}
         elif op == "tool_search":
             data = search_tools(self.available.values(), **args)
         elif op == "tool_describe":
@@ -501,18 +525,16 @@ class Bridge:
                         await ctx.session.send_tool_list_changed()
             data = {"name": name, "inputSchema": self.tools[name].input_schema}
         elif op == "accounts":
-            enabled = set(config.account_names(enabled_only=True)) if self.scope else set()
+            enabled = await asyncio.to_thread(active_aliases, self.scope)
             data = [{"account": name, "chat_ids": ids} for name, ids in self.scope.items() if name in enabled]
         else:
             skip_limit = args.pop("no_rate_limit", False)
             account = args.pop("account")
             allowed = self.scope.get(account)
-            if not allowed or account not in config.account_names(enabled_only=True):
+            if not allowed or not await asyncio.to_thread(resource_account_active, account):
                 raise denied()
             if op in {"limits", "limits_set"}:
                 from .core import limits
-                if not await asyncio.to_thread(resource_account_active, account):
-                    raise denied()
                 path = config.account(account).session_file
                 if op == "limits_set":
                     if "tg_limits_set" not in self.tools:
@@ -615,6 +637,9 @@ class Bridge:
                 raise denied()
             if op in {"wait", "watch", "capabilities"} and reply["ok"] and reply["data"].get("chat_id") != str(args["chat_id"]):
                 raise denied()
+            if op == "identity" and reply["ok"]:
+                from .core.doctor import checked_identity
+                reply["data"] = checked_identity(reply["data"])
             if op == "capabilities" and reply["ok"]:
                 from .core.capabilities import report
                 reply["data"] = report(reply["data"], tools=self.tools, writes=self.writes,

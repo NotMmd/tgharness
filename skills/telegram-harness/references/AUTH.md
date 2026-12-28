@@ -1,5 +1,17 @@
 # Authentication
 
+## Choose and check one account
+
+1. `tgharness --agent doctor` checks local metadata only. Follow `guidance.actor` and `guidance.reason` alongside `next_action`. If several aliases exist, ask which one to use unless the user already specified it. A default, username, session file or socket does not identify the sender.
+2. `tgharness --agent account status work` inspects just that alias. With permission, `tgharness --agent account status work --check` checks Telegram through the session owner. Compare `identity.id` (a decimal string) with the intended account. Only this check can return `auth: verified` here; `actor: none` means no further login step, not permission to write. Do not cache identity across calls or switch aliases after a failure.
+3. Use `--account work` for subsequent reads. If a chat denies access, check its grant and permissions; a verified login alone does not grant chat access. Do not auto-join.
+
+- **User:** choose an alias or authorize that exact account privately. Missing, expired and revoked sessions can all return `AUTH_REQUIRED`; use the reason to distinguish them. Never request secrets in chat.
+- **Operator:** review disabled accounts, file access, setup or daemon compatibility. Do not enable accounts, replace sessions, restart services or bypass the owner automatically. Coordinate with the owner before login. For multiple accounts use `tgharness setup --no-login` for shared settings, then `tgharness account login work` in a private terminal. Fix an invalid configured default explicitly.
+- **Agent:** `verify_with_permission` is a possible read, not consent. Stop on missing or mismatched identity. Do not send login input through a pipe, JSON, MCP or an agent terminal.
+
+## Private terminal only
+
 The harness user-login flow follows PyroTGFork's authorization primitives:
 
 1. `Client.connect()` determines whether the selected session is already authorized.

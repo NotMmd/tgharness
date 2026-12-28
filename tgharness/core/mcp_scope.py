@@ -42,8 +42,8 @@ async def scoped_read(app, request, account):
     if op == "context":
         return await message_context(app, **args, allowed=allowed)
     if op == "identity":
-        user = await app.get_me()
-        return {"id": str(user.id), "username": user.username}, {}
+        from .doctor import live_identity
+        return await live_identity(app), {}
     from .operations import OPERATIONS
     from .views import peer
     from ..operations.threads import checked_chat

@@ -830,6 +830,10 @@ class OfflineClient:
     async def get_me(self):
         if Path("switched").exists():
             return SimpleNamespace(id=999)
+        if Path("bad-identity").exists():
+            return SimpleNamespace(id=True, username="PRIVATE")
+        if Path("identity-denied").exists():
+            raise type("Forbidden", (Exception,), {})("PRIVATE")
         if Path("revoked").exists():
             raise type("SessionRevoked", (Exception,), {})("internal failure")
         user = SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)

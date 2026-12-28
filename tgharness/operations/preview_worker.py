@@ -7,16 +7,23 @@ PIXELS = 16_000_000
 MAX_OUTPUT = 256 * 1024
 
 
-def tile(raw, edge):
+def tile(raw, edge, *, emoji=False):
     from PIL import Image, ImageOps
     try:
-        with Image.open(BytesIO(raw), formats=("JPEG", "PNG", "WEBP")) as image:
+        formats = ("JPEG", "WEBP") if emoji else ("JPEG", "PNG", "WEBP")
+        with Image.open(BytesIO(raw), formats=formats) as image:
             if image.width * image.height > PIXELS or max(image.size) > 16384:
                 return None, "PIXEL_LIMIT"
             if getattr(image, "is_animated", False):
                 return None, "UNSUPPORTED_MEDIA"
+            if emoji and image.mode == "RGBA":
+                box = image.getbbox()
+                if box and box != (0, 0, *image.size):
+                    image = image.crop(box)
             image.thumbnail((edge, edge), Image.Resampling.LANCZOS)
             rgba = ImageOps.exif_transpose(image).convert("RGBA")
+            if emoji:
+                return rgba, None
             clean = Image.new("RGB", rgba.size, "white")
             clean.paste(rgba, mask=rgba.getchannel("A"))
             return clean, None
@@ -54,6 +61,62 @@ def grid(parts, times=None):
     return sheet
 
 
+def emoji_item(raw, codec, count):
+    if not raw:
+        return [], "NO_PREVIEW"
+    if codec == "still":
+        image, error = tile(raw, 192, emoji=True)
+        return ([], error) if error else ([image], [])
+    from .frames import decode
+    images, status = decode(raw, codec, count, alpha=True)
+    return (images, status) if images else ([], status[0])
+
+
+def icons(images):
+    from PIL import Image, ImageChops
+    # Trim transparent margins once per row. Per-frame cropping would erase motion.
+    box = None
+    if len({im.size for im in images}) == 1:
+        mask = images[0].getchannel("A")
+        for im in images[1:]:
+            mask = ImageChops.lighter(mask, im.getchannel("A"))
+        box = mask.getbbox()
+    for image in images:
+        icon = image.crop(box) if box else image
+        scale = 128 / max(icon.size)
+        yield icon.resize(tuple(max(1, round(n * scale)) for n in icon.size), Image.Resampling.LANCZOS)
+
+
+def emoji_sheet(parts, codecs, count):
+    from PIL import Image, ImageDraw
+    items = [emoji_item(raw, codec, count) for raw, codec in zip(parts, codecs)]
+    status = [result for _, result in items]
+    if not any(images for images, _ in items):
+        return None, status
+    motion = any(times for images, times in items if images)
+    if motion:
+        columns, rows = max(len(images) for images, _ in items), len(parts)
+    else:
+        columns = 2 if len(parts) == 4 else min(len(parts), 3)
+        rows = (len(parts) + columns - 1) // columns
+    sheet = Image.new("RGB", (144 * columns, 160 * rows), "#202124")
+    draw = ImageDraw.Draw(sheet)
+    for i, (images, times) in enumerate(items):
+        row, col = (i, 0) if motion else divmod(i, columns)
+        x, y = col * 144, row * 160
+        draw.text((x + 8, y), str(i + 1), font_size=19, fill="white")
+        if not images:
+            draw.text((x + 72, y + 88), "?", font_size=30, anchor="mm", fill="white")
+            continue
+        for j, icon in enumerate(icons(images)):
+            if times:
+                draw.text((x + 40, y + 2), f"{times[j] / 1000:.3f} s", font_size=16, fill="white")
+            draw.rectangle((x + 8, y + 24, x + 135, y + 151), fill="#767676")
+            sheet.paste(icon, (x + 72 - icon.width // 2, y + 88 - icon.height // 2), icon)
+            x += 144
+    return sheet, status
+
+
 def main():
     if sys.platform.startswith("linux"):
         import os
@@ -66,11 +129,29 @@ def main():
             _, hard = resource.getrlimit(key)
             bound = cap if hard == resource.RLIM_INFINITY else min(hard, cap)
             resource.setrlimit(key, (bound, bound))
-    stream = sys.stdin.buffer
+    return process(sys.stdin.buffer, sys.stdout.buffer)
+
+
+def process(stream, output):
     lengths, motion = json.loads(stream.readline(256))
-    if not 1 <= len(lengths) <= 10 or min(lengths) < 0 or sum(lengths) > 8 * 1024**2:
+    if (not isinstance(lengths, list) or not 1 <= len(lengths) <= 10
+            or any(type(n) is not int or n < 0 for n in lengths) or sum(lengths) > 8 * 1024**2):
         return 1
-    if motion:
+    emoji = motion and motion[0] == "emoji"
+    if emoji:
+        if len(motion) != 3 or len(lengths) > 6:
+            return 1
+        _, codecs, count = motion
+        if (not isinstance(codecs, list) or len(codecs) != len(lengths)
+                or type(count) is not int or not 2 <= count <= 6
+                or any(c not in ("still", "tgs", "matroska", "missing") or (c == "missing" and n)
+                       for c, n in zip(codecs, lengths))):
+            return 1
+        parts = [stream.read(n) for n in lengths]
+        if list(map(len, parts)) != lengths:
+            return 1
+        image, status = emoji_sheet(parts, codecs, count)
+    elif motion:
         from .frames import decode
         if len(lengths) != 1 or motion[0] not in ("mov", "matroska", "tgs") or not 2 <= motion[1] <= 6:
             return 1
@@ -81,6 +162,10 @@ def main():
     data = b""
     if image:
         for quality in (84, 66, 48, 32):
+            if emoji and quality == 48:
+                # Keep text legible on noisy six-by-six sheets instead of
+                # pushing JPEG quantization to extremes.
+                image.thumbnail((648, 720))
             out = BytesIO()
             image.save(out, format="JPEG", quality=quality)
             if out.tell() <= MAX_OUTPUT:
@@ -88,7 +173,7 @@ def main():
                 break
         if not data:
             return 1
-    sys.stdout.buffer.write(json.dumps(status).encode() + b"\n" + data)
+    output.write(json.dumps(status).encode() + b"\n" + data)
 
 
 if __name__ == "__main__":

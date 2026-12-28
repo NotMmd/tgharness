@@ -44,20 +44,33 @@ class Limit(Exception):
     pass
 
 
-def video(raw, codec, count):
+def _video_frames(container, stream, alpha):
+    import av
+    # Native VP8/9 decoders ignore WebM BlockAdditional alpha packets.
+    vpx = {"vp8": "libvpx", "vp9": "libvpx-vp9"}.get(stream.codec_context.name)
+    if alpha and stream.metadata.get("alpha_mode") == "1" and vpx in av.codecs_available:
+        decoder = av.CodecContext.create(vpx, "r")
+        decoder.thread_count = 1
+        for packet in container.demux(stream):
+            yield from decoder.decode(packet)
+    else:
+        yield from container.decode(stream)
+
+
+def video(raw, codec, count, *, alpha=False):
     import av
     # Force a container and deny nested I/O. No CLI, filesystem path or URL input.
     with av.open(BytesIO(raw), format=codec, options={"protocol_whitelist": "none"}) as container:
         stream = container.streams.video[0]
-        stream.thread_count = 1
-        if stream.width * stream.height > 4096 * 2160:
+        stream.codec_context.thread_count = 1
+        if stream.codec_context.width * stream.codec_context.height > 4096 * 2160:
             raise Limit
         # Retain a thinning set of small samples, plus the true last frame. Use
         # presentation times, not the Telegram duration or an assumed frame rate.
         samples = []
         step = 1
         last = first = None
-        for n, frame in enumerate(container.decode(stream)):
+        for n, frame in enumerate(_video_frames(container, stream, alpha)):
             if n >= 1200 or frame.width * frame.height > 4096 * 2160:
                 raise Limit
             if frame.pts is None or not frame.time_base:
@@ -72,12 +85,12 @@ def video(raw, codec, count):
                 raise ValueError
             last = ms, frame
             if n % step == 0:
-                samples.append((ms, small(frame)))
+                samples.append((ms, small(frame, alpha=alpha)))
                 if len(samples) == 48:
                     samples = samples[::2]
                     step *= 2
         if last and last[0] != samples[-1][0]:
-            samples.append((last[0], small(last[1])))
+            samples.append((last[0], small(last[1], alpha=alpha)))
     if len(samples) <= count:
         return samples
     result = [samples[0]]
@@ -90,13 +103,20 @@ def video(raw, codec, count):
     return result + [samples[-1]]
 
 
-def small(frame):
+def small(frame, *, alpha=False):
     ratio = min(192 / max(frame.width, frame.height), 1)
-    image = frame.to_image(width=max(1, round(frame.width * ratio)), height=max(1, round(frame.height * ratio)))
+    width, height = max(1, round(frame.width * ratio)), max(1, round(frame.height * ratio))
+    if alpha:
+        from PIL import Image
+        rgba = frame.reformat(width=width, height=height, format="rgba")
+        plane = rgba.planes[0]
+        image = Image.frombytes("RGBA", (width, height), plane, "raw", "RGBA", plane.line_size)
+    else:
+        image = frame.to_image(width=width, height=height)
     return image.rotate(frame.rotation, expand=True) if frame.rotation else image
 
 
-def animated_sticker(raw, count):
+def animated_sticker(raw, count, *, alpha=False):
     import json
     import zlib
     from PIL import Image
@@ -133,20 +153,24 @@ def animated_sticker(raw, count):
     for i in range(count):
         n = round(i * (total - 1) / max(1, count - 1))
         rgba = animation.render_pillow_frame(frame_num=n, width=192, height=192)
-        image = Image.new("RGB", rgba.size, "white")
-        image.paste(rgba, mask=rgba.getchannel("A"))
+        if alpha:
+            # rlottie renders premultiplied color, despite the RGBA mode.
+            image = Image.frombytes("RGBa", rgba.size, rgba.tobytes()).convert("RGBA")
+        else:
+            image = Image.new("RGB", rgba.size, "white")
+            image.paste(rgba, mask=rgba.getchannel("A"))
         pairs.append((round(n * 1000 / rate), image))
     return pairs
 
 
-def decode(raw, codec, count):
+def decode(raw, codec, count, *, alpha=False):
     try:
         if codec == "tgs":
-            pairs = animated_sticker(raw, count)
+            pairs = animated_sticker(raw, count, alpha=alpha)
         else:
             import av
             try:
-                pairs = video(raw, codec, count)
+                pairs = video(raw, codec, count, alpha=alpha)
             except av.error.DecoderNotFoundError:
                 return None, ["CODEC_UNAVAILABLE"]
         if not pairs:

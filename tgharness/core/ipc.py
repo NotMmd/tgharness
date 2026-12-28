@@ -263,6 +263,9 @@ class HarnessIPCServer:
                 response = await self.handler(self.client, command, args, **handler_kwargs)
             frame = _encode(response)
             if len(frame) > FRAME_LIMIT:
+                if command == "agent_write" and args.get("execute") is not None:
+                    # The handler ran; a delivery failure is not evidence of rejection.
+                    raise unknown_outcome()
                 raise _oversize()
         except Exception as exc:
             failure = exc if isinstance(exc, HarnessError) else unknown_outcome()

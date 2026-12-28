@@ -219,12 +219,18 @@ async def run(pool, account, command, args, rid, perform):
             length = size(result)
         except (ValueError, TypeError, RecursionError):
             exc = HarnessError("INVALID_RESPONSE", "Cannot encode this read.", "Inspect the source separately.")
-            result.update(ok=False, data=None, error=public_error(exc, op), meta={"duration_ms": meta["duration_ms"]})
-            return result
-        if length > cap:
+        else:
+            if length <= cap:
+                return result
             exc = HarnessError("ITEM_TOO_LARGE", "Read result exceeds its byte budget.",
                                "Review this item's max_bytes or select fewer fields where supported.")
-            result.update(ok=False, data=None, error=public_error(exc, op), meta={"duration_ms": meta["duration_ms"]})
+        error = public_error(exc, op)
+        safe_meta = {"duration_ms": meta["duration_ms"]}
+        delay = meta.get("telegram_wait_seconds")
+        if type(delay) is int and delay > 0:
+            safe_meta["telegram_wait_seconds"] = delay
+            error.update(retry_after=delay, suggested_action={"op": "wait", "retry_after": delay})
+        result.update(ok=False, data=None, error=error, meta=safe_meta)
         return result
 
     try:

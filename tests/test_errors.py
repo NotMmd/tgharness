@@ -3,6 +3,40 @@ import unittest
 from tgharness.core.gateway import error_envelope
 
 
+class RecoveryTransport(unittest.IsolatedAsyncioTestCase):
+    async def test_oversize_after_execution_is_not_a_failed_write(self):
+        import asyncio
+        import json
+        from unittest.mock import AsyncMock, patch
+        from tgharness.core import ipc
+        handler = AsyncMock(return_value={"data": "PRIVATE" * 500})
+        server = ipc.HarnessIPCServer(None, handler)
+        for execute, code in ((None, "FRAME_TOO_LARGE"), ("a" * 32, "OUTCOME_UNKNOWN")):
+            reader = asyncio.StreamReader()
+            args = {"operation": "send", "execute": execute}
+            request = {"command": "agent_write", "args": args, "request_id": "small"}
+            reader.feed_data(json.dumps(request).encode() + b"\n")
+            with patch.object(ipc, "FRAME_LIMIT", 1024):
+                reply = json.loads(await server._response_frame(reader, None))
+            self.assertEqual(reply["error"]["code"], code)
+            self.assertNotIn("PRIVATE", str(reply))
+        self.assertEqual(handler.await_count, 2)
+
+    async def test_oversize_batch_child_keeps_cooldown(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+        from tgharness.core import batch
+        rows = [{"op": "identity", "id": "me", "max_bytes": 1024}]
+        for data in ("PRIVATE" * 500, {object()}):
+            perform = AsyncMock(return_value={"ok": True, "data": data, "meta": {"telegram_wait_seconds": 45}})
+            reply = await batch.run(SimpleNamespace(persistent=False), "work", "batch", {"requests": rows}, "id", perform)
+            child, = reply["data"]
+            self.assertFalse(child["ok"])
+            self.assertEqual(child["meta"].get("telegram_wait_seconds"), 45)
+            self.assertEqual(child["error"]["suggested_action"], {"op": "wait", "retry_after": 45})
+            self.assertNotIn("PRIVATE", str(reply))
+
+
 class ErrorTests(unittest.TestCase):
     def test_structured_wait_is_not_a_replay(self):
         from tgharness.core.limits import Throttled

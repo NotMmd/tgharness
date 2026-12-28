@@ -71,7 +71,7 @@ class Polls(OfflineCase):
         self.assertEqual(self.invoke(*ACC, *CLOSE, "--dry-run", code=1)["error"]["code"], "POLL_CLOSED")
         self.assertEqual(self.writes.read_text().splitlines(), ["close-poll"])
 
-    def test_binding(self):
+    def test_send_binding(self):
         self.start_server()
         for change in ((*SEND, "--public-voters"), (*SEND[:3], "شب", "صبح", *SEND[5:]),
                        (*SEND[:5], *SEND[6:]), (*SEND[:7], "61", *SEND[8:])):
@@ -79,12 +79,19 @@ class Polls(OfflineCase):
             self.approve(key)
             err = self.invoke(*ACC, *change, "--execute", key, code=1)
             self.assertEqual(err["error"]["code"], "SCOPE_CHANGED")
+        self.assertFalse(self.writes.exists())
+
+    def test_close_binding(self):
+        # Run close and send in separate sessions: together they need 18 admissions.
+        self.start_server()
         for flag in ("not-creator", "new-id", "reordered", "wrong-poll-chat", "different-date"):
             key = self.invoke(*ACC, *CLOSE, "--dry-run")["data"]["plan_id"]
             self.approve(key)
             marker = self.home / flag
             marker.touch()
-            self.invoke(*ACC, *CLOSE, "--execute", key, code=1)
+            result = self.invoke(*ACC, *CLOSE, "--execute", key, code=1)
+            expected = {"not-creator": "NOT_AUTHOR", "wrong-poll-chat": "TARGET_MISMATCH"}
+            self.assertEqual(result["error"]["code"], expected.get(flag, "SCOPE_CHANGED"), flag)
             self.assertEqual(self.invoke("receipt", key)["data"]["status"], "invalidated")
             marker.unlink()
         self.assertFalse(self.writes.exists())
@@ -100,11 +107,18 @@ class Polls(OfflineCase):
         self.assertEqual(self.invoke(*ACC, "poll-results", "@example", "71", code=1)["error"]["code"], "NOT_POLL")
         self.assertFalse(self.writes.exists())
 
-    def test_no_retry(self):
+    def test_send_no_retry(self):
+        self._no_retry(SEND, (("missing-id", "outcome_unknown"), ("reordered", "submitted_unverified"),
+                              ("hidden", "submitted_unverified")))
+        self.assertEqual(self.writes.read_text().splitlines(), ["send-poll"] * 3)
+
+    def test_close_no_retry(self):
+        self._no_retry(CLOSE, (("still-open", "submitted_unverified"), ("close-timeout", "outcome_unknown")))
+        self.assertEqual(self.writes.read_text().splitlines(), ["close-poll"] * 2)
+
+    def _no_retry(self, args, cases):
         self.start_server()
-        for flag, args, status in (("missing-id", SEND, "outcome_unknown"), ("reordered", SEND, "submitted_unverified"),
-                                   ("hidden", SEND, "submitted_unverified"), ("still-open", CLOSE, "submitted_unverified"),
-                                   ("close-timeout", CLOSE, "outcome_unknown")):
+        for flag, status in cases:
             key = self.invoke(*ACC, *args, "--dry-run")["data"]["plan_id"]
             self.approve(key)
             marker = self.home / flag
@@ -115,5 +129,5 @@ class Polls(OfflineCase):
             if args == CLOSE:
                 self.assertEqual(out["data"]["message_id"], "85")
             marker.unlink()
-            self.invoke(*ACC, *args, "--execute", key, code=1)
-        self.assertEqual(self.writes.read_text().splitlines(), ["send-poll"] * 3 + ["close-poll"] * 2)
+            replay = self.invoke(*ACC, *args, "--execute", key, code=1)
+            self.assertEqual(replay["error"]["code"], "ALREADY_CLAIMED", flag)

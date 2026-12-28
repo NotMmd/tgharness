@@ -54,6 +54,8 @@ class Folders(OfflineCase):
         self.assertEqual(self.writes.read_text().splitlines(), ["update:3", "delete:3"])
 
     def test_membership_preserves_rules_and_title(self):
+        # Two previews and two executions may now fit in a single second.
+        self.invoke(*ACC, "limits-set", "--burst", "4")
         self.start_server()
         add = ("add", "--folder-id", "2", "--peer-id", "73")
         plan = self.preview(*add)

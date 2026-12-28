@@ -260,6 +260,21 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Custom chat folders
+
+```bash
+tgharness --agent --account work folders --query project
+tgharness --agent --account work --view detail folders --folder-id 2
+tgharness --agent --account work manage-folder create --title Project --peer-id 73 --dry-run
+tgharness --agent --account work manage-folder add --folder-id 2 --peer-id 73 --dry-run
+tgharness --agent --account work manage-folder remove --folder-id 2 --peer-id -77 --dry-run
+tgharness --agent --account work manage-folder delete --folder-id 2 --dry-run
+```
+
+These are independent examples. Filter by ID or local title substring. `detail` lists explicit pins, inclusions, exclusions and rules, not every matching dialog. `dialogs --folder main|archive|all` is separate. Use the exact account and numeric IDs; shared folders are read-only. `remove` also unpins within the folder and excludes the peer from dynamic rules. A static folder cannot lose its last chat through `remove`. Deleting a filter never deletes chats or leaves groups.
+
+Compare `effect.before` and `effect.after`. After separate local approval replace `--dry-run` with `--execute PLAN_ID` once. The harness rechecks state under a local lock and verifies the result. Other devices can still race the final Telegram request. On conflict inspect again; on uncertainty check `receipt` and `folders` without retrying.
+
 ## Forum administration
 
 ```bash

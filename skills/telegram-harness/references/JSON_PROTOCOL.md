@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Custom chat folders
+
+`folders` returns an ordered array of custom filters. `folder_id` is an integer. `explicit_count` counts pinned and included peers only. `rules` names active Telegram flags. `view=detail` adds `pinned`, `include`, `exclude` (decimal strings), `color`, `emoticon`, `title_noanimate`. No access hashes or inferred dynamic membership. `query` matches the title locally; combine it with `folder_id` for intersection.
+
+`manage_folder` previews `before` and `after` (null for absence). `title_revision` covers the serialized title including entities. `create` needs `title` and `peer_id`; `add` and `remove` need `folder_id` and `peer_id`; `delete` takes only `folder_id`. The receipt uses `folder_id`, not a message ID; `chat_id` is null. `verified` requires an acknowledged update and matching `dialog_filter_readback`. `SCOPE_CHANGED` invalidates a stale approval; `FOLDER_CHANGED` or `FOLDER_UNAVAILABLE` means not applied at the final check. Never retry `outcome_unknown` or `submitted_unverified` automatically.
+
 ## Forum administration
 
 `manage_topic` takes `action` (`create`, `rename`, `close`, `reopen`), `chat_id`, and the applicable `topic` (integer > 1) and `title`. The preview binds the group, actor, action and `before`/`after` state. The source snapshot excludes private drafts, unread counters and activity. Creation starts with `topic: null` and `before: null`.

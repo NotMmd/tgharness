@@ -132,7 +132,7 @@ def prepare(row, allowed, enabled, *, cli):
             raise invalid()
     if op == "saved" and "self" not in allowed:
         raise denied()
-    if op == "search_global" and "*" not in allowed:
+    if op in ("search_global", "folders") and "*" not in allowed:
         raise denied()
     if "view" in fields:
         args.setdefault("view", "brief")

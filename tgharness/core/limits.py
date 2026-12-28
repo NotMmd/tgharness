@@ -142,7 +142,7 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"manage_topic", "schedule", "reschedule", "cancel_scheduled",
+    return args.get("operation") in {"manage_folder", "manage_topic", "schedule", "reschedule", "cancel_scheduled",
                                      "save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
                                      "delete_message", "forward_message", "copy_message", "save_message"} or bool(args.get("custom_emoji"))
 
@@ -150,6 +150,9 @@ def reviewed_native(args):
 def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
     extra = 3 if args.get("operation") == "react" else int(bool(args.get("custom_emoji")))
+    if args.get("operation") == "manage_folder":
+        # Identity, filter snapshot, optional peer, final compare and readback.
+        return 2 + int(args.get("action") != "delete") + 2 * int(args.get("execute") is not None)
     if args.get("operation") == "manage_topic":
         # Identity, forum, rights, existing state; on execution recheck then verify.
         edit = args.get("action") != "create"
@@ -188,8 +191,8 @@ def cost(command, args):
         if args.get("message_id") is not None or args.get("ref") is not None:
             return 2
         return 1 + math.ceil(window(args) / 100)  # identity + bounded search/history
-    if command in ("poll_results", "draft"):
-        return 2  # chat + raw message snapshot
+    if command in ("poll_results", "draft", "folders"):
+        return 2  # identity or chat + raw snapshot
     if command == "permissions":
         return 3  # chat, current identity, member record
     if command == "members":

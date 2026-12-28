@@ -138,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--manage-folders", action="store_true", help="enable custom folder reads for NAME:*; edits also require --writes")
     mcp.add_argument("--manage-topics", action="store_true", help="opt in to forum administration with --writes")
     mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
     mcp.add_argument("--checkpoints", action="store_true", help="allow local change-stream progress and ACKs")
@@ -318,6 +319,13 @@ def build_parser() -> argparse.ArgumentParser:
     remove.add_argument("--scope", required=True, choices=("self", "everyone"),
                         help="self: private/basic chats only; everyone: your own message only.")
 
+    folder = sub.add_parser("manage-folder", help="review a custom folder change; never leave or delete chats")
+    folder.add_argument("action", choices=("create", "add", "remove", "delete"),
+                        help="Create with one chat, change one membership or delete only the filter.")
+    folder.add_argument("--folder-id", type=int, help="Existing custom folder ID; omit on create.")
+    folder.add_argument("--title", help="Plain title for creation only, 1–12 UTF-16 units.")
+    folder.add_argument("--peer-id", help="Numeric chat ID for create, add or remove; never a username.")
+
     manage = sub.add_parser("manage-topic", help="review one change in a forum supergroup, never General")
     manage.add_argument("chat_id", type=_chat_id)
     manage.add_argument("action", choices=("create", "rename", "close", "reopen"),
@@ -374,8 +382,8 @@ def build_parser() -> argparse.ArgumentParser:
     clear.add_argument("chat_id", type=_chat_id)
 
     for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
-                   poll, close_poll, save, clear, schedule, move, cancel, bookmark, manage):
-        if action is not bookmark:
+                   poll, close_poll, save, clear, schedule, move, cancel, bookmark, manage, folder):
+        if action not in (bookmark, folder):
             action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
@@ -795,7 +803,8 @@ def main() -> None:
         try:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
-                              namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics))
+                              namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
+                              namespace.manage_folders))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

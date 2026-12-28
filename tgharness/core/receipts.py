@@ -64,12 +64,17 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
     def check_destination():
         path = cfg.account(effect["account"]).session_file
-        limits.charge_chat(path, effect["chat_id"], skip=skip_limit)
+        target = "folders" if effect["operation"] == "manage_folder" else effect["chat_id"]
+        limits.charge_chat(path, target, skip=skip_limit)
 
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] == "manage_topic":
+        if effect["operation"] == "manage_folder":
+            from ..operations import folders
+            await folders.execute(app, effect, content, data, cfg.account(effect["account"]).session_file)
+            mid = None
+        elif effect["operation"] == "manage_topic":
             from ..operations import topics
             await topics.execute(app, effect, content, data)
             mid = None
@@ -139,6 +144,12 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(
         "SUBMITTED_UNVERIFIED", "Telegram returned an ID but the readback did not match.",
         "Inspect the destination and message ID. Do not send again.")
+    if effect["operation"] == "manage_folder":
+        error = HarnessError(error.code, "Folder change could not be verified.",
+                             "Check the receipt and folders. Do not repeat automatically.")
+        if data["status"] == "not_applied":
+            error = HarnessError("FOLDER_CHANGED" if data.get("conflict") else "FOLDER_UNAVAILABLE",
+                                 "Final folder check failed. No update attempted.", "Inspect folders and review again.")
     if effect["operation"] == "manage_topic":
         error = HarnessError(error.code, "Forum change could not be confirmed.",
                              "Check the receipt and topics in the original chat. Never repeat automatically.")

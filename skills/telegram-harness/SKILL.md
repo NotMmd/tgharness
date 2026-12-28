@@ -118,6 +118,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Custom chat folders
+
+Use `folders` / `tg_folders` on the requested account. Match the ID, not just the title. Detail shows overrides and rules, not all dynamic matches. Preview `manage-folder` / `tg_manage_folder` and check both snapshots, including removed pins. Require separate approval. Never use chat deletion or leave to remove a folder. [CLI](references/CLI.md#custom-chat-folders)
+
 ## Forum administration
 
 Use `topics` / `tg_topics` to identify the exact topic in the requested group. For a requested change, preview `manage-topic` / `tg_manage_topic` and check the actor, group, ID and before/after. Require a separate approval per action. Never substitute General or retry an uncertain creation. [CLI](references/CLI.md#forum-administration) · [Receipt](references/JSON_PROTOCOL.md#forum-administration)

@@ -171,6 +171,14 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
 
+    def test_folder_cost(self):
+        self.assertEqual(limits.cost("folders", {}), 2)
+        for action in ("create", "add", "remove", "delete"):
+            args = dict(operation="manage_folder", action=action)
+            cost = 2 if action == "delete" else 3
+            self.assertEqual(limits.cost("agent_write", args), cost)
+            self.assertEqual(limits.review_reads(dict(args, execute="plan")), cost + 2)
+
     def test_topic_admin_cost(self):
         for action in ("create", "rename", "close", "reopen"):
             args = dict(operation="manage_topic", action=action)

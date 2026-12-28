@@ -149,6 +149,15 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                         self.assertEqual(received[-1], "scoped.polls.v1." + op)
 
+                    for op, opts in (("folders", {}), ("agent_write", {"operation": "manage_folder"}),
+                                     ("mcp_read", {"op": "folders"}),
+                                     ("batch", {"requests": [{"op": "saved"}, {"op": "folders"}]}),
+                                     ("mcp_batch", {"requests": [{"op": "folders"}, {"op": "saved"}]})):
+                        with self.assertRaises(HarnessError) as err:
+                            await send_ipc_command(op, opts, request_id="folders")
+                        self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.folders.v1." + op)
+
                     for op, opts in (("agent_write", {"operation": "save_message"}), ("saved", {}),
                                      ("mcp_read", {"op": "saved"}),
                                      ("batch", {"requests": [{"op": "saved"}, {"op": "draft"}]}),

@@ -91,6 +91,51 @@ def scheduled_rpc(app, query):
     return wire(r.messages.Messages(messages=[msg], topics=[], chats=[], users=[]))
 
 
+def folder_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions.messages, raw.types
+
+    def wire(obj):
+        buf = BytesIO(obj.write())
+        value = TLObject.read(buf)
+        assert not buf.read()
+        return value
+
+    if not hasattr(app, "folders"):
+        title = r.TextWithEntities(text="🌱 Work", entities=[r.MessageEntityCustomEmoji(offset=0, length=2, document_id=91)])
+        app.folders = {2: r.DialogFilter(id=2, title=title, groups=True, exclude_read=True, color=0,
+                                        emoticon="🌱", title_noanimate=True, pinned_peers=[r.InputPeerChat(chat_id=77)],
+                                        include_peers=[r.InputPeerChannel(channel_id=1234567890, access_hash=128)],
+                                        exclude_peers=[r.InputPeerUser(user_id=73, access_hash=19)]),
+                       6: r.DialogFilterChatlist(id=6, title=r.TextWithEntities(text="Shared", entities=[]),
+                                                 pinned_peers=[], include_peers=[r.InputPeerChat(chat_id=77)])}
+    req = wire(query)
+    if isinstance(req, f.UpdateDialogFilter):
+        with Path("writes").open("a") as log:
+            print(("delete:" if req.filter is None else "update:") + str(req.id), file=log)
+        if Path("ignore-folder").exists():
+            return True
+        if req.filter is None:
+            del app.folders[req.id]
+        else:
+            assert req.filter.id == req.id
+            if req.id == 2:
+                assert req.filter.title.write() == app.folders[2].title.write()
+                assert req.filter.color == 0 and req.filter.title_noanimate and req.filter.emoticon == "🌱"
+            app.folders[req.id] = req.filter
+        return True
+    assert isinstance(req, f.GetDialogFilters)
+    if Path("folder-entity").exists():
+        app.folders[2].title.entities[0].document_id = 92
+    if Path("race-folder").exists():
+        app.checks = getattr(app, "checks", 0) + 1
+        if app.checks == 2:
+            app.folders[2].exclude_archived = True
+    return wire(r.messages.DialogFilters(filters=[r.DialogFilterDefault(), *app.folders.values()]))
+
+
 def topic_rpc(app, query):
     from io import BytesIO
     from pyrogram import raw
@@ -837,6 +882,8 @@ class OfflineClient:
         if isinstance(query, (f.GetScheduledMessages, f.GetScheduledHistory, f.DeleteScheduledMessages)) or (
                 isinstance(query, (f.SendMessage, f.EditMessage)) and query.schedule_date is not None):
             return scheduled_rpc(self, query)
+        if isinstance(query, (f.GetDialogFilters, f.UpdateDialogFilter)):
+            return folder_rpc(self, query)
         if isinstance(query, (f.CreateForumTopic, f.EditForumTopic)) or (
                 isinstance(query, f.GetForumTopicsByID) and query.topics[0] in (17, 18, 23)):
             return topic_rpc(self, query)

@@ -21,6 +21,30 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_folder_contract(self):
+        from tgharness.mcp_server import Bridge
+        from jsonschema import Draft202012Validator
+        for mode in ("off", "preview", "reviewed"):
+            for bridge in (Bridge(["work:*"], mode), Bridge(["work:73"], mode, manage_folders=True)):
+                self.assertNotIn("tg_folders", bridge.tools)
+                self.assertNotIn("folders", bridge.batch_reads)
+                self.assertNotIn("tg_manage_folder", bridge.tools)
+            bridge = Bridge(["work:*"], mode, manage_folders=True)
+            self.assertIn("folders", bridge.batch_reads)
+            self.assertNotIn("manage_folder", bridge.batch_reads)
+            if mode == "off":
+                self.assertNotIn("tg_manage_folder", bridge.tools)
+                continue
+            tool = bridge.tools["tg_manage_folder"]
+            self.assertTrue(tool.annotations.destructive_hint)
+            self.assertEqual("execute" in tool.input_schema["properties"], mode == "reviewed")
+            valid = Draft202012Validator(tool.input_schema).is_valid
+            args = dict(account="work", action="delete", folder_id=2)
+            self.assertTrue(valid(args))
+            for bad in (dict(args, folder_id=1), dict(args, peer_id="73"), dict(args, action="add"),
+                        dict(args, action="create", title="Work", peer_id="73")):
+                self.assertFalse(valid(bad))
+
     def test_topic_admin_contract(self):
         from tgharness.mcp_server import Bridge
         from jsonschema import Draft202012Validator

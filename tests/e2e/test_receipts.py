@@ -10,6 +10,19 @@ class ReceiptTests(OfflineCase):
         self.send = ("--agent", "--account", "work", "send", "@example", "سلام", "--topic", "7",
                      "--reply-to", "42", "--silent")
 
+    def test_competing_folder_creates_cannot_replace_first(self):
+        self.start_server()
+        cmd = ("--agent", "--account", "work", "manage-folder", "create", "--peer-id", "73", "--title")
+        keys = [self.invoke(*cmd, title, "--dry-run")["data"]["plan_id"] for title in ("A", "B")]
+        for key in keys:
+            self.approve(key)
+        created = self.invoke(*cmd, "A", "--execute", keys[0])["data"]
+        self.assertEqual(created["folder_id"], 3)
+        result = self.invoke(*cmd, "B", "--execute", keys[1], code=1)
+        self.assertEqual(result["error"]["code"], "SCOPE_CHANGED")
+        self.assertEqual(self.invoke("receipt", keys[1])["data"]["status"], "invalidated")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["update:3"])
+
     def test_read_only(self):
         self.assertEqual(self.invoke("--agent", "me")["data"]["id"], 101)
         for args in [self.send[:6], ("send", "@example", "hi"), ("--agent", "delete", "1", "2"),

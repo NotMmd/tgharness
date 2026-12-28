@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.folders import folders
 from ..operations.saved import saved
 from ..operations.drafts import draft
 from ..operations.polls import results as poll_results
@@ -84,6 +85,10 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "folders": Operation("list custom chat folders; detail shows explicit peers and rules, not expanded matches",
+                         folders, (("--folder-id", dict(type=int, help="Exact custom folder ID, not main or archive.")),
+                                   ("--query", dict(help="Local case-insensitive title substring."))),
+                         "folder[]", "--view detail folders --folder-id 2"),
     "saved": Operation("list or search this account's Saved Messages, or read one saved ID or reference",
                        saved, (("query", dict(nargs="?", help="Telegram search within Saved Messages")),
                                ("--ref", dict(help="Saved m1 address for this account")),

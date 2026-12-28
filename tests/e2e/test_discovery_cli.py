@@ -21,7 +21,7 @@ class DiscoveryCLI(OfflineCase):
         self.assertTrue({"search", "search-global"} <= {s["name"] for s in filtered["data"]})
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
         self.assertEqual([x["name"] for x in writes], ["cancel-scheduled", "clear-draft", "close-poll", "copy-message", "delete-message", "edit-message",
-                                                       "forward-message", "manage-topic", "react", "reschedule", "save-draft", "save-message", "schedule", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
+                                                       "forward-message", "manage-folder", "manage-topic", "react", "reschedule", "save-draft", "save-message", "schedule", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
 
     def pipe(self, data, *flags, code=0):

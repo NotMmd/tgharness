@@ -39,6 +39,7 @@ WRITES = {
     "clear-draft": "Review clearing one unsent plain draft. Never sends a message.",
     "send-poll": "Review one regular poll with ordered options, anonymous by default.",
     "close-poll": "Review permanently closing your own open regular poll.",
+    "manage-folder": "Review creating a private folder, changing one override or deleting only a filter.",
     "manage-topic": "Review one forum topic creation, rename, closure or reopening, never General.",
     "save-message": "Review saving one source message with attribution to this account only.",
     "forward-message": "Review one native forward with source attribution; destination first.",
@@ -94,6 +95,10 @@ SAMPLES = {
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
+    "manage-folder": ("manage-folder create --title Project --peer-id 73 --dry-run",
+                      "manage-folder add --folder-id 2 --peer-id 73 --dry-run",
+                      "manage-folder remove --folder-id 2 --peer-id -77 --dry-run",
+                      "manage-folder delete --folder-id 2 --dry-run"),
     "manage-topic": ("manage-topic @example create --title Project --dry-run",
                      "manage-topic @example rename --topic 17 --title Updates --dry-run",
                      "manage-topic @example close --topic 17 --dry-run",
@@ -117,6 +122,7 @@ RESULTS = {
     "clear-draft": "pending plan or clearance receipt",
     "send-poll": "pending plan or poll definition receipt",
     "close-poll": "pending plan or closure receipt",
+    "manage-folder": "pending diff or folder receipt",
     "manage-topic": "pending plan or forum topic receipt",
     "save-message": "pending plan or verified saved address",
     "forward-message": "pending plan or content and attribution receipt",
@@ -147,6 +153,7 @@ NOTES = {
     "close-poll": "Irreversible. Review the poll ID, deadline and choices. Do not repeat.",
     "reactions": "mine is null if incomplete. Inspect custom_emoji for emoji --id or tg_emoji with download permission.",
     "saved": "Use only this account’s saved ID or saved reference, not the source message ID.",
+    "manage-folder": "Check folders first. Removing unpins and excludes from dynamic rules. Never retry automatically.",
     "manage-topic": "Owner or Manage Topics admin only. Check topics before editing. Never retry an uncertain creation.",
     "save-message": "chat_id is the source. Only use the returned ref after verification.",
     "forward-message": "Check both peers. Never switch to copy if protected or denied.",
@@ -302,10 +309,14 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved")) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "folders":
+        props["folder_id"].update(minimum=2, maximum=2147483647)
+        props["query"].update(minLength=1, maxLength=128, pattern=r"\S")
+        props["view"]["description"] = "Detail includes pinned, included and excluded chat IDs."
     if name == "saved":
         props["query"].update(minLength=1, maxLength=512, pattern=r"\S")
         props["ref"].update(minLength=1, maxLength=160)
@@ -363,6 +374,18 @@ def schema(root, name):
         props["reset"].pop("default", None)
         props["reset"]["const"] = True
         inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+    if name == "manage-folder":
+        props["folder_id"].update(minimum=2, maximum=255)
+        props["title"].update(minLength=1, maxLength=12, pattern=r"^(?=.*\S)[^\x00-\x1f\x7f]+$")
+        props["peer_id"].update(pattern=r"^-?[1-9][0-9]{0,18}$")
+        inputs["oneOf"] = [
+            {"properties": {"action": {"const": "create"}}, "required": ["title", "peer_id"],
+             "not": {"required": ["folder_id"]}},
+            {"properties": {"action": {"enum": ["add", "remove"]}}, "required": ["folder_id", "peer_id"],
+             "not": {"required": ["title"]}},
+            {"properties": {"action": {"const": "delete"}}, "required": ["folder_id"],
+             "not": {"anyOf": [{"required": ["title"]}, {"required": ["peer_id"]}]}},
+        ]
     if name == "manage-topic":
         props["topic"].update(minimum=2, maximum=2147483647, description="Exact non-General topic ID; omit on create.")
         props["title"].update(minLength=1, maxLength=128, pattern=r"^(?=.*\S)[^\x00-\x1f\x7f]+$")

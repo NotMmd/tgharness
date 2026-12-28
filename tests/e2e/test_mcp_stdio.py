@@ -679,6 +679,29 @@ class Wire(OfflineCase):
         self.assertFalse(batch["data"][0]["ok"])
         self.assertFalse((self.home / "writes").exists())
 
+    def test_folder_scope_and_receipt(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", "work:*", "--allow", "home:73", "--manage-folders", "--writes", "reviewed")
+        args = dict(action="add", peer_id="73", folder_id=2)
+        req = [dict(id="f", op="folders", args=dict(query="work"))]
+        self.assertEqual(self.tool("folders", account="home")["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("manage_folder", account="home", **args)["error"]["code"], "ACCESS_DENIED")
+        denied = self.tool("batch", account="home", requests=req)["data"][0]
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("batch", account="work", requests=req)["data"][0]["data"][0]["folder_id"], 2)
+        plan = self.tool("manage_folder", account="work", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(plan)
+        result = self.tool("manage_folder", account="work", **args, execute=plan)
+        self.assertTrue(result["ok"], result)
+        receipt = self.tool("receipt", account="work", plan_id=plan)
+        self.assertEqual(receipt["data"]["folder_id"], 2)
+        self.assertEqual(self.tool("receipt", account="work", chat_id="73", plan_id=plan)["error"]["code"], "ACCESS_DENIED")
+        row, = self.tool("folders", account="work", view="detail", folder_id=2)["data"]
+        self.assertIn("73", row["include"])
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["update:2"])
+
     def test_topic_admin(self):
         self.configure()
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")

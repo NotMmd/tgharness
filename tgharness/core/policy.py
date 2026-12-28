@@ -82,6 +82,9 @@ async def verified_peer(app, effect):
 
 async def prepare(cfg, app, name, args):
     operation = args["operation"]
+    if operation == "manage_folder":
+        from ..operations import folders
+        return await folders.prepare(app, name, args)
     if operation == "save_message":
         from ..operations import saved
         return await saved.prepare(app, name, args)

@@ -69,7 +69,11 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
     try:
-        if effect["operation"] in ("send_poll", "close_poll"):
+        if effect["operation"] in ("save_draft", "clear_draft"):
+            from ..operations import drafts
+            await drafts.execute(app, effect, content, data, cfg.account(effect["account"]).session_file)
+            mid = None
+        elif effect["operation"] in ("send_poll", "close_poll"):
             from ..operations import polls
             await polls.execute(app, effect, content, data)
             mid = None
@@ -135,6 +139,13 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     if effect["operation"] in {"edit_message", "delete_message"}:
         error = HarnessError(error.code, "Message change could not be verified.",
                              "Check the receipt and original chat. Do not repeat the action.")
+    if effect["operation"] in ("save_draft", "clear_draft"):
+        error = HarnessError(error.code, "Draft change could not be verified. No message was sent.",
+                             "Inspect the receipt and draft. Never repeat the write automatically.")
+        if data["status"] == "not_applied":
+            error = HarnessError("DRAFT_CHANGED" if data.get("conflict") else "DRAFT_UNAVAILABLE",
+                                 "Draft changed or could not be checked. No write attempted.",
+                                 "Inspect the current draft and review a new plan.")
     if effect["operation"] in ("send_poll", "close_poll"):
         error = HarnessError(error.code, "Poll change could not be verified.",
                              "Check the receipt and poll-results in the original chat. Do not repeat.")

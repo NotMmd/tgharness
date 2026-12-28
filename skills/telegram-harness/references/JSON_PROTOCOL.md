@@ -329,6 +329,12 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Unsent drafts
+
+- `draft` returns `chat_id`, `topic`, `exists`, nullable `text` and Unix `date`, and `editable`. An unavailable, partial or mismatched slot is an error, not an empty draft. `protected_fields` identifies unsupported data without expanding attachments. `topic_unavailable` means the topic cannot be changed here. The opaque `version` for editable slots binds the selected account alias, chat, topic, date and content. It is not an authorization or a server-side lock.
+- `save_draft` and `clear_draft` preview the private `before` snapshot and `text` (empty for clear). `replace_version` is for an existing plain draft only. The reviewed plan also binds the sender ID. `sends_message` is false. A verified receipt contains `verification: draft_saved` or `draft_cleared` and a new snapshot version, not text or a sent message ID.
+- Changes before claim invalidate the approval. `not_applied` after claim means the final check stopped the write. `outcome_unknown` or `submitted_unverified` does not establish what is stored. Read the slot again; never automatically repeat or undo the change.
+
 ## Polls
 
 - `poll_results` reports decimal-string `chat_id`, `message_id`, `poll_id`, plain `question`, ordered `options` with `text` and nullable `votes`, `total_voters`, `multiple_choice`, `anonymous`, `closed`, `quiz`, `open_period` (seconds) and `close_date` (Unix seconds when supplied). `counts` is `complete`, `incomplete` or `hidden`. Unknown counts are null. Use the total, not the sum of multiple-choice options. No individual voters, recent voters, chosen flags or quiz solutions are returned.

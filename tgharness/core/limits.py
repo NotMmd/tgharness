@@ -142,7 +142,7 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
+    return args.get("operation") in {"save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
                                      "delete_message", "forward_message", "copy_message"} or bool(args.get("custom_emoji"))
 
 
@@ -154,6 +154,9 @@ def review_reads(args):
         extra = 4
     if args.get("operation") in ("close_poll", "send_poll", "edit_message", "delete_message"):
         extra = 1  # Poll posting rights or target version before preview or claim.
+    if args.get("operation") in ("save_draft", "clear_draft"):
+        # Identity, chat, scoped snapshot (includes topic), final compare and readback.
+        return 3 if args.get("execute") is None else 5
     return 2 + extra + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 
@@ -171,7 +174,7 @@ def cost(command, args):
         return 4 if comment else 2
     if command in {"emoji", "reactions"}:
         return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))
-    if command == "poll_results":
+    if command in ("poll_results", "draft"):
         return 2  # chat + raw message snapshot
     if command == "permissions":
         return 3  # chat, current identity, member record

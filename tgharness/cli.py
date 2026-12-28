@@ -97,7 +97,7 @@ class CLIParser(argparse.ArgumentParser):
         name = self.prog.partition(" ")[2]
         # Use only static parser names and fixed hints, never echo a rejected value.
         if label == "--text-stdin":
-            name = "send"
+            name = "save-draft" if "save-draft" in sys.argv[1:] else "send"
         hint = "Run tgharness --agent --json commands."
         if message.startswith("send-rich "):
             name = "send-rich"
@@ -138,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat for each permitted chat; ACCOUNT:* grants all chats including global search")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
     mcp.add_argument("--checkpoints", action="store_true", help="allow local change-stream progress and ACKs")
     mcp.add_argument("--manage-limits", action="store_true", help="allow local rate tuning for granted accounts")
     mcp.add_argument("--tools", help="expose only these comma-separated tg_ names plus local status/accounts")
@@ -337,7 +338,18 @@ def build_parser() -> argparse.ArgumentParser:
     close_poll.add_argument("chat_id", type=_chat_id)
     close_poll.add_argument("message_id", type=int)
 
-    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate, poll, close_poll):
+    save = sub.add_parser("save-draft", help="review plain draft storage, never send; create only by default")
+    save.add_argument("chat_id", type=_chat_id)
+    source = save.add_mutually_exclusive_group(required=True)
+    source.add_argument("text", nargs="?", help="unsent plain text, or pipe with --text-stdin")
+    source.add_argument("--text-stdin", action="store_true", help="pipe exact UTF-8, including final newline")
+
+    save.add_argument("--replace-version", help="replace only this version returned by draft; otherwise create only")
+    clear = sub.add_parser("clear-draft", help="review clearing one existing plain draft; never send")
+    clear.add_argument("chat_id", type=_chat_id)
+
+    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
+                   poll, close_poll, save, clear):
         action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
@@ -757,7 +769,7 @@ def main() -> None:
         try:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
-                              namespace.manage_limits, namespace.checkpoints))
+                              namespace.manage_limits, namespace.checkpoints, namespace.drafts))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

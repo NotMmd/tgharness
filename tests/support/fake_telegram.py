@@ -8,6 +8,83 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 
+def draft_rpc(app, query):
+    from io import BytesIO
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    f, r = raw.functions.messages, raw.types
+
+    def wire(obj):
+        buf = BytesIO(obj.write())
+        value = TLObject.read(buf)
+        assert not buf.read()
+        return value
+
+    query = wire(query)
+    if not hasattr(app, "drafts"):
+        app.drafts = {}
+    if isinstance(query, f.SaveDraft):
+        assert query.media is None and not query.entities and query.rich_message is None
+        if isinstance(query.peer, r.InputPeerChannel):
+            assert query.peer.channel_id == 1234567890 and query.reply_to.reply_to_msg_id == 0
+            assert query.reply_to.top_msg_id == 7
+            chat_id, topic = -1001234567890, query.reply_to.top_msg_id
+        else:
+            assert query.peer.user_id == 73 and query.reply_to is None
+            chat_id, topic = 73, None
+        with Path("writes").open("a") as log:
+            print("draft", app.name, chat_id, topic, sep=":", file=log)
+        if Path("draft-timeout").exists():
+            raise TimeoutError
+        if Path("no-ack").exists():
+            return False
+        if Path("discard-save").exists():
+            return True
+        # Rebuild the response: the fork re-encodes absent quote_entities as a stray empty vector.
+        route = r.InputReplyToMessage(reply_to_msg_id=0, top_msg_id=topic) if topic else None
+        app.drafts[topic] = (r.DraftMessage(message=query.message, date=101, no_webpage=query.no_webpage,
+                                            reply_to=route) if query.message else r.DraftMessageEmpty(date=102))
+        return True
+    forum = isinstance(query, f.GetForumTopicsByID)
+    if forum:
+        assert query.peer.channel_id == 1234567890 and len(query.topics) == 1
+        topic = query.topics[0]
+        peer = r.PeerChannel(channel_id=1234567890)
+    else:
+        assert isinstance(query, f.GetPeerDialogs) and len(query.peers) == 1 and query.peers[0].peer.user_id == 73
+        topic = None
+        peer = r.PeerUser(user_id=73)
+    if Path("wrong-peer").exists():
+        peer = r.PeerUser(user_id=74)
+    initial = r.DraftMessage(message="سلام 🌱" if app.name == "office" else "home", date=100) if topic == 7 else None
+    if Path("race").exists():
+        app.late_checks = getattr(app, "late_checks", 0) + 1
+        if app.late_checks > 1:
+            initial = r.DraftMessage(message="late", date=123)
+    if Path("new-draft").exists() or Path("same-date").exists():
+        initial = r.DraftMessage(message="phone-edit", date=100)
+    if initial is not None:
+        if Path("same-content").exists():
+            initial.date += 1
+        if Path("formatted").exists():
+            initial.entities = [r.MessageEntityBold(offset=0, length=4)]
+        if Path("attachment").exists():
+            initial.media = r.InputMediaEmpty()
+        if Path("reply").exists():
+            initial.reply_to = r.InputReplyToMessage(reply_to_msg_id=22, top_msg_id=7)
+    fields = dict(peer=peer, top_message=2, read_inbox_max_id=1, read_outbox_max_id=0, unread_count=1,
+                  unread_mentions_count=0, unread_reactions_count=0, unread_poll_votes_count=0,
+                  notify_settings=r.PeerNotifySettings(), draft=app.drafts.get(topic, initial))
+    if forum:
+        row = r.ForumTopic(id=8 if Path("wrong-topic").exists() else topic, date=99, title="Topic", icon_color=0,
+                           short=Path("short-topic").exists(), closed=Path("closed-topic").exists(),
+                           from_id=r.PeerUser(user_id=202), **fields)
+        return wire(r.messages.ForumTopics(count=1, topics=[] if Path("absent-row").exists() else [row],
+                                           messages=[], chats=[], users=[], pts=1))
+    state = r.updates.State(pts=1, qts=0, date=100, seq=1, unread_count=1)
+    return wire(r.messages.PeerDialogs(dialogs=[r.Dialog(**fields)], messages=[], chats=[], users=[], state=state))
+
+
 def poll_rpc(app, query):
     from io import BytesIO
     from pyrogram import raw
@@ -584,6 +661,9 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        f = raw.functions.messages
+        if isinstance(query, (f.GetPeerDialogs, f.GetForumTopicsByID, f.SaveDraft)):
+            return draft_rpc(self, query)
         if isinstance(query, raw.functions.messages.EditMessage) and query.id == 85:
             return poll_rpc(self, query)
         if isinstance(query, raw.functions.messages.SendMedia) or (

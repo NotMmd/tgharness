@@ -708,3 +708,40 @@ class Wire(OfflineCase):
         self.assertTrue(result["ok"], result)
         self.assertEqual(result["data"]["status"], "verified")
         self.assertTrue(self.tool("poll_results", **target)["data"]["closed"])
+
+    def test_private_drafts(self):
+        self.configure()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--drafts", "--writes", "reviewed")
+        target = dict(account="work", chat_id=CHAT, topic=7)
+        for op in ("draft", "clear_draft", "save_draft"):
+            args = dict(target, chat_id="73")
+            if op == "save_draft":
+                args["text"] = "new"
+            self.assertEqual(self.tool(op, **args)["error"]["code"], "ACCESS_DENIED")
+        snap = self.tool("draft", **target)["data"]
+        batch = self.tool("batch", account="work", requests=[dict(op="draft", id="a", args=dict(chat_id=CHAT, topic=7))])
+        self.assertEqual(batch["data"][0]["data"], snap)
+        args = dict(target, text="چند خط\n🌱", replace_version=snap["version"])
+        plan = self.tool("save_draft", **args)["data"]
+        self.assertEqual(plan["effect"]["before"], snap)
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(plan["plan_id"])
+        saved = self.tool("save_draft", **args, execute=plan["plan_id"])["data"]
+        self.assertEqual(saved["verification"], "draft_saved")
+        self.assertEqual(self.tool("draft", **target)["data"]["text"], args["text"])
+        key = self.tool("clear_draft", **target)["data"]["plan_id"]
+        self.approve(key)
+        self.assertEqual(self.tool("clear_draft", **target, execute=key)["data"]["verification"], "draft_cleared")
+        self.assertFalse(self.tool("draft", **target)["data"]["exists"])
+
+    def test_private_drafts_opt_in(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed")
+        self.assertNotIn("tg_draft", str(self.rpc("tools/list")))
+        self.assertIn("error", self.rpc("tools/call", name="tg_draft", arguments=dict(account="work", chat_id=CHAT, topic=7)))
+        batch = self.tool("batch", account="work", requests=[dict(op="draft", id="a", args=dict(chat_id=CHAT, topic=7))])
+        self.assertEqual(batch["data"][0]["error"]["code"], "ACCESS_DENIED")
+        self.assertNotIn("سلام", str(batch))

@@ -32,6 +32,8 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "save-draft": "Review saving unsent plain text; create only unless an exact replacement version is supplied.",
+    "clear-draft": "Review clearing one unsent plain draft. Never sends a message.",
     "send-poll": "Review one regular poll with ordered options, anonymous by default.",
     "close-poll": "Review permanently closing your own open regular poll.",
     "forward-message": "Review one native forward with source attribution; destination first.",
@@ -64,6 +66,8 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "save-draft": ("save-draft 73 --text-stdin --dry-run",),
+    "clear-draft": ("clear-draft @example --topic 7 --dry-run",),
     "send-poll": ("send-poll @example 'When?' Morning Evening --multiple-choice --open-period 600 --dry-run",),
     "close-poll": ("close-poll @example 85 --dry-run",),
     "batch": ("batch",),
@@ -93,6 +97,8 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "save-draft": "pending plan or storage receipt",
+    "clear-draft": "pending plan or clearance receipt",
     "send-poll": "pending plan or poll definition receipt",
     "close-poll": "pending plan or closure receipt",
     "forward-message": "pending plan or content and attribution receipt",
@@ -112,6 +118,9 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "draft": "Private unsent content. A missing or incomplete dialog does not prove an empty draft.",
+    "save-draft": "Read draft first. Only replace a plain draft with explicit permission. Do not retry.",
+    "clear-draft": "Check the exact unsent text before approval. Do not retry.",
     "poll-results": "Null votes are unknown, not zero. Do not add option counts to infer total voters.",
     "send-poll": "Groups or anonymous channel polls. open_period starts on send, not approval.",
     "close-poll": "Irreversible. Review the poll ID, deadline and choices. Do not repeat.",
@@ -233,9 +242,10 @@ def _field(action, position, name):
         prop.update(minimum=1, maximum=1000 if name == "history" else 100)
     if key in {"topic", "topic_id", "message_id", "reply_to_message_id"}:
         prop["minimum"] = 1
-        if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results"}:
+        if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results",
+                    "draft", "save-draft", "clear-draft"}:
             prop["maximum"] = 2147483647
-    if key in {"plan_id", "execute"}:
+    if key in {"plan_id", "execute", "replace_version"}:
         prop["pattern"] = "^[0-9a-f]{32}$"
     if key == "text":
         prop.update(minLength=1, maxLength=4096, pattern=r"\S")
@@ -265,7 +275,7 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name == "draft") and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
@@ -340,7 +350,7 @@ def schema(root, name):
         describe(inputs)
     if name in WRITES:
         inputs["allOf"] = [_either("dry_run", "execute")]
-        if name == "send":
+        if name in ("send", "save-draft"):
             inputs["allOf"].append(_either("text", "text_stdin"))
     extra = {}
     if name == "history":

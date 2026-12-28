@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from .refs import inspect_message
+from ..operations.drafts import draft
 from ..operations.polls import results as poll_results
 from ..operations.permissions import members, permissions, profile
 from ..operations.changes import changes
@@ -82,6 +83,8 @@ INBOX = PAGE + (
 )
 
 OPERATIONS = {
+    "draft": Operation("read one unsent Telegram draft; specify the exact topic for forums",
+                       draft, CHAT + TOPIC, "draft_snapshot", "draft @example --topic 7", views=False),
     "poll_results": Operation("read poll totals and ordered vote counts without voter identities or voting",
                               poll_results, MESSAGE, "poll_snapshot", "poll-results @example 85", views=False),
     "members": Operation("page visible group or channel members; check visibility and partial before drawing conclusions",

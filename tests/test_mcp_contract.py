@@ -21,6 +21,29 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_private_draft_contract(self):
+        from tgharness.mcp_server import Bridge
+        from jsonschema import Draft202012Validator as Validator
+        names = {"tg_draft", "tg_save_draft", "tg_clear_draft"}
+        for mode in ("off", "preview", "reviewed"):
+            default = Bridge(["work:*"], mode)
+            self.assertFalse(names & default.tools.keys())
+            self.assertNotIn("draft", default.batch_reads)
+            enabled = Bridge(["work:73"], mode, drafts=True)
+            self.assertEqual(names & enabled.tools.keys(), {"tg_draft"} if mode == "off" else names)
+            self.assertTrue(enabled.tools["tg_draft"].annotations.read_only_hint)
+            if mode == "off":
+                continue
+            for name in names - {"tg_draft"}:
+                tool = enabled.tools[name]
+                self.assertTrue(tool.annotations.destructive_hint)
+                self.assertEqual("execute" in tool.input_schema["properties"], mode == "reviewed")
+            check = Validator(enabled.tools["tg_save_draft"].input_schema)
+            args = dict(account="work", chat_id="73", text="hello")
+            self.assertTrue(check.is_valid(args))
+            for change in (dict(text=" "), dict(text_stdin=True), dict(topic=0), dict(replace_version="x")):
+                self.assertFalse(check.is_valid({**args, **change}))
+
     def test_schemas_and_annotations(self):
         from jsonschema import Draft202012Validator as Validator
         from tgharness.mcp_server import Bridge

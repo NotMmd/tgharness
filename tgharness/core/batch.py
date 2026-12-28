@@ -84,7 +84,7 @@ def contracts():
             fields["view"] = {"type": "string", "enum": ["brief", "detail"]}
         if op in ADDRESS_OPS:
             fields["ref"] = {"type": "string", "maxLength": 160}
-        result[op] = fields, set(spec["required"])
+        result[op] = fields, set(spec["required"]) - {"account"}  # inherited from the enclosing batch
     return result
 
 

@@ -92,7 +92,7 @@ async def prepare(cfg, app, name, args):
     # Links are read locators, never a destination for a reviewed action.
     if isinstance(target, str) and any(c in target for c in "/:?#\\"):
         raise invalid()
-    if operation not in {"close_poll", "send_poll", "forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
+    if operation not in {"save_draft", "clear_draft", "close_poll", "send_poll", "forward_message", "copy_message", "edit_message", "delete_message", "react", "send", "upload", "send_rich", "send_media", "send_album"}:
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
@@ -118,7 +118,8 @@ async def prepare(cfg, app, name, args):
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
-    if topic is not None:
+    # Draft snapshots already validate the raw topic and its state in the same RPC.
+    if topic is not None and operation not in ("save_draft", "clear_draft"):
         if not getattr(chat, "is_forum", False):
             raise invalid()
         forum = await app.get_forum_topic(chat.id, topic)
@@ -135,6 +136,9 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if operation in ("save_draft", "clear_draft"):
+        from ..operations import drafts
+        return await drafts.prepare(app, effect, args, chat)
     if operation in ("send_poll", "close_poll"):
         from ..operations import polls
         return await polls.prepare(app, effect, args, chat)

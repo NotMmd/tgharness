@@ -82,6 +82,23 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Unsent drafts
+
+```bash
+# Inspect one slot. Forums require an explicit topic; omit --topic in ordinary chats.
+tgharness --agent --json --account work draft @example --topic 7
+# Preview creating a draft only if the slot is empty. Supply the text on stdin.
+tgharness --agent --json --account work save-draft @person --text-stdin --dry-run < note.txt
+# Replace only the exact version read above, after permission to overwrite it.
+tgharness --agent --json --account work save-draft @example --topic 7 --replace-version VERSION --text-stdin --dry-run < note.txt
+# Review clearing just this topic, not other drafts.
+tgharness --agent --json --account work clear-draft @example --topic 7 --dry-run
+```
+
+Saving syncs private text to the account's Telegram clients. It does **not** send a message, type in the chat or schedule delivery. Prefer stdin for private or multiline text (1–4096 characters). Keep the preview private: it includes the previous and proposed text. Only execute the identical action after separate local approval, replacing `--dry-run` with `--execute PLAN_ID` once.
+
+Read `exists` and `editable` first. Don't treat a missing dialog as empty. The harness leaves formatted, reply, media and rich drafts alone. No automatic retry or merge. A changed snapshot stops the write, including a final comparison after local approval is consumed. Telegram's `SaveDraft` has no conditional version parameter: a simultaneous edit on another device can still race this check. Check the receipt and re-read the slot if uncertain.
+
 ## Regular polls
 
 ```bash

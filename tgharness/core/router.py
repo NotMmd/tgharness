@@ -2,6 +2,7 @@ import asyncio
 import json
 import time
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from .accounts import AccountPool, account_identity
@@ -73,6 +74,12 @@ def _batch_envelope(
     }
 
 
+@dataclass
+class _PendingRead:
+    task: asyncio.Task
+    subscribers: int = 0
+
+
 async def _dispatch_one(pool, account, command, args, *, request_id):
     # Never coalesce writes, downloads, direct sessions, or different grants/views.
     if not pool.persistent or command not in {"history", "context", "get_messages", "get_chat", "mcp_read"}:
@@ -81,17 +88,26 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
     if not hasattr(pool, "pending_reads"):
         pool.pending_reads = {}
     pending = pool.pending_reads
-    task = pending.get(key)
-    if task is not None and not task.done():
-        result = await asyncio.shield(task)
+    read = pending.get(key)
+    coalesced = read is not None and not read.task.done()
+    if not coalesced:
+        read = _PendingRead(asyncio.create_task(_perform(pool, account, command, args, request_id=request_id)))
+        pending[key] = read
+    read.subscribers += 1
+    try:
+        result = await asyncio.shield(read.task)
+    finally:
+        read.subscribers -= 1
+        if not read.subscribers:
+            # Detach before draining: a new request must not join a dying read.
+            if pending.get(key) is read:
+                del pending[key]
+            if not read.task.done():
+                read.task.cancel()
+                await asyncio.gather(read.task, return_exceptions=True)
+    if coalesced:
         return {**result, "meta": {**result["meta"], "request_id": request_id, "coalesced": True}}
-    task = asyncio.create_task(_perform(pool, account, command, args, request_id=request_id))
-    pending[key] = task
-    def discard(completed):
-        if pending.get(key) is completed:
-            pending.pop(key)
-    task.add_done_callback(discard)
-    return await asyncio.shield(task)
+    return result
 
 
 async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None):

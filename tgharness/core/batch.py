@@ -161,7 +161,14 @@ class SharedClient:
         if self.task is not None:
             if not self.task.done():
                 self.task.cancel()
-            await asyncio.gather(self.task, return_exceptions=True)
+            # A disconnect can race the last item's timeout while startup is
+            # already unwinding. Don't cancel the client's disconnect midway.
+            drain = asyncio.gather(self.task, return_exceptions=True)
+            try:
+                await asyncio.shield(drain)
+            except asyncio.CancelledError:
+                await drain
+                raise
 
 
 async def run(pool, account, command, args, rid, perform):
@@ -221,7 +228,12 @@ async def run(pool, account, command, args, rid, perform):
         return result
 
     try:
-        results = await asyncio.gather(*(one(row) for row in rows))
+        # A cancelled gather normally returns as soon as the first child exits.
+        # Drain every lease before finishing the shared connection attempt.
+        results = await asyncio.gather(*(one(row) for row in rows), return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
     finally:
         await connection.finish()
     failures = sum(not item["ok"] for item in results)

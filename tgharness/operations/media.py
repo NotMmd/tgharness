@@ -1,13 +1,15 @@
 """Visible album members and size-verified, no-clobber local downloads."""
+import asyncio
 import hashlib
 import os
-from contextlib import nullcontext
+from contextlib import aclosing, nullcontext
 import re
 import tempfile
 from pathlib import Path
 
 from ..core.config import config
 from ..core.errors import HarnessError
+from ..core.progress import reporter
 from ..core.views import DETAIL, present, project, sid, topic
 from ..core.refs import target as resolve_target
 from .pages import message_page
@@ -105,6 +107,22 @@ def _incomplete():
                         "Check media-info and retry only after verifying the source.")
 
 
+async def _fetch_asset(app, file_id, size):
+    """Read a bounded emoji or preview input; only count accepted stream chunks."""
+    data = bytearray()
+    report = reporter.get()
+    async with aclosing(app.stream_media(file_id)) as stream:
+        async for chunk in stream:
+            if not chunk or len(data) + len(chunk) > size:
+                raise _incomplete()
+            data.extend(chunk)
+            if report is not None:
+                await report(len(chunk))
+    if len(data) != size:
+        raise _incomplete()
+    return data
+
+
 async def _stage(app, msg, path, size, cache=None, key=None, prefix=None):
     written = 0
     h = hashlib.sha256() if key else None
@@ -119,6 +137,7 @@ async def _stage(app, msg, path, size, cache=None, key=None, prefix=None):
             h = await digest(source, written, out)
             if h.hexdigest() != expected or out.tell() != written:
                 raise _incomplete()
+        report = reporter.get()
         start = written
         stream = app.stream_media(msg, offset=start // CHUNK) if start else app.stream_media(msg)
         try:
@@ -133,10 +152,17 @@ async def _stage(app, msg, path, size, cache=None, key=None, prefix=None):
                     h.update(block)
                 if can_resume and written < size and len(block) != CHUNK:
                     can_resume = False
+                if report is not None:
+                    await report(len(block))
+        except asyncio.CancelledError:
+            # A cancelled request must not replace a verified resume prefix.
+            can_resume = False
+            await stream.aclose()
+            raise
         finally:
             if can_resume and start < written < size and written % CHUNK == 0:
                 out.flush()
-                await cache.put(key, path, written, h.hexdigest(), "part")
+                await cache.put_many([(key, path, written, h.hexdigest())], "part")
     if written != size or path.stat().st_size != size:
         raise _incomplete()
     return (h.hexdigest() if key else None), start
@@ -242,8 +268,8 @@ async def _save(app, chat, messages, args, account, owner):
                 receipt.update(cache="resumed" if start else "miss", sha256=checksum, transferred_bytes=size - start)
         if stores:
             await _recheck(app, args, account, owner, jobs)
-            for key, (path, checksum) in stores.items():
-                await cache.put(key, path, path.stat().st_size, checksum)
+            await cache.put_many((key, path, path.stat().st_size, checksum)
+                                 for key, (path, checksum) in stores.items())
         published = []
         try:
             for _, dst, *_ in pending:

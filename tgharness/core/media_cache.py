@@ -107,11 +107,13 @@ class Cache:
                     entries=len(entries), bytes=sum(row[2] for row in entries),
                     partials=sum(row[1].suffix == ".part" for row in entries), removed=removed)
 
-    def prune(self, reserve=0, discard=None, purge=False):
+    def prune(self, reserve=0, discard=None, purge=False, staging=()):
         cap = self.cap or 512 * CHUNK  # disabling new writes is not an implicit purge
         now = time.time()
         entries = []
         for path in self.root.iterdir():
+            if path in staging:
+                continue
             match = ENTRY.fullmatch(path.name)
             if not match and not re.fullmatch(r"\.stage-[a-z0-9_]{8}", path.name):
                 continue
@@ -142,17 +144,24 @@ class Cache:
             path.unlink()
         return None
 
-    async def put(self, key, path, size, checksum, suffix="full"):
-        self.prune(reserve=size, discard=key)
-        with tempfile.NamedTemporaryFile(dir=self.root, prefix=".stage-", delete=False) as out:
-            temp = Path(out.name)
-            try:
-                actual = await digest(path, size, out)
-                out.flush()
-                if out.tell() != size or actual.hexdigest() != checksum:
-                    raise HarnessError("INTEGRITY_ERROR", "Staged file changed.", "Check local storage.")
+    async def put_many(self, entries, suffix="full"):
+        # Finish every cancellable copy before evicting anything, including
+        # a verified prefix for an earlier member of the same album.
+        staging = {}
+        try:
+            for key, path, size, checksum in entries:
+                with tempfile.NamedTemporaryFile(dir=self.root, prefix=".stage-", delete=False) as out:
+                    temp = Path(out.name)
+                    staging[temp] = key, size, checksum
+                    actual = await digest(path, size, out)
+                    out.flush()
+                    if out.tell() != size or actual.hexdigest() != checksum:
+                        raise HarnessError("INTEGRITY_ERROR", "Staged file changed.", "Check local storage.")
+            for temp, (key, size, checksum) in staging.items():
+                self.prune(reserve=size, discard=key, staging=staging)
                 os.replace(temp, self.root / f"{key}.{checksum}.{suffix}")
-            finally:
+        finally:
+            for temp in staging:
                 temp.unlink(missing_ok=True)
 
 

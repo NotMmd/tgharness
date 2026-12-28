@@ -7,7 +7,7 @@ from ..core.config import config
 from ..core.errors import HarnessError
 from ..core.refs import target
 from ..core.rich import add_rich
-from .media import _collision, _incomplete, protected, save_asset
+from .media import _collision, _fetch_asset, protected, save_asset
 from .threads import reference
 
 MAX_PREVIEW = 256 * 1024
@@ -102,13 +102,7 @@ async def download(app, command, args, account):
     file_id, size, thumb = _asset(doc, original)
     if not 0 < size <= min(budget, MAX_ORIGINAL if original else MAX_PREVIEW):
         raise HarnessError("SIZE_LIMIT", "Emoji exceeds the file budget.", "Check the size limit.")
-    data = bytearray()
-    async for chunk in app.stream_media(file_id):
-        if not chunk or len(data) + len(chunk) > size:
-            raise _incomplete()
-        data.extend(chunk)
-    if len(data) != size:
-        raise _incomplete()
+    data = await _fetch_asset(app, file_id, size)
     mime = doc.mime_type
     if not original:
         if data.startswith(b"RIFF") and data[8:12] == b"WEBP":

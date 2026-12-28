@@ -11,7 +11,7 @@ from ..core.config import config
 from ..core.errors import HarnessError
 from ..core.refs import format_ref, target
 from ..core.views import topic
-from .media import _collision, _incomplete, _members, protected, save_asset
+from .media import _collision, _fetch_asset, _members, protected, save_asset
 
 MAX_INPUT = 8 * 1024**2
 
@@ -57,17 +57,6 @@ def _select(msg, allow):
     return None, None
 
 
-async def _fetch(app, asset):
-    data = bytearray()
-    async for chunk in app.stream_media(asset.file_id):
-        if not chunk or len(data) + len(chunk) > asset.file_size:
-            raise _incomplete()
-        data.extend(chunk)
-    if len(data) != asset.file_size:
-        raise _incomplete()
-    return data
-
-
 async def _render(parts, motion=None):
     header = json.dumps([list(map(len, parts)), motion]).encode() + b"\n"
     pipe = asyncio.subprocess.PIPE
@@ -82,6 +71,9 @@ async def _render(parts, motion=None):
                 process.kill()
             except ProcessLookupError:
                 pass
+            # A cancelled communicate() may leave pipe reads paused. Waiting
+            # for exit before draining that pipe can hang even after kill().
+            await process.stdout.read()
             await process.wait()
     if process.returncode or not out or len(out) > 256 * 1024 + 512:
         raise HarnessError("PREVIEW_FAILED", "Preview worker stopped.", "Verify decoder dependencies and input limits.")
@@ -94,7 +86,7 @@ async def _render(parts, motion=None):
 
 
 async def _build(app, assets, motion):
-    parts = [await _fetch(app, asset) if asset else b"" for asset in assets]
+    parts = [await _fetch_asset(app, asset.file_id, asset.file_size) if asset else b"" for asset in assets]
     return await _render(parts, motion)
 
 

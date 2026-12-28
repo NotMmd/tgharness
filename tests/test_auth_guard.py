@@ -1,0 +1,128 @@
+import unittest
+from contextlib import redirect_stdout
+from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from pyrogram.errors import SessionPasswordNeeded
+
+from tgharness.core import auth
+from tgharness.core.errors import HarnessError
+
+
+class AuthGuardTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "config.yaml"
+        self.data = Path(directory.name) / "data"
+        self.tty = SimpleNamespace(isatty=lambda: True)
+
+    async def test_no_terminal_stops_before_config_prompt_or_client(self):
+        closed = StringIO()
+        closed.close()
+        for stream in (StringIO(), None, closed):
+            with self.subTest(stream=stream), patch.object(auth.sys, "stdin", stream), \
+                 patch.object(auth, "Config") as config, patch.object(auth, "get_client") as client, \
+                 patch.object(auth, "_prompt") as prompt, patch.object(auth.getpass, "getpass") as secret, \
+                 patch.object(auth, "write_config") as write, redirect_stdout(StringIO()) as output:
+                with self.assertRaises(HarnessError) as setup:
+                    auth.setup_interactive(api_id=1, api_hash="synthetic", workdir=self.data, config_path=self.path)
+                with self.assertRaises(HarnessError) as login:
+                    await auth.login_interactive()
+                self.assertEqual(setup.exception.code, "LOCAL_TERMINAL_REQUIRED")
+                self.assertEqual(login.exception.code, "LOCAL_TERMINAL_REQUIRED")
+                for call in (config, client, prompt, secret, write):
+                    call.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+
+    async def test_multiple_accounts_require_an_explicit_login_even_with_one_enabled(self):
+        self.path.write_text("telegram: {default_account: home, accounts: {home: {}, work: {enabled: false}}}")
+        cfg = auth.Config(self.path)
+        app = AsyncMock()
+        app.connect.return_value = True
+        app.get_me.return_value = SimpleNamespace(id=11)
+        with patch.object(auth.sys, "stdin", self.tty), patch.object(auth, "get_client", return_value=app) as client, \
+             redirect_stdout(StringIO()) as output:
+            for alias in (None, "", "  "):
+                with self.subTest(alias=alias):
+                    with self.assertRaises(HarnessError) as caught:
+                        await auth.login_interactive(cfg=cfg, account=alias)
+                    self.assertEqual(caught.exception.code, "ACCOUNT_REQUIRED")
+            client.assert_not_called()
+            self.assertEqual(output.getvalue(), "")
+            user = await auth.login_interactive(cfg=cfg, account="work")
+            client.assert_called_once_with(cfg=cfg, account="work", allow_disabled=True)
+            self.assertEqual(user.id, 11)
+            app.disconnect.assert_awaited_once()
+
+    def test_write_config_refuses_ambiguous_or_invalid_defaults_without_writes(self):
+        for settings, code in (
+            ("accounts: {home: {}, work: {}}", "ACCOUNT_REQUIRED"),
+            ("accounts: {home: {}, work: {}}, default_account: unknown", "INVALID_CONFIG"),
+            ("accounts: {home: {}}, default_account: unknown", "INVALID_CONFIG"),
+            ("accounts: {home: {}}, default_account: []", "INVALID_CONFIG"),
+            ("accounts: {home: {}}, default_account: ''", "INVALID_CONFIG"),
+            ("default_account: 'invalid alias'", "INVALID_CONFIG"),
+            ("accounts: [home, work]", "INVALID_CONFIG"),
+        ):
+            with self.subTest(settings=settings):
+                original = f"telegram: {{{settings}}}"
+                self.path.write_text(original)
+                with self.assertRaises(HarnessError) as caught:
+                    auth.write_config(api_id=1, api_hash="synthetic", config_path=self.path, workdir=self.data)
+                self.assertEqual(caught.exception.code, code)
+                self.assertEqual(self.path.read_text(), original)
+                self.assertFalse(self.data.exists())
+
+    def test_setup_keeps_single_account_or_valid_multi_account_default(self):
+        for settings, expected in (
+            ("session_name: legacy", "default"),
+            ("accounts: {home: {session_name: legacy}}", "home"),
+            ("accounts: {home: {}, work: {session_name: legacy}}, default_account: work", "work"),
+        ):
+            with self.subTest(settings=settings), patch.object(auth.sys, "stdin", self.tty), redirect_stdout(StringIO()):
+                self.path.write_text(f"telegram: {{{settings}}}")
+                cfg = auth.setup_interactive(api_id=1, api_hash="synthetic", config_path=self.path, workdir=self.data)
+                self.assertEqual(cfg.default_account, expected)
+                self.assertEqual(cfg.session_name, "legacy")
+                self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_write_config_does_not_ignore_unknown_requested_default(self):
+        for original, requested in (("telegram: {accounts: {home: {}}}", "unknown"),
+                                    ("telegram: {default_account: home}", "bad alias")):
+            with self.subTest(requested=requested):
+                self.path.write_text(original)
+                with self.assertRaises(HarnessError) as caught:
+                    auth.write_config(api_id=1, api_hash="synthetic", config_path=self.path, workdir=self.data,
+                                      default_account=requested)
+                self.assertEqual(caught.exception.code, "INVALID_CONFIG")
+                self.assertEqual(self.path.read_text(), original)
+
+    async def test_login_needs_a_positive_integer_identity_before_reporting_success(self):
+        self.path.write_text("telegram: {session_name: legacy}")
+        cfg = auth.Config(self.path)
+        for method in ("get_me", "sign_in", "check_password"):
+            app = AsyncMock()
+            app.connect.return_value = method == "get_me"
+            app.send_code.return_value = SimpleNamespace(phone_code_hash="stub")
+            if method == "check_password":
+                app.sign_in.side_effect = SessionPasswordNeeded()
+            for user_id in (None, False, True, 0, -1, 2.5, "42", 42):
+                with self.subTest(method=method, user_id=user_id):
+                    app.reset_mock()
+                    user = SimpleNamespace(id=user_id) if user_id is not None else None
+                    getattr(app, method).return_value = user
+                    with patch.object(auth.sys, "stdin", self.tty), patch.object(auth, "get_client", return_value=app), \
+                         patch.object(auth.getpass, "getpass", return_value="stub"), redirect_stdout(StringIO()) as out:
+                        if user_id == 42:
+                            self.assertIs(await auth.login_interactive(cfg=cfg, phone="stub"), user)
+                            self.assertIn("logged in as", out.getvalue().lower())
+                        else:
+                            with self.assertRaises(HarnessError) as caught:
+                                await auth.login_interactive(cfg=cfg, phone="stub")
+                            self.assertEqual(caught.exception.code, "IDENTITY_UNAVAILABLE")
+                            self.assertNotIn("logged in", out.getvalue().lower())
+                    app.disconnect.assert_awaited_once()

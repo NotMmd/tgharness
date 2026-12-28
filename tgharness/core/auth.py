@@ -11,6 +11,16 @@ from .errors import HarnessError
 from .config import Config, DATA_HOME, DEFAULT_CONFIG_PATH, validate_account_name
 
 
+def _require_terminal() -> None:
+    try:
+        if sys.stdin.isatty() is True:
+            return
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
+    raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive setup and login need a TTY.",
+                       "Run this command in a local terminal.")
+
+
 def _style(text: str, code: str) -> str:
     if not sys.stdout.isatty() or os.environ.get("NO_COLOR"):
         return text
@@ -37,6 +47,35 @@ def _secret(label: str) -> str:
     return getpass.getpass(f"{label}: ").strip()
 
 
+def _setup_default(telegram: dict[str, Any], requested: str | None) -> str:
+    # Inspect the file, not Config.default_account: it may already be a fallback.
+    accounts = telegram.get("accounts")
+    if accounts is not None and not isinstance(accounts, dict):
+        raise HarnessError("INVALID_CONFIG", "Invalid accounts mapping.",
+                           "Check telegram.accounts locally.")
+    if "default_account" in telegram:
+        name = telegram["default_account"]
+    elif accounts and len(accounts) > 1:
+        raise HarnessError("ACCOUNT_REQUIRED", "Setup needs a configured default account.",
+                           "Set telegram.default_account locally before running setup.")
+    elif accounts:
+        name = next(iter(accounts))
+    else:
+        name = requested if requested is not None else "default"
+
+    candidates = (name,) if requested is None else (name, requested)
+    try:
+        for candidate in candidates:
+            if not isinstance(candidate, str) or validate_account_name(candidate) != candidate:
+                raise ValueError
+            if accounts and candidate not in accounts:
+                raise ValueError
+    except ValueError:
+        raise HarnessError("INVALID_CONFIG", "Invalid default account.",
+                           "Check telegram.default_account and the configured accounts locally.") from None
+    return name
+
+
 def write_config(
     *,
     api_id: int,
@@ -44,11 +83,10 @@ def write_config(
     session_name: str = "tgharness",
     workdir: str | Path | None = None,
     config_path: str | Path | None = None,
-    default_account: str = "default",
+    default_account: str | None = None,
 ) -> Path:
     path = Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH
     data_dir = Path(workdir).expanduser() if workdir else DATA_HOME
-    account_name = validate_account_name(default_account)
 
     existing: dict[str, Any] = {}
     if path.exists():
@@ -76,7 +114,9 @@ def write_config(
     )
 
     accounts = telegram.get("accounts")
-    if not isinstance(accounts, dict) or not accounts:
+    account_name = _setup_default(telegram, default_account)
+    telegram["default_account"] = account_name
+    if not accounts:
         accounts = {
             account_name: {
                 "session_name": session_name,
@@ -84,22 +124,16 @@ def write_config(
             }
         }
         telegram["accounts"] = accounts
-        telegram["default_account"] = account_name
-    else:
-        chosen_default = telegram.get("default_account") or next(iter(accounts))
-        if chosen_default not in accounts:
-            chosen_default = next(iter(accounts))
-        telegram["default_account"] = chosen_default
-        if session_name and chosen_default in accounts:
-            entry = accounts[chosen_default]
-            if not isinstance(entry, dict):
-                entry = {}
-                accounts[chosen_default] = entry
-            entry.setdefault("session_name", session_name)
-            entry.setdefault("enabled", True)
+    elif session_name:
+        entry = accounts[account_name]
+        if not isinstance(entry, dict):
+            entry = {}
+            accounts[account_name] = entry
+        entry.setdefault("session_name", session_name)
+        entry.setdefault("enabled", True)
 
     # Kept for compatibility with older tgharness configs/tools.
-    telegram["session_name"] = accounts[telegram["default_account"]].get("session_name", session_name)
+    telegram["session_name"] = accounts[account_name].get("session_name", session_name)
 
     harness = payload.setdefault("harness", {})
     if not isinstance(harness, dict):
@@ -127,6 +161,7 @@ def setup_interactive(
     workdir: str | Path | None = None,
     config_path: str | Path | None = None,
 ) -> Config:
+    _require_terminal()
     path = Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH
     current = Config(path)
     _title("tgharness setup")
@@ -173,18 +208,19 @@ def _sent_code_label(sent: Any) -> str:
     return str(name or value).replace("SentCodeType.", "")
 
 
-def _display_user(user: Any) -> str:
+def _verified_identity(user: Any) -> str:
+    user_id = getattr(user, "id", None)
+    if type(user_id) is not int or user_id <= 0:
+        raise HarnessError("IDENTITY_UNAVAILABLE", "Could not confirm account identity.",
+                           "Inspect the selected account locally before using it.")
     first = getattr(user, "first_name", None) or ""
     last = getattr(user, "last_name", None) or ""
     username = getattr(user, "username", None)
-    user_id = getattr(user, "id", None)
     name = " ".join(part for part in (first, last) if part).strip()
     identity = name or (f"@{username}" if username else "Telegram account")
     if username and name:
         identity += f" (@{username})"
-    if user_id is not None:
-        identity += f" · {user_id}"
-    return identity
+    return f"{identity} · {user_id}"
 
 
 async def login_interactive(
@@ -193,11 +229,13 @@ async def login_interactive(
     phone: str | None = None,
     account: str | None = None,
 ) -> Any:
+    _require_terminal()
     active = cfg or Config()
+    if ((account is None and isinstance(active.accounts, dict) and len(active.accounts) != 1)
+            or (account is not None and not account.strip())):
+        raise HarnessError("ACCOUNT_REQUIRED", "One explicit account is required.",
+                           "Run tgharness account login NAME in a local terminal.")
     account_cfg = active.account(account, allow_disabled=True)
-    if not sys.stdin.isatty():
-        raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive login needs a TTY.",
-                           f"Run tgharness account login {account_cfg.name} in a local terminal.")
     app = get_client(cfg=active, account=account_cfg.name, allow_disabled=True)
     connected = False
     _title(f"Telegram login · {account_cfg.name}")
@@ -206,7 +244,7 @@ async def login_interactive(
         connected = True
         if authorized:
             user = await app.get_me()
-            _ok(f"Already logged in as {_display_user(user)}")
+            _ok(f"Already logged in as {_verified_identity(user)}")
             return user
 
         chosen_phone = phone or _prompt("Phone", "+")
@@ -234,7 +272,7 @@ async def login_interactive(
                 "This number is not ready for user authorization. Create/finish the account in an official Telegram app first."
             )
 
-        _ok(f"Logged in as {_display_user(user)}")
+        _ok(f"Logged in as {_verified_identity(user)}")
         return user
     except (EOFError, KeyboardInterrupt) as exc:
         raise HarnessError("LOGIN_CANCELLED", "Login cancelled.",

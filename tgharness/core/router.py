@@ -139,7 +139,11 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 from ..operations.threads import checked_chat
                 chat_id = None
                 if args.get("chat_id") is not None:
-                    chat_id = (await checked_chat(app, args["chat_id"])).id
+                    chat = await checked_chat(app, args["chat_id"])
+                    chat_id = chat.id
+                    if getattr(chat, "is_banned", False):
+                        hub.invalidate(chat_id)
+                        raise events.denied()
                     events.check_chat(chat_id, args.get("_allowed"))
             elif command == "account_status":
                 result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
@@ -156,16 +160,23 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 meta["local_limit_skipped"] = True
 
             async def publish(data):
-                await emit(envelope(data, request_id=request_id, meta=dict(meta, more=True)))
+                frame = dict(meta, more=True, **data.pop("_watch_meta", {}))
+                await emit(envelope(data, request_id=request_id, meta=frame))
 
             if command == "watch":
-                data = await hub.watch(chat_id, args, seconds, publish if emit else None)
+                data = await hub.watch(chat_id, args, seconds, publish if emit else None, account=account)
+                meta.update(data.pop("_watch_meta", {}))
             else:
                 data = await hub.wait(chat_id, seconds)
             result = envelope(data, request_id=request_id, meta=meta)
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
     error = result.get("error") or {}
+    if command == "watch" and error.get("code") == "EVENT_GAP":
+        result["meta"]["partial"] = True
+        if args.get("consumer") and not any(args.get(k) for k in ("private", "mentions", "files", "replies")):
+            result["meta"]["recovery"] = {"op": "changes", "args": {
+                "chat_id": str(chat_id), "consumer": args["consumer"], "backfill": 20, "limit": 20}}
     delay = result["meta"].get("telegram_wait_seconds")
     if error.get("type") in {"FloodWait", "FloodPremiumWait"}:
         delay = error.get("retry_after")

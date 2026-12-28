@@ -89,7 +89,9 @@ Use the same existing opt-in daemon as `wait`. Example: `tgharness --agent --acc
 - `--chat` takes one numeric ID or @username. Only CLI `--private` (user/bot DMs except Saved Messages) and `--mentions` allow omission; that listens across the selected account. Combine them to narrow scope.
 - Without a type flag, only ordinary new messages match. Select one or more with `--new`, `--edits`, `--reactions`, `--deletes`. Include `--new` explicitly to keep it alongside other types. Both incoming and outgoing messages can match.
 - `--mentions`, `--replies` and `--files` are cumulative content filters for new and edited messages only. Do not combine with reaction or deletion events. Private deletions are unsupported.
-- Without `--limit` or `--timeout`, the stream runs until interrupted. A limit (1–100) ends at that match. A timeout (1–300 seconds total after setup, not per event) ends with a timeout envelope if the limit has not been reached. Ctrl+C exits 130. No replay or delivery guarantee.
+- Without `--limit` or `--timeout`, the stream runs until interrupted. A limit (1–100) ends at that match. A timeout (1–300 seconds total after setup, not per event) ends with a timeout envelope if the limit has not been reached. Ctrl+C exits 130. No replay by default or guarantee of complete delivery.
+- For reconnects, add `--consumer monitor` with `--chat`. Start without a cursor. After processing each event, save `meta.next_cursor` and resume with `--cursor "$cursor"` on the same account, grants, chat, consumer and filters. A timeout also gives a position. Use separate consumer names for concurrent readers (1–48 ASCII letters, digits, `_` or `-`).
+- On `EVENT_GAP`, subscribe afresh without a cursor. If authorized, check `changes CHAT --consumer monitor --backfill 20 --limit 20` separately. This reads **unfiltered** recent history, not all missed events. Deduplicate overlapping messages by ref.
 
 ## Wait for one message
 

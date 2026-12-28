@@ -145,7 +145,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
         inputs["properties"].pop("limit")
         inputs["properties"]["timeout"].update(default=30, description="Seconds to wait after setup (1–300).")
         yield descriptor("watch", "Wait for one matching event in a granted chat, not a stream. Select event types "
-                         "(default new); content filters combine with AND. Timeout is success. No replay.", inputs, "object")
+                         "(default new); content filters combine with AND. Timeout is success. With consumer, save meta.next_cursor after processing; deduplicate by event_id.", inputs, "object")
     saved = any("self" in ids for ids in scope.values())
     folders = manage_folders and any("*" in ids for ids in scope.values())
     for key in READS:
@@ -399,6 +399,8 @@ class Bridge:
                 raise denied()
             if op in {"wait", "watch"} and reply["ok"] and reply["data"].get("chat_id") != str(args["chat_id"]):
                 raise denied()
+            if op == "watch" and "tg_changes" not in self.tools:
+                reply["meta"].pop("recovery", None)
             if op in {"resolve", "batch"} and reply["ok"]:
                 for row in (reply["data"] if op == "batch" else [reply]):
                     if row["ok"] and (op == "resolve" or row["op"] == "resolve"):

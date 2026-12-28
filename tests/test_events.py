@@ -102,3 +102,112 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(error.exception.code, "EVENTS_UNAVAILABLE")
         self.assertFalse(self.hub.watchers)
         self.assertEqual(self.app.add_handler.call_count, self.app.remove_handler.call_count)
+
+    async def test_idle_window_capacity_concurrent_disconnect_and_expiry(self):
+        from unittest.mock import patch
+        from tgharness.core import event_replay as replay
+        args = {"consumer": "one"}
+        with patch.object(replay, "IDLE_SECONDS", 0.05):
+            start = await self.hub.watch(73, args, 0.001, None)
+            offset = start["_watch_meta"]["next_cursor"]
+            tasks = [asyncio.create_task(self.hub.watch(73, {"consumer": str(i)}, 30, None))
+                     for i in range(replay.MAX_STREAMS - 1)]
+            await asyncio.sleep(0)
+            with self.assertRaises(HarnessError) as full:
+                await self.hub.watch(73, {"consumer": "ninth"}, 1, None)
+            self.assertEqual(full.exception.code, "BUSY")
+            for task in tasks:
+                task.cancel()
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            self.assertTrue(all(isinstance(x, asyncio.CancelledError) for x in results))
+            await asyncio.sleep(0.1)
+            self.assertFalse(self.hub.streams or self.hub.watchers or self.hub.handlers)
+            with self.assertRaises(HarnessError) as expired:
+                await self.hub.watch(73, dict(args, cursor=offset), 1, None)
+            self.assertEqual(expired.exception.code, "EVENT_GAP")
+
+    async def test_revoke_active_and_detached_readers(self):
+        from pyrogram.raw import types as r
+        chat = -1001234567890
+        args = {"consumer": "one", "deletes": True}
+        start = await self.hub.watch(chat, args, 0.001, None)
+        offset = start["_watch_meta"]["next_cursor"]
+        await self.hub._raw(self.app, r.UpdateDeleteChannelMessages(
+            channel_id=1234567890, messages=[1], pts=1, pts_count=1), {}, {})
+        ring = next(iter(self.hub.streams.values())).journal
+        self.assertTrue(ring.size)
+        other = asyncio.create_task(self.hub.watch(chat, {"consumer": "two"}, 30, None))
+        await asyncio.sleep(0)
+        for user in (203, 202):
+            await self.hub._raw(self.app, r.UpdateChannelParticipant(
+                channel_id=1234567890, date=1, actor_id=1, user_id=user, qts=1), {}, {})
+            if user == 203:
+                self.assertEqual(len(self.hub.streams), 2)
+        with self.assertRaises(HarnessError) as stopped:
+            await asyncio.wait_for(other, 1)
+        self.assertEqual(stopped.exception.code, "ACCESS_DENIED")
+        self.assertFalse(self.hub.streams or self.hub.handlers or ring.size or ring.rows)
+        with self.assertRaises(HarnessError) as gone:
+            await self.hub.watch(chat, dict(args, cursor=offset), 1, None)
+        self.assertEqual(gone.exception.code, "EVENT_GAP")
+
+    async def test_scope_identity_and_grant_changes(self):
+        args = {"consumer": "bot", "_allowed": ["73", "74"]}
+        row = await self.hub.watch(73, args, 0.001, None, account="work")
+        opts = dict(args, cursor=row["_watch_meta"]["next_cursor"])
+        for chat, alias, kwargs in [(74, "work", opts), (73, "home", opts), (73, "work", dict(opts, _allowed=["73"]))]:
+            with self.assertRaises(HarnessError) as wrong:
+                await self.hub.watch(chat, kwargs, 0.01, None, account=alias)
+            self.assertEqual(wrong.exception.code, "INVALID_CURSOR")
+        self.app.me.id = 303
+        with self.assertRaises(HarnessError) as changed:
+            await self.hub.watch(73, opts, 0.01, None, account="work")
+        self.assertEqual(changed.exception.code, "EVENTS_UNAVAILABLE")
+        self.assertFalse(self.hub.streams)
+
+    async def test_small_large_oversize_and_slow_reader(self):
+        from tgharness.core import event_replay as replay
+        ring = replay.Journal("sample")
+        for i in range(500):
+            ring.append({"id": i})
+        self.assertEqual(len(ring.rows), replay.MAX_ROWS)
+        with self.assertRaises(HarnessError) as behind:
+            await ring.read(0, None, 1, None)
+        self.assertEqual(behind.exception.code, "EVENT_GAP")
+        for i in range(100):
+            ring.append({"text": "آ" * 4096})
+        self.assertEqual(ring.size, sum(map(len, ring.rows)))
+        self.assertLessEqual(ring.size, replay.MAX_BYTES)
+        self.assertLess(len(ring.rows), replay.MAX_ROWS)
+        before = ring.tail
+        ring.append({"text": "x" * replay.MAX_BYTES})
+        self.assertEqual(ring.size, 0)
+        with self.assertRaises(HarnessError) as large:
+            await ring.read(before, None, 1, None)
+        self.assertEqual(large.exception.code, "EVENT_GAP")
+        ring.append({"id": 99})
+
+        async def slow(row):
+            self.assertEqual(row["id"], 99)
+            for i in range(70):
+                ring.append({"id": i})
+
+        with self.assertRaises(HarnessError) as lag:
+            await ring.read(ring.tail - 1, None, 1, slow)
+        self.assertEqual(lag.exception.code, "EVENT_GAP")
+
+    async def test_forbidden_channel_and_duplicate_reader(self):
+        from pyrogram.raw import types as r
+        chat = -1001234567890
+        args = {"consumer": "worker"}
+        active = asyncio.create_task(self.hub.watch(chat, args, 30, None))
+        await asyncio.sleep(0)
+        with self.assertRaises(HarnessError) as busy:
+            await self.hub.watch(chat, args, 0.01, None)
+        self.assertEqual(busy.exception.code, "BUSY")
+        forbidden = r.ChannelForbidden(id=1234567890, access_hash=1, title="private")
+        await self.hub._raw(self.app, r.UpdateChannel(channel_id=forbidden.id), {}, {forbidden.id: forbidden})
+        self.assertFalse(self.hub.streams)
+        with self.assertRaises(HarnessError) as error:
+            await asyncio.wait_for(active, 1)
+        self.assertEqual(error.exception.code, "ACCESS_DENIED")

@@ -32,6 +32,9 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(schema["properties"]["timeout"]["default"], 30)
         self.assertNotIn("limit", schema["properties"])
         valid = bridge.validators["tg_watch"].is_valid
+        self.assertTrue(valid(dict(account="work", chat_id="73", consumer="worker")))
+        self.assertFalse(valid(dict(account="work", chat_id="73", consumer="bad name")))
+        self.assertFalse(valid(dict(account="work", chat_id="73", cursor="w1")))
         self.assertTrue(valid(dict(account="work", chat_id="73", new=True, edits=True, files=True)))
         self.assertFalse(valid(dict(account="work", chat_id="73", files=True, deletes=True)))
         self.assertFalse(valid(dict(account="work", chat_id="73", private=True, deletes=True)))

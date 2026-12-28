@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import select
+import signal
 import subprocess
 import sys
 import unittest
@@ -69,6 +70,31 @@ class Wire(OfflineCase):
         self.assertEqual(result["isError"], not obj["ok"])
         self.assertTrue(result["content"][0]["text"])
         return obj
+
+    def test_resume_and_scoped_backfill(self):
+        self.configure()
+        (self.home / "emit").touch()
+        server = self.start_server(events="work")
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
+        self.open_mcp("--allow", ALLOW, "--events")
+        opts = dict(account="work", chat_id=CHAT, consumer="robot", timeout=3)
+        first = self.tool("watch", **opts)
+        cursor = first["meta"]["next_cursor"]
+        (self.home / "emit").unlink()
+        denied = self.tool("watch", **dict(opts, chat_id="73"), cursor=cursor)
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        replay = self.tool("watch", **opts, cursor=cursor)
+        self.assertEqual(replay["data"]["message"]["id"], "45")
+        self.assertTrue(replay["meta"]["replayed"])
+        self.assertEqual(replay["data"], self.tool("watch", **opts, cursor=cursor)["data"])
+        self.assertEqual(self.tool("watch", **opts, edits=True, cursor=cursor)["error"]["code"], "INVALID_CURSOR")
+        server.send_signal(signal.SIGINT)
+        server.wait(timeout=TIMEOUT)
+        self.start_server(events="work")
+        gap = self.tool("watch", **opts, cursor=cursor)
+        self.assertEqual(gap["error"]["code"], "EVENT_GAP")
+        hint = gap["meta"]["recovery"]
+        self.assertTrue(self.tool(hint["op"], account="work", **hint["args"])["ok"])
 
     def test_watch_bounded_and_scoped(self):
         self.configure()

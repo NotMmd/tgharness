@@ -40,7 +40,7 @@ class Watch(OfflineCase):
         self.assertEqual(rows[0]["data"]["message"]["ref"], f"m1:202:{CHAT}:44")
         self.assertEqual(rows[1]["data"]["message"]["text"], "second\nline")
         self.assertEqual(self.invoke(*ACC, "limits")["data"]["remaining"]["read"], 29)
-        self.assertEqual((self.home / "handlers").read_text().splitlines(), ["office add 1", "office remove 0"])
+        self.assertEqual((self.home / "handlers").read_text().splitlines(), ["office add 1", "office add 2", "office remove 1", "office remove 0"])
 
     def test_message_filters(self):
         (self.home / "watch-events").touch()

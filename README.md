@@ -260,6 +260,18 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Resume a watch
+
+On the existing daemon with `serve --events work`, opt in for **one chat**:
+
+```sh
+tgharness --agent --account work watch --chat @example --consumer monitor --timeout 60
+# Save meta.next_cursor after processing each line. On reconnect:
+tgharness --agent --account work watch --chat @example --consumer monitor --cursor "$cursor" --timeout 60
+```
+
+Without a cursor you start now. A named watch buffers matching events in daemon RAM for up to 120 seconds after detaching. Plain `watch` and `wait` keep no replay window. Deduplicate retries by `data.event_id`, not message ID: edits can refer to the same message. If the window is lost, expect `EVENT_GAP`, not silent catch-up. See [limits and recovery](skills/telegram-harness/references/JSON_PROTOCOL.md#watch-events).
+
 ## Stream live events
 
 With `serve --events work` on the existing session owner, `watch` keeps **one** subscription open. Each matching update prints one compact JSON envelope immediately, even with pretty output enabled. One setup read, no history loop. Stop with Ctrl+C or bound the stream:

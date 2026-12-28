@@ -74,7 +74,8 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
-    "watch": ("watch --chat @example --new --edits --timeout 1 --limit 3",),
+    "watch": ("watch --chat @example --new --edits --timeout 1 --limit 3",
+              "watch --chat @example --consumer monitor --timeout 1 --limit 1"),
     "wait": ("wait --chat @example --timeout 1",),
     "schedule": ("schedule 73 --text-stdin --at TOMORROW --dry-run",),
     "reschedule": ("reschedule 73 99 --at TOMORROW --dry-run",),
@@ -148,7 +149,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
-    "watch": "Needs serve --events ACCOUNT. Use --chat; only explicit --mentions or --private may span chats. No replay.",
+    "watch": "Needs serve --events ACCOUNT. Use --chat; only explicit --mentions or --private may span chats. Replay requires one chat and consumer.",
     "wait": "Needs serve --events ACCOUNT. No history polling or replay; use changes to check gaps.",
     "schedule": "Use an explicit topic in forums. A verified scheduled_id is not a delivery ID.",
     "reschedule": "Use the id from history --scheduled. Check the original text and both times.",
@@ -324,6 +325,10 @@ def schema(root, name):
     if name in ("wait", "watch"):
         props["timeout"].update(minimum=1, maximum=300)
     if name == "watch":
+        props["consumer"].update(pattern="^[A-Za-z0-9_-]{1,48}$", maxLength=48)
+        props["cursor"].update(minLength=1, maxLength=80)
+        inputs["dependentRequired"] = {"consumer": ["chat_id"], "cursor": ["consumer"]}
+
         def enabled(key):
             return {"required": [key], "properties": {key: {"const": True}}}
         inputs["anyOf"] = [{"required": ["chat_id"]}, enabled("mentions"), enabled("private")]

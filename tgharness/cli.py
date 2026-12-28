@@ -186,6 +186,8 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument("--reactions", action="store_true", help="Reaction updates; no actor identities.")
     watch.add_argument("--deletes", action="store_true", help="Deletions explicitly attributed to this channel or supergroup.")
     watch.add_argument("--edits", action="store_true", help="Edited messages.")
+    watch.add_argument("--consumer", help="With --chat, buffer matches in RAM for 120s after disconnect. Omit cursor to start now.")
+    watch.add_argument("--cursor", help="Resume after this consumer's last processed meta.next_cursor.")
     watch.add_argument("--timeout", type=int, help="Stop after 1–300 seconds; default: no deadline.")
     watch.add_argument("--limit", type=int, help="Stop after 1–100 matches; default: continuous.")
     wait = sub.add_parser("wait", help="wait for one new message on the existing event daemon")
@@ -462,6 +464,10 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if command == "watch":
+        for key in ("consumer", "cursor"):
+            if raw.get(key) is None:
+                raw.pop(key, None)
     if command == "send" and not raw.get("custom_emoji"):
         raw.pop("custom_emoji", None)
     if command == "context" and not raw.get("bundle"):

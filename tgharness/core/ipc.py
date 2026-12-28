@@ -30,6 +30,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
+RESUME_PREFIX = "scoped.events.v3."
 WATCH_PREFIX = "scoped.events.v2."
 EVENTS_PREFIX = "scoped.events.v1."
 FOLDERS_PREFIX = "scoped.folders.v1."
@@ -172,7 +173,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
+            for prefix in (RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
@@ -308,7 +309,7 @@ async def send_ipc_command(
         if command == "wait":
             prefix = EVENTS_PREFIX
         if command == "watch":
-            prefix = WATCH_PREFIX
+            prefix = RESUME_PREFIX if {"consumer", "cursor"}.intersection(args or {}) else WATCH_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
@@ -341,6 +342,7 @@ async def send_ipc_command(
         except (OSError, asyncio.TimeoutError, ValueError):
             if command in {"wait", "watch"}:
                 raise HarnessError("EVENT_STREAM_LOST", "Lost the event connection.",
+                                   "Resume with the last processed watch cursor." if (args or {}).get("consumer") else
                                    "Check the daemon and use history or changes for any gap.") from None
             raise unknown_outcome() from None
         if wire_name != command and response["meta"].get("operation") == wire_name:

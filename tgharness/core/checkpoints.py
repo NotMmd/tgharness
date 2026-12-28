@@ -10,6 +10,9 @@ import time
 from .errors import HarnessError
 
 
+CONSUMER = r"[A-Za-z0-9_-]{1,48}"
+
+
 def digest(*parts):
     return hashlib.sha256(json.dumps(parts, separators=(",", ":")).encode()).hexdigest()[:32]
 

@@ -1,9 +1,12 @@
 """Scoped live message subscriptions, local to an opted-in daemon account."""
 import asyncio
 import re
+import secrets
 
+from . import event_replay as replay
+from .checkpoints import CONSUMER, digest
 from .errors import HarnessError
-from .mcp_scope import check_chat
+from .mcp_scope import check_chat, denied
 from .refs import format_ref
 from .views import BRIEF, project, topic
 
@@ -29,7 +32,11 @@ _FILES = {"audio", "document", "photo", "sticker", "video", "animation", "voice"
 
 def validate_watch(args, *, streaming):
     limit, seconds = args.get("limit"), args.get("timeout")
-    if (args.keys() - _FLAGS - {"chat_id", "timeout", "limit", "_allowed"}
+    if "cursor" in args or "consumer" in args:
+        if (args.get("chat_id") is None or not isinstance(args.get("consumer"), str)
+                or not re.fullmatch(CONSUMER, args["consumer"]) or not isinstance(args.get("cursor", ""), str)):
+            raise HarnessError("INVALID_ARGUMENT", "Invalid watch scope.", "Use --chat and --consumer NAME for replay.")
+    if (args.keys() - _FLAGS - {"chat_id", "timeout", "limit", "_allowed", "consumer", "cursor"}
             or any(type(args[k]) is not bool for k in _FLAGS & args.keys())
             or (seconds is not None and (type(seconds) is not int or not 1 <= seconds <= 300))
             or (limit is not None and (not streaming or type(limit) is not int or not 1 <= limit <= 100))):
@@ -81,9 +88,10 @@ def _reaction_counts(update):
 
 class Subscription:
     def __init__(self, chat_id, args, limit):
+        self.journal = None
         self.remaining = limit
         self.chat_id = chat_id
-        self.args = args
+        self.args = {k: args[k] for k in (_FLAGS | {"limit"}) & args.keys()}
         self.kinds = {kind for kind in _KINDS if args.get(kind)} or {"new"}
         self.queue = asyncio.Queue(maxsize=32)
         self.overflow = False
@@ -93,7 +101,10 @@ class Subscription:
                 and (not self.args.get("private") or private))
 
     def push(self, data):
-        if data is not None and self.remaining is not None:
+        if self.journal:
+            self.journal.append(data)
+            return
+        if self.remaining is not None:
             if not self.remaining:
                 return
             self.remaining -= 1
@@ -109,8 +120,8 @@ class Subscription:
                 raise HarnessError("EVENT_GAP", "The live reader fell behind.",
                                    "Use changes or history to check for missed messages.")
             data = await self.queue.get()
-            if data is None:
-                raise unavailable()
+            if isinstance(data, HarnessError):
+                raise data
             count += 1
             if emit is None or count == self.args.get("limit"):
                 return data
@@ -126,17 +137,32 @@ class EventHub:
     """Shared handlers per account. Bounded queues, no per-event tasks."""
     def __init__(self, app):
         self.app = app
+        self.owner = app.me.id
+        self.streams = {}
         self.listeners = {}
         self.watchers = set()
         self.handlers = {}
         self.closed = False
+
+    def _connected(self):
+        if self.closed:
+            return False
+        if getattr(getattr(self.app, "me", None), "id", None) != self.owner:
+            self.close()
+            return False
+        if not getattr(self.app, "is_connected", True):
+            for sub in tuple(self.watchers):
+                self._drop(sub, unavailable())
+            self._sync_handlers()
+            return False
+        return True
 
     async def _edit(self, client, msg):
         await self._deliver(client, msg, kind="edits")
 
     async def _deliver(self, client, msg, *, kind="new"):
         chat_id = getattr(getattr(msg, "chat", None), "id", None)
-        if (client is not self.app or self.closed or type(chat_id) is not int
+        if (client is not self.app or not self._connected() or type(chat_id) is not int
                 or type(msg.id) is not int or msg.id <= 0
                 or any(getattr(msg, key, None) for key in ("scheduled", "empty", "service",
                                                           "guest_query_id", "business_connection_id"))):
@@ -157,6 +183,7 @@ class EventHub:
         reply = _parent(raw)
         file = bool(msg.media and msg.media.name.lower() in _FILES)
         data = _message(self.app.me.id, chat_id, msg)
+        data["event_id"] = secrets.token_hex(12)
         data["status"] = "edit" if kind == "edits" else "message"
         if not reply:
             data["message"].pop("reply_to", None)
@@ -170,7 +197,27 @@ class EventHub:
     async def _raw(self, client, update, users, chats):
         from pyrogram import utils
         from pyrogram.raw import types as r
-        if client is not self.app or self.closed:
+        if client is not self.app or not self._connected():
+            return
+        if isinstance(update, (r.UpdateChannel, r.UpdateChat)):
+            for chat in (chats or {}).values():
+                if isinstance(chat, r.ChannelForbidden):
+                    self.invalidate(utils.get_peer_id(r.PeerChannel(channel_id=chat.id)))
+                elif isinstance(chat, r.ChatForbidden):
+                    self.invalidate(utils.get_peer_id(r.PeerChat(chat_id=chat.id)))
+            return
+        if isinstance(update, (r.UpdateChannelParticipant, r.UpdateChatParticipant,
+                               r.UpdateChatParticipantAdmin, r.UpdateChatParticipantDelete)):
+            if update.user_id == self.owner:
+                peer = (r.PeerChannel(channel_id=update.channel_id) if isinstance(update, r.UpdateChannelParticipant)
+                        else r.PeerChat(chat_id=update.chat_id))
+                self.invalidate(utils.get_peer_id(peer))
+            return
+        if isinstance(update, r.UpdateChatDefaultBannedRights):
+            self.invalidate(utils.get_peer_id(update.peer))
+            return
+        if isinstance(update, r.UpdateChannelTooLong):
+            self.invalidate(utils.get_peer_id(r.PeerChannel(channel_id=update.channel_id)), replay.gap())
             return
         if isinstance(update, r.UpdateDeleteChannelMessages):
             if update.channel_id <= 0:
@@ -196,7 +243,7 @@ class EventHub:
         for mid in ids:
             if type(mid) is not int or not 0 < mid < 2**31:
                 continue
-            data = {"status": "reaction" if kind == "reactions" else "delete",
+            data = {"event_id": secrets.token_hex(12), "status": "reaction" if kind == "reactions" else "delete",
                     "chat_id": str(chat_id), "message_id": str(mid),
                     "ref": format_ref(self.app.me.id, chat_id, mid, None), **details}
             for sub in targets:
@@ -210,7 +257,7 @@ class EventHub:
         for offset, active, cls, callback in (
             (0, "new" in needed, MessageHandler, self._deliver),
             (1, "edits" in needed, EditedMessageHandler, self._edit),
-            (2, needed & {"reactions", "deletes"}, RawUpdateHandler, self._raw),
+            (2, bool(self.watchers), RawUpdateHandler, self._raw),
         ):
             group = _GROUP + offset
             if active and group not in self.handlers:
@@ -225,21 +272,80 @@ class EventHub:
         for group, handler in self.handlers.items():
             self.app.remove_handler(handler, group)
         self.handlers.clear()
-        for sub in self.watchers:
-            while not sub.queue.empty():
-                sub.queue.get_nowait()
-            sub.push(None)
+        for sub in tuple(self.watchers):
+            self._drop(sub, unavailable())
         for future in self.listeners:
             if not future.done():
                 future.set_result(None)
 
-    def _check_capacity(self):
-        if self.closed or not getattr(self.app, "is_connected", True):
+    def _drop(self, sub, error):
+        self.watchers.discard(sub)
+        if sub.journal:
+            self.streams.pop(sub.journal.scope, None)
+            sub.journal.stop(error)
+        else:
+            while not sub.queue.empty():
+                sub.queue.get_nowait()
+            sub.overflow = False
+            sub.queue.put_nowait(error)
+
+    def invalidate(self, chat_id, error=None):
+        for sub in tuple(self.watchers):
+            if sub.chat_id in (chat_id, None):
+                self._drop(sub, error or denied())
+        if not self.closed:
+            self._sync_handlers()
+
+    def _expire(self, sub):
+        self._drop(sub, replay.gap())
+        self._sync_handlers()
+
+    async def _resume(self, chat_id, args, seconds, emit, account):
+        sub = Subscription(chat_id, args, None)
+        scope = digest("watch-v1", account, self.owner, chat_id, args["consumer"], args.get("_allowed"),
+                       sorted(sub.kinds), sorted(k for k in _CONTENT | {"private"} if args.get(k)))
+        saved = self.streams.get(scope)
+        if "cursor" in args:
+            epoch, offset = replay.position(scope, args["cursor"])
+            if not saved or saved.journal.epoch != epoch:
+                raise replay.gap()
+        else:
+            offset = saved.journal.tail if saved else 0
+        self._check_capacity(existing=saved is not None)
+        if saved:
+            sub = saved
+        else:
+            if len(self.streams) >= replay.MAX_STREAMS:
+                raise HarnessError("BUSY", "Too many named watches.", "Reuse a consumer or wait for idle windows to expire.")
+            sub.journal = replay.Journal(scope)
+            self.streams[scope] = sub
+            self.watchers.add(sub)
+            try:
+                self._sync_handlers()
+            except Exception:
+                self._drop(sub, unavailable())
+                self._sync_handlers()
+                raise
+        journal = sub.journal
+        try:
+            row = await journal.read(offset, args.get("limit"), seconds, emit)
+            if journal.error:
+                raise journal.error
+            row.setdefault("chat_id", str(chat_id))
+            return row
+        finally:
+            if not journal.active and not journal.error and not journal.timer:
+                journal.timer = asyncio.get_running_loop().call_later(replay.IDLE_SECONDS, self._expire, sub)
+
+    def _check_capacity(self, existing=False):
+        if not self._connected():
             raise unavailable()
-        if len(self.listeners) + len(self.watchers) >= 32:
+        if not existing and len(self.listeners) + len(self.watchers) >= 32:
             raise HarnessError("BUSY", "Too many active waits.", "Finish another wait for this account first.")
 
-    async def watch(self, chat_id, args, seconds, emit):
+    async def watch(self, chat_id, args, seconds, emit, *, account=None):
+        if "consumer" in args:
+            return await self._resume(chat_id, args, seconds, emit, account)
         self._check_capacity()
         sub = Subscription(chat_id, args, args.get("limit") if emit else 1)
         self.watchers.add(sub)
@@ -249,7 +355,7 @@ class EventHub:
         except asyncio.TimeoutError:
             return {"status": "timeout", **({"chat_id": str(chat_id)} if chat_id is not None else {})}
         finally:
-            self.watchers.remove(sub)
+            self.watchers.discard(sub)
             if not self.closed:
                 self._sync_handlers()
 

@@ -78,7 +78,7 @@ def validate(args):
     single = [name for name in ("ack", "forget", "cursor") if args.get(name) is not None]
     if args.get("status"):
         single.append("status")
-    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,48}", args["consumer"]) or not 1 <= count <= 100 or
+    if (not re.fullmatch(cp.CONSUMER, args["consumer"]) or not 1 <= count <= 100 or
             backfill is not None and not 1 <= backfill <= 100 or
             args.get("max_bytes") is not None and not 2 <= args["max_bytes"] <= 262144 or
             initial > 1 or len(single) + bool(initial or managed) != 1 or

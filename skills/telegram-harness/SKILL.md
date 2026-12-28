@@ -120,7 +120,7 @@ Use `profile CHAT` for identity, `permissions CHAT` for your own role and report
 
 ## Watching live events
 
-For multiple events use `watch --chat ID --limit 5 --timeout 60` with an explicit account. Read one JSON line at a time. Only omit the chat for an expressly authorized account-wide private or mentions watch. For MCP use `tg_watch` for one filtered event in a granted chat. A reply need not be to you. Never infer a deletion from silence. Check `changes` or history after a gap; see [event coverage](references/JSON_PROTOCOL.md#watch-events).
+For multiple events use `watch --chat ID --limit 5 --timeout 60` with an explicit account. Read one JSON line at a time. Only omit the chat for an expressly authorized account-wide private or mentions watch. For MCP use `tg_watch` for one filtered event in a granted chat. A reply need not be to you. Never infer a deletion from silence. For reconnects in one chat, opt in with `--consumer NAME`, save `meta.next_cursor` after processing and resume with `--cursor` within 120s. Deduplicate by `data.event_id`. On `EVENT_GAP`, start fresh and check `changes` or history only if authorized; see [event coverage](references/JSON_PROTOCOL.md#watch-events).
 
 ## Waiting for a new message
 

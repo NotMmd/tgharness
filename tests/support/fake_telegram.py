@@ -574,6 +574,8 @@ def rich_message(mid):
         forward_origin=t.MessageOriginUser(date=when, sender_user=sender),
         reactions=t.MessageReactions(reactions=[t.Reaction(type=t.ReactionTypeEmoji(emoji="👌"), count=2)]),
     )
+    if mid == 42 and Path("oversize-caption").exists():
+        msg.caption = "👋" * 9000
     if Path("cache-fixture").exists():
         from io import BytesIO
         from pyrogram import raw

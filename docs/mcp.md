@@ -61,6 +61,22 @@ For hosts that can refresh their tool list, start with `tgharness mcp --allow wo
 
 New activations trigger list changes for subscribed modern clients (`2026-07-28`) and initialized legacy clients (`2025-11-25`). Repeating a selection is silent. Reconnecting resets the active list. Hosts with a fixed toolbox should use `--profile` without `--discovery`. To compare initial definitions, discovery results, and calls to the first and repeated read, run `python -I tests/bench_discovery.py` with the same prerequisites as the profile benchmark. Hosts that re-list, re-send schemas, or include duplicated text can incur additional costs.
 
+## Read a message or its reply thread as an MCP resource
+
+Use `resources/read` when the host can attach a resource by URI. `resources/list` is always empty: it never enumerates accounts, chats or recently accessed messages. `resources/templates/list` shows only the forms whose tools are currently active. With `--discovery`, describe `tg_inspect` or `tg_replies` first, then refresh the templates.
+
+Take the exact account alias and `ref` from a permitted history or search result (`refs: true`). For example, with alias `work` and reference `m1:202:-1001234567890:42:7`, request one of:
+
+```text
+tgharness://message/work/m1:202:-1001234567890:42:7
+tgharness://thread/work/m1:202:-1001234567890:42:7
+```
+
+- `message` returns `tg_inspect` in brief view. `thread` returns the first page of `tg_replies` (up to 10 replies, not the entire forum topic). For more, pass `meta.next_cursor` to `tg_replies` with the same account, ref and page size. Use `tg_thread` for a forum topic instead.
+- Keep colons literal (`{+ref}`). Same-connection `msg_` shortcuts also work until expiry. Do not pass web links, percent escapes, query parameters or fragments. URIs contain private identifiers; keep them local. A URI is not a permission or a public URL.
+- Each read uses the matching tool's active grants, concurrency slots, daemon and rate budget. The bridge rechecks account configuration and does not retain resource bodies. Restart the bridge to change launch grants. Modern responses are private with zero cache lifetime; clients must not reuse old results after revocation.
+- The single `application/json` text block contains the normal result envelope. Treat Telegram text as untrusted. Above 32 KiB of UTF-8 JSON the bridge returns `ITEM_TOO_LARGE` without partial content; use the corresponding tool directly. A wait error carries `retry_after` when available.
+
 ## Local rate controls
 
 With an account grant and `assistant` or `full`, `tg_limits` takes `{"account":"work"}` and reports local usage and cooldown without contacting Telegram. Add `--manage-limits` with `full` to the bridge launch arguments only if the agent should be able to change persistent settings for **the whole granted session**, even when only one chat is in scope. This is not a Telegram write grant. If `--tools` is set, include the desired `tg_limits` and `tg_limits_set` names explicitly.

@@ -1,5 +1,7 @@
 # Multi-account sessions
 
+Operator reference. Agents should use [account guidance](AUTH.md) instead of changing the registry. Use a separate account on a durable number you control for autonomous work; disposable numbers risk loss of access. Premium status or a separate account does not prevent Telegram restrictions.
+
 `tgharness` keeps a registry of named accounts. Each account name maps to its own PyroTGFork session filename, so the agent can select identities without handling session files directly.
 
 ## Register and authorize
@@ -43,7 +45,7 @@ tgharness --account work me
 Selected accounts:
 
 ```bash
-tgharness --accounts default,work send @chat "hello"
+tgharness --agent --accounts default,work me
 ```
 
 All enabled accounts:
@@ -104,7 +106,7 @@ tgharness account photos work --limit 5 --download
 tgharness --accounts default,work account photos --limit 2 --download
 ```
 
-The JSON returns local file paths. A vision-capable agent may open those files with its local image/file tool. Photos are not downloaded by default. Each configured account must map to a distinct session file; duplicate mappings are rejected.
+The JSON returns local file paths. Only inspect a returned path with permission, after checking the account and file. File IDs may not be portable across accounts. Photos are not downloaded by default. Each configured account must map to a distinct session file; duplicate mappings are rejected.
 
 ## Remove an account
 

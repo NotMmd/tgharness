@@ -1,5 +1,7 @@
 # Installation
 
+Only install or upgrade when requested. Coordinate any restart with the session owner. Never start another client against an active session.
+
 ## Repository installer
 
 From a checkout:
@@ -99,5 +101,5 @@ An agent may install the CLI and Skill, verify binaries, and inspect non-secret 
 Recommended sequence:
 
 ```text
-install package -> install skill -> verify tgharness --version -> ask user to run tgharness setup -> inspect tgharness account list -> verify tgharness account info default -> optionally add more accounts -> optionally start tgharness serve
+install package -> install skill -> verify tgharness --version -> ask user to run tgharness setup -> run tgharness --agent doctor -> confirm the selected alias -> with permission verify tgharness --agent account status NAME --check
 ```

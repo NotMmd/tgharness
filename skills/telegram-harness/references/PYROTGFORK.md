@@ -13,6 +13,8 @@ Do not infer a signature from upstream Pyrogram documentation. PyroTGFork has fo
 
 ## Capability model
 
+Operator and SDK reference only. Never invoke unrestricted methods, Raw or Python from an agent task. State the exact fork method for reproducibility when documenting operator behavior.
+
 The harness intentionally does not hand-write a CLI subcommand for every library method.
 
 Use:

@@ -1,165 +1,53 @@
-# Recipes
+# Short recipes
 
-Use these as patterns, then verify unfamiliar signatures with `describe` and the PyroTGFork docs.
+Each line is a separate example, not a script. Choose **one** interface and only the needed operation. The example account, chat, topic and plan are fictitious. Use the user's authorized scope instead. Do not paste message text into a shell.
 
-## Inspect available identities
+## Read a link or its conversation
 
-```bash
-tgharness account list
-tgharness account info default
-tgharness account info work
-```
-
-Inspect profile-photo metadata only when needed:
+For the message alone, use `inspect`. If the request needs surrounding replies, start directly with `context`. Do not resolve first unless the destination itself is in question. A comment link may require a second grant for its discussion group. Do not substitute the channel post.
 
 ```bash
-tgharness account info work --photos 3
+tgharness --agent --json --compact --account work inspect 'https://t.me/example/7/42'
+tgharness --agent --json --compact --account work --view detail context 'https://t.me/example/7/42' --parents 2 --around 1
 ```
 
-Download photos for local vision:
+MCP examples show the name and arguments for a host tool call, not JSON-RPC frames. Use `ref` for `tg_inspect` and `link` for `tg_context`.
+
+```jsonl
+{"name":"tg_inspect","arguments":{"account":"work","ref":"https://t.me/example/7/42"}}
+{"name":"tg_context","arguments":{"account":"work","link":"https://t.me/example/7/42","parents":2,"around":1,"view":"detail"}}
+```
+
+Read `text`, `caption` and `rich_text`; report `rich_partial` or `data.unavailable`. Use `bundle` for split messages. Only `parents` traces replies; `sequence_ids` indicates adjacency.
+
+## Scan or check a second term near a hit
+
+For “latest five”, take one brief page. For “look for میکنم near message 42 in topic 7 without sending the term”, search two visible messages on each side, excluding the anchor. This is a Telegram history fetch, **not** an offline archive. An empty result covers only that window. Never widen silently.
 
 ```bash
-tgharness account photos work --limit 3 --download
+tgharness --agent --json --compact --account work --view brief search -1001234567890 میکنم --local --near 42 --before 2 --after 2 --topic 7
+tgharness --agent --json --compact --account work limits
 ```
 
-## Run one operation from selected accounts
+```jsonl
+{"name":"tg_history","arguments":{"account":"work","chat_id":"-1001234567890","limit":5,"view":"brief"}}
+{"name":"tg_search","arguments":{"account":"work","chat_id":"-1001234567890","query":"میکنم","local":true,"near":42,"before":2,"after":2,"topic":7}}
+```
+
+On a supported read, apply a suggested smaller page only within the same request. Stop on `ITEM_TOO_LARGE`; a smaller row count cannot split an item. Token ceilings cover the compact envelope, not host text or the next page. Check `meta.has_more` and `meta.truncated`. Use `refs:true` / `--refs` only for follow-ups. Short refs can expire or be connection-local; do not guess replacements.
+
+## Preview or recover, never replay
+
+For a requested Telegram reply, verify the sender first. These previews may read Telegram and store a local plan; **pending means not sent**. For a wording suggestion only, compose locally instead. Use the original `data.plan_id` in place of `PLAN_ID` for a receipt; never create another preview to check an old outcome.
 
 ```bash
-tgharness --accounts default,work send @chat "hello"
+tgharness --agent --json --compact --account work send @example "Thanks" --reply-to 42 --topic 7 --dry-run
+tgharness --agent --json --compact receipt PLAN_ID
 ```
 
-Inspect every child entry in `data.results`; a batch can partially fail.
-
-## Resolve a username
-
-```bash
-tgharness call get_users --params '{"user_ids":"@username"}'
+```jsonl
+{"name":"tg_send","arguments":{"account":"work","chat_id":"-1001234567890","text":"Thanks","reply_to_message_id":42,"topic":7}}
+{"name":"tg_receipt","arguments":{"account":"work","chat_id":"-1001234567890","plan_id":"PLAN_ID"}}
 ```
 
-For a chat/channel:
-
-```bash
-tgharness get-chat @username
-```
-
-Run as a specific identity when resolution must be account-specific:
-
-```bash
-tgharness --account work call get_users --params '{"user_ids":"@username"}'
-```
-
-## Read latest messages
-
-```bash
-tgharness history @chat --limit 25
-```
-
-For advanced filters or offsets:
-
-```bash
-tgharness call get_chat_history --params '{"chat_id":"@chat","limit":25}' --collect-limit 25
-```
-
-## Search photos containing a caption query
-
-```bash
-tgharness call search_messages --params '{
-  "chat_id":"@chat",
-  "query":"invoice",
-  "filter":{"$enum":"MessagesFilter.PHOTO"},
-  "limit":20
-}' --collect-limit 20
-```
-
-## Send a document
-
-```bash
-tgharness call send_document --params '{
-  "chat_id":"@chat",
-  "document":"./report.pdf",
-  "caption":"Report"
-}'
-```
-
-## Send an inline keyboard
-
-```bash
-tgharness call send_message --params '{
-  "chat_id":"@chat",
-  "text":"Choose:",
-  "reply_markup":{
-    "$type":"InlineKeyboardMarkup",
-    "kwargs":{
-      "inline_keyboard":[[
-        {"$type":"InlineKeyboardButton","kwargs":{"text":"Open","url":"https://example.com"}}
-      ]]
-    }
-  }
-}'
-```
-
-## Download media from a known message
-
-```bash
-tgharness media-info @chat 123
-tgharness download @chat 123 --file-name report.pdf
-```
-
-## Iterate media as a stream
-
-Use Python because the result is an async stream and may need incremental handling:
-
-```bash
-tgharness python $'message = await app.get_messages("@chat", 123)\nchunks = 0\nasync for chunk in app.stream_media(message):\n    chunks += 1\nreturn {"chunks": chunks}'
-```
-
-## Use a bound Message method
-
-```bash
-tgharness python $'m = await app.get_messages("@chat", 123)\nreturn await m.reply("received")'
-```
-
-## Register a temporary handler
-
-Handlers require a Python callback and therefore belong in the Python escape hatch. Use the exact handler/filter classes documented by PyroTGFork for the installed version.
-
-For long-running update processing, implement the callback in a real Python module using the programmatic SDK rather than squeezing a large daemon into one CLI snippet.
-
-## Invoke a feature missing from Client
-
-1. Search PyroTGFork Raw API docs.
-2. Identify the exact `pyrogram.raw.functions` constructor and its Layer-specific fields.
-3. Encode raw types with `$raw_type`.
-4. Run `tgharness raw ...`.
-5. Inspect `ok`, the returned type, and any RPC error.
-
-## Programmatic SDK
-
-```python
-from tgharness.core import tg_session, dispatch
-
-async def task():
-    async with tg_session(account="work") as app:
-        return await dispatch(
-            app,
-            "call",
-            {"method": "get_users", "params": {"user_ids": ["me"]}},
-        )
-```
-
-For routing one command across several registered accounts, use `AccountPool` and `dispatch_request`:
-
-```python
-from tgharness.core import AccountPool, dispatch_request
-
-async def task():
-    pool = AccountPool()
-    try:
-        return await dispatch_request(
-            pool,
-            "me",
-            account_names=["default", "work"],
-        )
-    finally:
-        await pool.close()
-```
+MCP requires a matching grant and write profile. Use the original connection, account and target for receipts. If the receipt tool is unavailable, stop for operator verification. A timeout or missing receipt does not prove non-delivery.

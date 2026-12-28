@@ -1,5 +1,9 @@
 # CLI reference
 
+For an agent task, start with [short recipes](RECIPES.md), not the operator syntax below. Use `--agent --json --compact` before the subcommand. Examples without `--agent` are operator reference, not permission to act. Never use the operator gateway as an alternative to a missing or denied tool.
+
+Jump to [discovery](#discovery-and-scripting), [review](#reviewed-agent-writes), [events](#watch-live-events), [accounts](#diagnostics), [inbox](#triage-unread-chats), [incremental reads](#incremental-reads), [history](#history-and-message-retrieval), [search](#search--chat-membership) or [specialized tasks](TASKS.md).
+
 ## Global syntax
 
 Normal commands emit a structured JSON envelope. Global flags must appear before the subcommand:
@@ -41,15 +45,11 @@ Use `--agent` on every agent invocation. It allows scoped reads and reviewed act
 ```bash
 # Agent: preview an exact action and show its effect to the user.
 tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --dry-run
-# Human operator only: inspect the resolved IDs and content in a trusted local terminal.
-tgharness approve PLAN_ID
-# Agent: after approval, repeat the identical action with --execute instead of --dry-run.
-tgharness --agent --json --account work send @example "hello" --topic 7 --reply-to 42 --execute PLAN_ID
 # Local lookup only; this never retries the send.
 tgharness --agent --json receipt PLAN_ID
 ```
 
-Replace `PLAN_ID` with `data.plan_id`. The ID alone grants no permission. A plan expires **five minutes from preview**, not from review. The operator must use the same config as the daemon. A trusted host can call `core.review.grant` with the reviewed effect after an independent human decision. Never expose that function, operator terminals, local files or the private daemon socket to untrusted models.
+Replace `PLAN_ID` with `data.plan_id`. Only the human operator may run `tgharness approve PLAN_ID` in a private terminal. If execution was requested and independently approved, replace `--dry-run` with `--execute PLAN_ID` exactly once, leaving all other inputs unchanged. The ID alone grants no permission. A plan expires **five minutes from preview**, not from review. The operator must use the same config as the daemon. A trusted host can call `core.review.grant` with the reviewed effect after an independent human decision. Never expose that function, operator terminals, local files or the private daemon socket to untrusted models.
 
 For native Rich Messages, pipe JSON into `tgharness --agent --json --account work send-rich @example --dry-run`. Run `tgharness --agent --json examples send-rich` for a sample with a heading, formatted link, quote and table. Review all blocks and URLs, not just the visible text. After approval, pipe the same body with `--execute PLAN_ID` instead of `--dry-run`. There is no plain-text fallback.
 
@@ -313,7 +313,7 @@ Starts one Unix-domain IPC server and owns one live PyroTGFork Client per enable
 
 ```bash
 tgharness --account work me
-tgharness --accounts default,work send @chat "hello"
+tgharness --agent --accounts default,work me
 tgharness --all-accounts dialogs --limit 5
 ```
 
@@ -326,7 +326,7 @@ tgharness methods [query]
 tgharness describe METHOD
 ```
 
-Use these before unfamiliar calls.
+Use these for read-only signature discovery. The next three sections describe privileged operator interfaces, never agent fallbacks.
 
 ## Universal Client gateway
 
@@ -466,21 +466,19 @@ Pass a quoted message URL as one argument, for example `tgharness --agent --json
 ### Send text
 
 ```bash
-tgharness send CHAT TEXT [--reply-to MESSAGE_ID] [--silent]
+tgharness --agent --account work send @example hello --dry-run
 ```
 
 ### Send common media (interactive operator only)
 
-```bash
-tgharness send-media TYPE CHAT FILE [--caption TEXT] [--reply-to MESSAGE_ID]
-```
+Operator syntax: `send-media TYPE CHAT FILE [--caption TEXT] [--reply-to MESSAGE_ID]`. Agents use [reviewed media](#reviewed-agent-writes).
 
-`TYPE` is one of `photo`, `audio`, `document`, `video`, `animation`, `voice`, `video_note`, or `sticker`. Use `call` for the complete send-method surface and parameters not exposed by this convenience command.
+`TYPE` is one of `photo`, `audio`, `document`, `video`, `animation`, `voice`, `video_note`, or `sticker`. These types are not all supported by the narrower reviewed agent interface.
 
 ### Upload / download
 
 ```bash
-tgharness upload @chat ./report.pdf --caption "Report"
+tgharness --agent --account work upload @example report.pdf --caption Report --dry-run
 tgharness media-info CHAT MESSAGE_ID
 tgharness album CHAT MESSAGE_ID
 tgharness download CHAT MESSAGE_ID [--file-name NAME] [--max-bytes N]
@@ -493,19 +491,13 @@ Inspect first. `album` lists visible members in message order; availability of a
 
 Agents use [reviewed changes](#review-an-edit-or-deletion), not these legacy commands. `--local-only` is rejected for scheduled messages, channels and supergroups.
 
-```bash
-tgharness edit CHAT MESSAGE_ID TEXT
-tgharness delete CHAT MESSAGE_IDS [--local-only] [--scheduled]
-```
+Operator syntax: `edit CHAT MESSAGE_ID TEXT` and `delete CHAT MESSAGE_IDS [--local-only] [--scheduled]`.
 
 ### Forward / copy (interactive operator only)
 
 Agents use [reviewed transfers](#forward-or-copy-one-message), not the following legacy commands.
 
-```bash
-tgharness forward TO_CHAT FROM_CHAT MESSAGE_IDS [--silent]
-tgharness copy TO_CHAT FROM_CHAT MESSAGE_ID
-```
+Operator syntax: `forward TO_CHAT FROM_CHAT MESSAGE_IDS [--silent]` and `copy TO_CHAT FROM_CHAT MESSAGE_ID`.
 
 ### Search / chat membership
 
@@ -514,9 +506,9 @@ tgharness search CHAT [QUERY] [--from-user USER] [--topic ID] [--media KIND] [--
 tgharness search CHAT QUERY --local [--scan-limit N | --near MESSAGE_ID [--before N] [--after N]]
 tgharness search-global QUERY --scope main|archive|all [--media KIND] [--limit N] [--cursor TOKEN]
 tgharness get-chat CHAT
-tgharness join CHAT_OR_INVITE
-tgharness leave CHAT [--delete]
 ```
+
+Operator-only membership syntax: `join CHAT_OR_INVITE` and `leave CHAT [--delete]`. Never change membership to complete a read.
 
 For `search CHAT QUERY --local`, `--scan-limit` bounds the candidate window (default 50, range 1–100); `--limit` bounds returned matches. Telegram supplies the recent messages or applies the sender, media, topic and date filters first. The text query stays local. A cursor continues within the same window, not into older history. Narrow filters if the window is incomplete. Do not use `--local` for `search-global`.
 

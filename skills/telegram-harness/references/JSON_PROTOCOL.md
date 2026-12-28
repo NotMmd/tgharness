@@ -1,5 +1,9 @@
 # JSON protocol
 
+Jump to [views](#message-views-and-links), [recovery](#error-recovery), [access](#profiles-and-permissions), [links](#message-links), [receipts](#scoped-lists-and-local-receipts), [search](#search-evidence), [updates](#new-messages), [batches](#batch-results), [refs](#message-addresses), [media](#photo-previews) or [events](#watch-events).
+
+For MCP, inspect `structuredContent` rather than a possibly shortened text fallback. `guidance.actor` identifies who can act next; `guidance.reason` explains why. Neither is a grant. Stop on `SESSION_CHANGED` or `DAEMON_OUTDATED` and ask the operator to check the session owner.
+
 ## Envelope
 
 Success:
@@ -200,7 +204,7 @@ Never claim completeness when `truncated` is true.
 
 ## IPC wire format
 
-The Unix socket uses newline-delimited JSON: one request object and one response envelope per connection.
+Internal transport only, not an agent interface. Use CLI or MCP. A Unix socket connection carries one newline-delimited JSON request and a final envelope. Watches and opted-in progress can emit intermediate frames. These logical examples omit wire versioning and identity bindings.
 
 Request:
 
@@ -224,8 +228,8 @@ IPC requests may additionally carry account routing fields:
 ```json
 {
   "request_id":"...",
-  "command":"send",
-  "args":{"chat_id":"@chat","text":"hello"},
+  "command":"me",
+  "args":{},
   "account_names":["default","work"],
   "all_accounts":false
 }
@@ -269,7 +273,7 @@ A `verified` receipt with `verification: media_metadata` compares the returned a
 
 ## Rich message receipts
 
-`send-rich` uses `effect.operation: send_rich`. The reviewed `effect.rich_message` is the exact input document, not the structure returned by `history --view detail`. An old daemon or incompatible encoder must not trigger an unreviewed fallback. `RICH_UNSUPPORTED` means the fork could not encode the native request. Use a matching daemon and fork.
+`send-rich` uses `effect.operation: send_rich`. The reviewed `effect.rich_message` is the exact input document, not the structure returned by `--view detail history`. An old daemon or incompatible encoder must not trigger an unreviewed fallback. `RICH_UNSUPPORTED` means the fork could not encode the native request. Use a matching daemon and fork.
 
 A `verified` receipt with `verification: native_rich_blocks` requires an identified submission and a separate read of that message. The sender, destination, requested topic, reply, RTL and serialized blocks must match. Changed link targets, missing or partial rich bodies or server normalization can yield `SUBMITTED_UNVERIFIED`; inspect the returned message ID. Without an unambiguous ID, check `receipt` and the destination. Do not retry automatically. Verification does not prove client rendering or recipient delivery.
 

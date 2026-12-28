@@ -145,11 +145,14 @@ class SkillPackageTests(unittest.TestCase):
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         frontmatter = yaml.safe_load(text.split("---\n", 2)[1])
         self.assertEqual(frontmatter["name"], "telegram-harness")
-        self.assertEqual(str(frontmatter["version"]), "0.5.2")
+        self.assertEqual(frontmatter["metadata"]["version"], "0.5.2")
         self.assertLessEqual(len(frontmatter["description"]), 60)
         self.assertTrue(frontmatter["description"].endswith("."))
-        self.assertEqual(frontmatter["metadata"]["hermes"]["category"], "communication")
-        self.assertIn("terminal", frontmatter["metadata"]["hermes"]["requires_toolsets"])
+        # Portable metadata must be strings. A terminal-only gate hides the skill on MCP hosts.
+        self.assertEqual(frontmatter["metadata"]["category"], "communication")
+        self.assertIn("MCP", frontmatter["compatibility"])
+        self.assertIn("CLI", frontmatter["compatibility"])
+        self.assertIn("`terminal`", text)
         self.assertIn("https://telegramplayground.github.io/pyrogram/index.html", text)
         for heading in (
             "## When to Use",

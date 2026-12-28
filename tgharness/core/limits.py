@@ -5,6 +5,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 from time import time as now
 
@@ -13,6 +14,11 @@ from .refs import SEARCH_OPS
 
 WINDOW = 60
 RECOVERY = 300
+PROFILES = {
+    "conservative": dict(read=15, write=5, connections=6, per_chat=2, burst=2, parallel=1),
+}
+# Also used by JSON Schema, where $ may match before a final newline.
+TTL_PATTERN = r"^(?:(?:[1-9]|[1-5][0-9])[sm]|(?:[1-9]|1[0-9]|2[0-4])h)(?![\s\S])"
 # Default, minimum, maximum, public help. No account-status multiplier.
 OPTIONS = {
     "read": (30, 1, 120, "Read units per rolling minute; large pages cost more."),
@@ -96,15 +102,35 @@ def freeze(path, seconds):
         state["until"] = max(state.get("until", 0), now() + seconds)
 
 
+def _temporary(state, stamp):
+    if "temporary" not in state:
+        return None
+    entry = state["temporary"]
+    if not isinstance(entry, dict) or entry.keys() != {"profile", "expires_at"}:
+        raise ValueError
+    deadline = entry["expires_at"]
+    if (not isinstance(entry["profile"], str) or entry["profile"] not in PROFILES
+            or type(deadline) not in (int, float) or not 0 < deadline <= stamp + 24 * 3600):
+        raise ValueError
+    if stamp >= deadline:
+        del state["temporary"]
+        return None
+    return entry
+
+
 def _policy(state, stamp):
     configured = {**DEFAULTS, **state.get("settings", {})}
     remaining = max(0, state.get("until", -RECOVERY) + RECOVERY - stamp)
     effective = configured.copy()
+    temporary = _temporary(state, stamp)
+    if temporary is not None:
+        for key, cap in PROFILES[temporary["profile"]].items():
+            effective[key] = min(effective[key], cap)
     if remaining:
         factor = 1 - 0.5 * min(1, remaining / RECOVERY)
         for key in (*BUCKETS, "per_chat", "burst"):
-            effective[key] = max(1, int(configured[key] * factor))
-    return configured, effective, math.ceil(remaining)
+            effective[key] = max(1, int(effective[key] * factor))
+    return configured, effective, math.ceil(remaining), temporary
 
 
 def _debt(state, stamp):
@@ -116,7 +142,9 @@ def _hits(state, key, stamp):
 
 
 def _report(state, stamp):
-    configured, effective, recovery = _policy(state, stamp)
+    configured, effective, recovery, temporary = _policy(state, stamp)
+    if temporary is not None:
+        temporary = dict(temporary, remaining_seconds=math.ceil(temporary["expires_at"] - stamp))
     available, refill = {}, {}
     for key in BUCKETS:
         # Keep the previous ledger key so upgrades preserve direct usage.
@@ -127,7 +155,7 @@ def _report(state, stamp):
     debt = _debt(state, stamp)
     available["burst"] = max(0, effective["burst"] - math.ceil(debt))
     refill["burst"] = round(debt - min(effective["burst"], math.ceil(debt)) + 1, 3) if debt else 0
-    return dict(configured=configured, effective=effective, remaining=available,
+    return dict(configured=configured, effective=effective, temporary=temporary, remaining=available,
                 next_refill_seconds=refill, window_seconds=WINDOW, recovery_seconds=recovery,
                 cooldown_seconds=max(0, math.ceil(state.get("until", 0) - stamp)))
 
@@ -138,14 +166,31 @@ def status(path):
 
 
 def configure(path, changes):
+    if not isinstance(changes, dict):
+        changes = {}
     reset = changes.get("reset") is True and len(changes) == 1
-    if not reset and (not changes or any(k not in OPTIONS or type(v) is not int or
-                                        not OPTIONS[k][1] <= v <= OPTIONS[k][2] for k, v in changes.items())):
+    clear = changes.get("clear_profile") is True and len(changes) == 1
+    profile, ttl = changes.get("profile"), changes.get("ttl")
+    activate = (changes.keys() == {"profile", "ttl"} and isinstance(profile, str) and profile in PROFILES
+                and isinstance(ttl, str) and re.fullmatch(TTL_PATTERN, ttl))
+    update = changes and all(k in OPTIONS and type(v) is int and OPTIONS[k][1] <= v <= OPTIONS[k][2]
+                             for k, v in changes.items())
+    if not (reset or clear or activate or update):
         raise HarnessError("INVALID_ARGUMENT", "Invalid rate settings.",
-                           "Set bounded integer fields or reset alone. Inspect limits-set schema.")
+                           "Set integer fields, profile with ttl, clear_profile alone or reset alone. "
+                           "Inspect limits-set schema.")
     with _store(path) as state:
-        state["settings"] = {} if reset else {**state.get("settings", {}), **changes}
-        return _report(state, now())
+        stamp = now()
+        if activate:
+            seconds = int(ttl[:-1]) * {"s": 1, "m": 60, "h": 3600}[ttl[-1]]
+            state["temporary"] = dict(profile=profile, expires_at=stamp + seconds)
+        elif reset or clear:
+            state.pop("temporary", None)
+            if reset:
+                state.pop("settings", None)
+        else:
+            state["settings"] = {**state.get("settings", {}), **changes}
+        return _report(state, stamp)
 
 
 def reviewed_native(args):
@@ -312,10 +357,11 @@ def charge_chat(path, chat, *, skip=False):
     with _store(path) as state:
         stamp = now()
         _check_wait(state, stamp)
+        policy = _policy(state, stamp)[1]
         if skip:
             return
         chats = {k: v for k, v in state.get("chats", {}).items() if v and max(v) > stamp - WINDOW}
-        _charge(chats, key, _policy(state, stamp)[1]["per_chat"], 1, stamp, "per_chat")
+        _charge(chats, key, policy["per_chat"], 1, stamp, "per_chat")
         state["chats"] = chats
 
 

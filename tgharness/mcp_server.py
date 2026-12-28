@@ -374,7 +374,10 @@ class Bridge:
             requests = request_schema(self.batch_reads)
             if not self.batch_reads:
                 requests["items"]["properties"]["op"]["description"] = "No reads enabled yet. Select one with tg_tool_describe."
-            self.tools["tg_batch"].input_schema["properties"]["requests"] = requests
+            # An earlier list or describe result may still be in flight.
+            batch = self.tools["tg_batch"].model_copy(deep=True)
+            batch.input_schema["properties"]["requests"] = requests
+            self.tools["tg_batch"] = batch
         self.validators = {name: StrictValidator(tool.input_schema) for name, tool in self.tools.items()}
         self.listing = types.ListToolsResult(tools=list(self.tools.values()))
 
@@ -424,7 +427,7 @@ class Bridge:
                         await self.subscriptions.publish(ToolsListChanged())
                     else:
                         await ctx.session.send_tool_list_changed()
-            data = {"name": name, "inputSchema": tool.input_schema}
+            data = {"name": name, "inputSchema": self.tools[name].input_schema}
         elif op == "accounts":
             enabled = set(config.account_names(enabled_only=True)) if self.scope else set()
             data = [{"account": name, "chat_ids": ids} for name, ids in self.scope.items() if name in enabled]

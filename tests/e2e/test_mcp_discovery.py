@@ -170,6 +170,24 @@ class Discovery(OfflineCase):
         self.assertNotIn("PRIVATE", str(reply))
         self.assertFalse((self.home / "writes").exists())
 
+    def test_activation_preserves_earlier_batch_snapshots(self):
+        from tgharness.mcp_server import Bridge
+
+        async def activate():
+            bridge = Bridge([wire.ALLOW], discovery=True)
+            initial = bridge.listing
+            before = await bridge.execute("tool_describe", {"name": "tg_batch"}, "a")
+            listing = bridge.listing
+            self.assertEqual((listing.cache_scope, listing.ttl_ms), ("private", 0))
+            await bridge.execute("tool_describe", {"name": "tg_history"}, "b")
+            self.assertEqual([t.name for t in initial.tools], INITIAL)
+            self.assertNotIn("Enabled reads: history", str(before))
+            self.assertNotIn("Enabled reads: history", str(listing))
+            self.assertIn("Enabled reads: history", str(bridge.listing))
+            self.assertEqual([t.name for t in Bridge([wire.ALLOW], discovery=True).listing.tools], INITIAL)
+
+        asyncio.run(activate())
+
     def test_no_grants(self):
         self.open_mcp("--discovery")
         self.assertEqual(list(self.listing()), INITIAL)

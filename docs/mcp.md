@@ -28,7 +28,7 @@ Use the actual absolute executable path. Example for a host accepting `mcpServer
 }
 ```
 
-- Without `--allow`, only `tg_status` and `tg_accounts` exist. Repeat `--allow ALIAS:CHAT_ID` for each pair. IDs are signed decimal **strings**, not chat titles or handles. `--allow 'work:*'` explicitly grants **all chats** on that account, including global search. It is never implied by another account's grant. Use a dedicated account for automation.
+- Without `--allow`, only `tg_status` and `tg_accounts` exist by default. With `--discovery` the two local discovery helpers are also available, but no Telegram operation can be selected. Repeat `--allow ALIAS:CHAT_ID` for each pair. IDs are signed decimal **strings**, not chat titles or handles. `--allow 'work:*'` explicitly grants **all chats** on that account, including global search. It is never implied by another account's grant. Use a dedicated account for automation.
 - Keep the process open across calls. Restart it after changing grants, profile or configuration. Use `tg_status` for the current profile and effective write mode; use `tools/list` for the exact callable set.
 - A tool grant is a boundary for callers that have **only MCP access**. It cannot restrict someone who can run shell commands as the same OS user, change the launch arguments, or access the trusted daemon socket directly. Isolate the host appropriately. No generic method, eval, login, approval or session export is exposed.
 
@@ -50,6 +50,16 @@ tgharness mcp --profile assistant --allow work:-1001234567890 --download-mib 1 -
 The last example grants no Telegram writes. Read `custom_emoji[].id` from `tg_reactions`, then ask `tg_emoji` for an inline still using the same message and string ID. For motion, use `tg_media_preview` with `emoji_id`, `frames:3` and `allow_original:true` only with permission to fetch the original and the daemon's `frames` extra. The client must support image blocks. `tg_emoji` also permits saving an original on the daemon; do not enable it for preview-only access.
 
 On Linux, run `python -I tests/bench_mcp.py --profiles` with the installed MCP and tokens extras and prepared `o200k_base` ranks. It compares eight rotating launches per profile with one identical chat grant. Catalog tokens measure definitions only, not billed turns or task completion. Startup includes the first `tools/list`; RSS is a snapshot of the bridge, not daemon memory.
+
+## Progressive discovery (opt in)
+
+For hosts that can refresh their tool list, start with `tgharness mcp --allow work:-1001234567890 --profile reader --discovery`. Only `tg_status`, `tg_accounts`, `tg_tool_search` and `tg_tool_describe` appear initially. Discovery is local to this stdio connection. It never searches Telegram messages or adds a grant.
+
+1. Call `tg_tool_search` with `{"query":"history"}`. This matches all whitespace-separated terms against permitted names and English descriptions, ignoring case. `limit` defaults to 5 (1–20). Search returns names and descriptions only; skip it if the name is known.
+2. Call `tg_tool_describe` with `{"name":"tg_history"}`. This returns the named input schema and adds that specific tool to this connection. Unknown and filtered names are indistinguishable. No Telegram action runs during activation.
+3. Refresh `tools/list` if required, then call `tg_history` normally. Subsequent reads do not need another describe. Describe each batch operation separately before using it in `tg_batch`; link suggestions also follow active reads. When using reviewed writes, describe `tg_receipt` separately for status checks. Activation never replaces a grant or approval.
+
+New activations trigger list changes for subscribed modern clients (`2026-07-28`) and initialized legacy clients (`2025-11-25`). Repeating a selection is silent. Reconnecting resets the active list. Hosts with a fixed toolbox should use `--profile` without `--discovery`. To compare initial definitions, discovery results, and calls to the first and repeated read, run `python -I tests/bench_discovery.py` with the same prerequisites as the profile benchmark. Hosts that re-list, re-send schemas, or include duplicated text can incur additional costs.
 
 ## Local rate controls
 

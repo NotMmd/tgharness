@@ -574,6 +574,26 @@ def rich_message(mid):
         forward_origin=t.MessageOriginUser(date=when, sender_user=sender),
         reactions=t.MessageReactions(reactions=[t.Reaction(type=t.ReactionTypeEmoji(emoji="👌"), count=2)]),
     )
+    if Path("cache-fixture").exists():
+        from io import BytesIO
+        from pyrogram import raw
+        from pyrogram.raw.core import TLObject
+        changed = Path("swap-media").exists()
+        doc_id = (42 if Path("duplicate").exists() else mid) + (1000 if changed else 0)
+        size = 1024**2 + 19 if Path("large").exists() else 9000
+        doc = raw.types.Document(id=doc_id, file_reference=b"renewed" if Path("refresh").exists() else b"test",
+                                 access_hash=2, dc_id=1, size=size, mime_type="application/pdf", date=1, attributes=[])
+        msg.document = t.Document._parse(None, TLObject.read(BytesIO(doc.write())), f"file-{mid}.pdf")
+        if Path("restricted").exists():
+            msg.has_protected_content = True
+        if Path("no-forward").exists():
+            msg._raw = SimpleNamespace(noforwards=True)
+        if Path("auto-delete").exists():
+            msg._raw = SimpleNamespace(ttl_period=300)
+        if Path("temporary").exists():
+            msg._raw = SimpleNamespace(media=SimpleNamespace(ttl_seconds=10))
+        if Path("unavailable").exists():
+            msg.empty = True
     if bundle:
         from pyrogram.types.messages_and_media.message import Str
         if mid == 42:
@@ -1108,6 +1128,10 @@ class OfflineClient:
         return chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):
+        if chat_id == 73 and Path("cache-fixture").exists():
+            msg = rich_message(message_ids)
+            msg.chat = await self.get_chat(chat_id)
+            return msg
         if chat_id == "me":
             assert replies == 0
             return self.saved_message(message_ids)
@@ -1208,7 +1232,7 @@ class OfflineClient:
             item.document.file_size = None
         return item
 
-    async def stream_media(self, message):
+    async def stream_media(self, message, *, offset=0):
         if isinstance(message, str):
             from pyrogram.file_id import FileId, FileType
             obj = FileId.decode(message)
@@ -1246,7 +1270,30 @@ class OfflineClient:
             yield content[:-1] if Path("short-file").exists() else content
             return
         with Path("streams").open("a") as log:
-            print(message.id, file=log)
+            if Path("cache-fixture").exists():
+                print(message.id, offset, file=log)
+            else:
+                print(message.id, file=log)
+        if Path("cache-fixture").exists():
+            from pyrogram.client import Client
+
+            async def get_file(fid, size, limit, chunk_offset):
+                assert chunk_offset == offset and size == message.document.file_size
+                content = bytes([fid.media_id % 256])
+                if Path("large").exists():
+                    if chunk_offset == 0:
+                        yield content * 1024**2
+                    if Path("cut").exists():
+                        return
+                    yield b"z" * 19
+                else:
+                    yield content * 9000
+
+            async for block in Client.stream_media(SimpleNamespace(get_file=get_file), message, offset=offset):
+                yield block
+            if Path("switch-on-transfer").exists():
+                Path("swap-media").touch()
+            return
         yield bytes([message.id]) * 5000
         yield bytes([message.id]) * {55: 3000, 56: 5000}.get(message.id, 4000)
 

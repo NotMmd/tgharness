@@ -224,6 +224,14 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 - Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
 - `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
 
+## Download cache
+
+`download` and `download-album` share the session owner's optional local cache. Set `harness.media_cache_mib` (0 disables, 1–512 enables) and `harness.media_cache_ttl` (seconds, 1–86400, default 3600) as YAML integers. Reload the owner after changing configuration. Only enable storage on a trusted local filesystem. The `.media-cache-v1` directory under the global workdir is private, not encrypted, and separate from the Telegram session database. The quota covers up to 256 complete or partial entries by content size, not temporary staging, filesystem overhead or final downloads.
+
+- `tgharness media-cache status` cleans expired and excess entries, then reports aggregate counts and sizes. Expiration runs on access, not on a background timer; hits do not renew it. Oldest entries go first.
+- `tgharness media-cache purge` clears managed entries across **all accounts in this workdir**, including partials. It never deletes ordinary downloads. Switching caching off stops reuse; purge explicitly to remove old entries. Neither command is available through `--agent` or MCP. A competing cache operation returns `BUSY` rather than racing a transfer.
+- Retry the same request after inspecting an interrupted download. Only verified complete 1 MiB chunks from PyroTGFork 2.2.24.1 can resume; a changed identity, invalid prefix or unsupported backend starts at zero. No crash recovery guarantee. The same account, Telegram user, chat, topic and file rendition must match. Authorization and size checks still run, and the read limiter reserves revalidation work. A changed destination is never overwritten: inspect `FILE_EXISTS` rather than deleting it.
+
 ## Media previews (operator CLI)
 
 - `tgharness --account work media preview @example 42` saves a JPEG without overwriting. A single `m1` reference or message link can replace the chat and ID. `media-preview` is an alias. Requires the optional `preview` extra on the session owner.

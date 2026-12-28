@@ -796,6 +796,24 @@ class Wire(OfflineCase):
         self.assertTrue(self.tool("media_preview", **opts)["ok"])
         self.assertFalse(list((self.home / "downloads").iterdir()))
 
+    def test_media_cache_respects_grants_and_size_on_hit(self):
+        from .test_media_cache import enable
+        enable(self)
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--download-mib", "1")
+        ref = dict(account="work", chat_id=CHAT, message_id=42)
+        self.assertEqual(self.tool("download", **ref)["data"]["cache"], "miss")
+        hit = self.tool("download", **ref)
+        self.assertEqual(hit["data"]["cache"], "hit")
+        self.assertEqual(hit["data"]["transferred_bytes"], 0)
+        self.assertNotIn("path", hit["data"])
+        self.assertFalse(self.tool("download", **dict(ref, account="home"))["ok"])
+        self.assertFalse(self.tool("download", **dict(ref, chat_id="73"))["ok"])
+        self.assertEqual(self.tool("download", **ref, max_bytes=3)["error"]["code"], "SIZE_LIMIT")
+        (self.home / "restricted").touch()
+        self.assertEqual(self.tool("download", **ref)["error"]["code"], "PROTECTED_MEDIA")
+        self.assertEqual((self.home / "streams").read_text().splitlines(), ["42 0"])
+
     def test_reaction_preview(self):
         from .test_send_media import sample
         import base64

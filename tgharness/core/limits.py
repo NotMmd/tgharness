@@ -172,7 +172,7 @@ def review_reads(args):
     return 2 + extra + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 
-def cost(command, args):
+def cost(command, args, *, media_cache=False):
     if command == "agent_write" and reviewed_native(args):
         if args.get("execute") is None:
             return review_reads(args)
@@ -182,6 +182,11 @@ def cost(command, args):
         command, args = args["op"], args["inputs"]
     link = args.get("link") or args.get("ref")
     comment = isinstance(link, str) and "?comment=" in link
+    if media_cache and command in {"download", "download_album"}:
+        # Reserve fresh identity, chat, message and optional album/comment lookups twice.
+        peer = args.get("chat_id")
+        private = not (type(peer) is int and peer < 0)  # references and names may resolve to a user
+        return 2 * (3 + int(private) + int(command == "download_album") + 2 * int(comment))
     if command == "resolve":
         return 4 if comment else 2
     if command == "media_preview":

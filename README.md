@@ -418,6 +418,18 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 - Follow the same local approval procedure as for sending. The harness reads the message again before claiming the plan. A changed version or destination needs a new review. This is not atomic with Telegram: another client could change the message between the check and write.
 - `verified` for deletion means a positive single-message acknowledgement **and** a matching empty result on this account. It does not prove disappearance on other devices. If either check fails, inspect the receipt; do not repeat the operation.
 
+## Optional download cache
+
+Original attachments and albums are **not cached by default**. To keep a bounded, private copy on the machine that owns the session, merge these keys into the existing `harness` section and reload the session owner:
+
+```yaml
+harness:
+  media_cache_mib: 64
+  media_cache_ttl: 3600
+```
+
+Use `tgharness media-cache status` or `tgharness media-cache purge` locally. Both cover all accounts under this workdir, not the ordinary files in your downloads directory. Files are private **but not encrypted**. A hit saves media transfer, not Telegram access checks. See [limits, cleanup and interrupted downloads](skills/telegram-harness/references/CLI.md#download-cache).
+
 ## Preview photos, albums and motion
 
 Install the optional decoder on the machine running the Telegram session (`pip install '.[preview]'` from this checkout). The operator CLI saves one JPEG in the configured downloads directory. `media preview` and `media-preview` are equivalent:

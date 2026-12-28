@@ -316,6 +316,10 @@ With a managed `recheck` window, handle both `data` and `meta.updates` before AC
 
 Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` rows have no extra address by default. Add `--refs` to unscheduled history to get a `ref` per row. A portable `m1:account_id:chat_id:message_id[:topic_id]` is readable and contains identifiers, not authorization. Pass it unchanged instead of `CHAT MESSAGE_ID` to `inspect`, `media-info`, `replies` or `album`. A message link works too. Do not combine addressing styles. On `REF_ACCOUNT_MISMATCH` or `TOPIC_MISMATCH` stop and verify the target. On `REF_EXPIRED`, recover the original address; `msg_` shortcuts only work in their originating MCP bridge.
 
+## Original download receipts
+
+When caching is enabled, `download` and each member of `download_album.data.files` report `cache` (`hit`, `miss`, `resumed`, or `bypass` for unavailable identity or excessive size) and `transferred_bytes` (new attachment bytes, not protocol traffic). `size` and the budget always count the entire logical file, including repeated album members. `sha256` on cacheable receipts verifies local byte consistency, not a Telegram signature. Keep receipts private. A hit still requires fresh access to the message. Stop on `PROTECTED_MEDIA`, `PROTECTED_CONTENT` or `ACCESS_DENIED`; re-inspect on `MEDIA_CHANGED`. See [cache controls](CLI.md#download-cache).
+
 ## Photo previews
 
 `data.items` maps one-based `index` to `ref` and `source` (`thumbnail`, `original`, or null). `error` marks an unavailable cell; `meta.partial` indicates missing tiles, not verified completeness of the Telegram album. Visible members are ordered by message ID, left to right then top to bottom. Check `meta.coverage: visible_members_only`. New observations may have a different visible set. Use the **ref**, not the cell number, for the next operation.

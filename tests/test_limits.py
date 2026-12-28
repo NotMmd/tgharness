@@ -171,6 +171,13 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
             async with limits.admit(self.path, "read", skip=True):
                 self.fail()
 
+    def test_download_validation_cost(self):
+        self.assertEqual(limits.cost("download", {}), 1)
+        self.assertEqual(limits.cost("download", {"chat_id": -77}, media_cache=True), 6)
+        self.assertEqual(limits.cost("download", {"chat_id": 73}, media_cache=True), 8)
+        self.assertEqual(limits.cost("mcp_read", {"op": "download_album", "inputs": {"chat_id": -77}},
+                                     media_cache=True), 8)
+
     def test_folder_cost(self):
         self.assertEqual(limits.cost("folders", {}), 2)
         for action in ("create", "add", "remove", "delete"):

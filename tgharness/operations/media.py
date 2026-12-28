@@ -1,12 +1,14 @@
 """Visible album members and size-verified, no-clobber local downloads."""
+import hashlib
 import os
+from contextlib import nullcontext
 import re
 import tempfile
 from pathlib import Path
 
 from ..core.config import config
 from ..core.errors import HarnessError
-from ..core.views import DETAIL, present, project, sid
+from ..core.views import DETAIL, present, project, sid, topic
 from ..core.refs import target as resolve_target
 from .pages import message_page
 from .threads import reference
@@ -30,9 +32,12 @@ def _restricted(msg, chat):
 
 
 def protected(chat, msg):
+    raw = getattr(msg, "_raw", None)
     return (any(getattr(obj, "has_protected_content", False) for obj in (chat, msg, msg.chat))
+            or bool(getattr(raw, "noforwards", False) or getattr(raw, "ttl_period", None)
+                    or getattr(msg, "ttl_period", None))
             or any(getattr(getattr(msg, k, None), attr, None) for k in KINDS for attr in ("ttl_seconds", "view_once"))
-            or bool(getattr(getattr(getattr(msg, "_raw", None), "media", None), "ttl_seconds", None)))
+            or bool(getattr(getattr(raw, "media", None), "ttl_seconds", None)))
 
 
 def save_asset(name, data):
@@ -100,25 +105,88 @@ def _incomplete():
                         "Check media-info and retry only after verifying the source.")
 
 
-async def _stage(app, msg, path, size):
+async def _stage(app, msg, path, size, cache=None, key=None, prefix=None):
     written = 0
+    h = hashlib.sha256() if key else None
+    can_resume = False
+    if key:
+        from ..core.media_cache import CHUNK, digest, resumable
+        can_resume = resumable(app)
     with path.open("xb") as out:
         os.fchmod(out.fileno(), 0o600)
-        async for block in app.stream_media(msg):
-            if not block or written + len(block) > size:
+        if prefix and can_resume:
+            source, expected, written = prefix
+            h = await digest(source, written, out)
+            if h.hexdigest() != expected or out.tell() != written:
                 raise _incomplete()
-            written += out.write(block)
+        start = written
+        stream = app.stream_media(msg, offset=start // CHUNK) if start else app.stream_media(msg)
+        try:
+            async for block in stream:
+                if not block and written == size:
+                    break  # the fork may return an empty terminal chunk on exact multiples
+                if not block or written + len(block) > size:
+                    can_resume = False
+                    raise _incomplete()
+                written += out.write(block)
+                if key:
+                    h.update(block)
+                if can_resume and written < size and len(block) != CHUNK:
+                    can_resume = False
+        finally:
+            if can_resume and start < written < size and written % CHUNK == 0:
+                out.flush()
+                await cache.put(key, path, written, h.hexdigest(), "part")
     if written != size or path.stat().st_size != size:
         raise _incomplete()
+    return (h.hexdigest() if key else None), start
 
 
-async def _save(app, chat, messages, args):
+def _key(account, owner, msg):
+    from ..core.media_cache import identity
+    asset = _file(msg)
+    kind = next(name for name in KINDS if getattr(msg, name, None) is asset)
+    return identity(account, owner, msg.chat.id, topic(msg), kind, asset)
+
+
+async def _cache_access(app, chat, owner):
+    if not owner or getattr(chat, "is_banned", False):
+        raise HarnessError("ACCESS_DENIED", "Unverified account or chat access.", "Verify chat access.")
+    if chat.id > 0 and chat.id != owner:
+        # A lightweight private Chat omits both users' forwarding restrictions.
+        from .transfer import private_access
+        await private_access(app, await app.resolve_peer(chat.id), chat.id, source=True)
+
+
+async def _recheck(app, args, account, owner, jobs):
+    chat, target, current = await resolve_target(app, args, identify=True)
+    await _cache_access(app, chat, current)
+    if protected(chat, target):
+        raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral media.", "Do not download this file.")
+    messages = await _members(app, target) if len(jobs) > 1 else [target]
+    if current == owner and len(jobs) == len(messages):
+        for msg, (original, _, _, key) in zip(messages, jobs):
+            if (msg.id != original.id or msg.chat.id != original.chat.id or _restricted(msg, chat)
+                    or msg.media_group_id != original.media_group_id or _file(msg).file_size != _file(original).file_size
+                    or (key and _key(account, current, msg) != key)):
+                break
+        else:
+            return
+    raise HarnessError("MEDIA_CHANGED", "Media or access changed during download.", "Inspect the source again.")
+
+
+async def _save(app, chat, messages, args, account, owner):
     budget = args.get("max_bytes")
     budget = DEFAULT_BYTES if budget is None else budget
     if type(budget) is not int or not 0 < budget <= MAX_BYTES:
         raise HarnessError("INVALID_ARGUMENT", "Invalid byte budget.", "Use --max-bytes 1..536870912.")
     root = config.download_dir
     jobs, total = [], 0
+    cache = None
+    if config.media_cache_mib:
+        from ..core.media_cache import Cache, digest, private
+        cache = Cache(config)
+        await _cache_access(app, chat, owner)
     for msg in messages:
         if _restricted(msg, chat):
             raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral media.", "Do not download this file.")
@@ -129,19 +197,56 @@ async def _save(app, chat, messages, args):
         if total > budget:
             raise HarnessError("SIZE_LIMIT", "Total exceeds the download budget.", "Check sizes or choose fewer files.")
         dst = _destination(root, msg, args.get("file_name"))
-        if os.path.lexists(dst):
+        key = _key(account, owner, msg) if cache and size <= cache.cap else None
+        if not key and os.path.lexists(dst):
             raise _collision()
-        jobs.append((msg, dst, size))
+        jobs.append((msg, dst, size, key))
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.resolve() != root:
         raise HarnessError("INVALID_PATH", "Download root changed.", "Verify the configured folder.")
-    with tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp:
+    lock = cache.locked() if cache else nullcontext()
+    with lock, tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp:
+        if cache and not any(job[3] for job in jobs):
+            cache.prune()
         staging = Path(tmp)
-        for msg, dst, size in jobs:
-            await _stage(app, msg, staging / dst.name, size)
+        receipts, pending, stores = [], [], {}
+        # Check every existing destination before starting any transfer.
+        for msg, dst, size, key in jobs:
+            receipt = dict(reference(chat.id, msg.id), path=str(dst), name=dst.name, size=size)
+            receipts.append(receipt)
+            hit = await cache.lookup(key, size) if key else None
+            if os.path.lexists(dst):
+                if (not hit or hit[2] != size or not private(dst) or dst.stat().st_size != size
+                        or (await digest(dst, size)).hexdigest() != hit[1]):
+                    raise _collision()
+                receipt.update(cache="hit", sha256=hit[1], transferred_bytes=0)
+            else:
+                pending.append((msg, dst, size, key, receipt, hit))
+        for msg, dst, size, key, receipt, hit in pending:
+            staged = staging / dst.name
+            if not key:
+                await _stage(app, msg, staged, size)
+                if cache:
+                    receipt.update(cache="bypass", transferred_bytes=size)
+                continue
+            if (hit and hit[2] == size) or key in stores:
+                src, checksum = hit[:2] if hit and hit[2] == size else stores[key]
+                with staged.open("xb") as out:
+                    os.fchmod(out.fileno(), 0o600)
+                    if (await digest(src, size, out)).hexdigest() != checksum:
+                        raise _incomplete()
+                receipt.update(cache="hit", sha256=checksum, transferred_bytes=0)
+            else:
+                checksum, start = await _stage(app, msg, staged, size, cache, key, hit)
+                stores[key] = staged, checksum
+                receipt.update(cache="resumed" if start else "miss", sha256=checksum, transferred_bytes=size - start)
+        if stores:
+            await _recheck(app, args, account, owner, jobs)
+            for key, (path, checksum) in stores.items():
+                await cache.put(key, path, path.stat().st_size, checksum)
         published = []
         try:
-            for _, dst, _ in jobs:
+            for _, dst, *_ in pending:
                 os.link(staging / dst.name, dst)  # atomic failure on existing file or symlink
                 published.append(dst)
         except OSError as exc:
@@ -151,12 +256,12 @@ async def _save(app, chat, messages, args):
             if isinstance(exc, FileExistsError):
                 raise _collision() from None
             raise
-        return [dict(reference(chat.id, msg.id), path=str(dst), name=dst.name, size=dst.stat().st_size)
-                for msg, dst, _ in jobs]
+        return receipts
 
 
 async def media_operation(app, command, args, account):
-    chat, target, _ = await resolve_target(app, args)
+    caching = bool(config.media_cache_mib and command in ("download", "download_album"))
+    chat, target, owner = await resolve_target(app, args, identify=caching)
     mid = target.id
     if command == "media_info":
         restricted = _restricted(target, chat)
@@ -165,8 +270,10 @@ async def media_operation(app, command, args, account):
                     **present(media=info.get("media"), album_id=sid(target.media_group_id),
                               file=info.get("file"), link=info.get("link"))), {}
     if command == "download":
-        receipt, = await _save(app, chat, [target], args)
+        receipt, = await _save(app, chat, [target], args, account, owner)
         return receipt, {}
+    if command == "download_album" and protected(chat, target):
+        raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral media.", "Do not download this file.")
     members = await _members(app, target)
     meta = {"album_id": sid(target.media_group_id), "coverage": "visible_members_only"}
     if command == "album":
@@ -175,5 +282,5 @@ async def media_operation(app, command, args, account):
         return data, {**page_meta, **meta}
     if command != "download_album" or len(members) < 2:
         raise HarnessError("ALBUM_INCOMPLETE", "Only one member visible.", "Check album before downloading.")
-    receipts = await _save(app, chat, members, args)
+    receipts = await _save(app, chat, members, args, account, owner)
     return {"files": receipts, "total_bytes": sum(row["size"] for row in receipts)}, meta

@@ -134,6 +134,11 @@ class Config:
         self.download_dir = Path(
             _env("TGHARNESS_DOWNLOAD_DIR", harness.get("download_dir") or self.workdir / "downloads")
         ).expanduser().resolve()
+        self.media_cache_mib = harness.get("media_cache_mib", 0)
+        self.media_cache_ttl = harness.get("media_cache_ttl", 3600)
+        if (type(self.media_cache_mib) is not int or not 0 <= self.media_cache_mib <= 512
+                or type(self.media_cache_ttl) is not int or not 1 <= self.media_cache_ttl <= 86400):
+            raise ValueError("media_cache_mib must be 0..512 and media_cache_ttl 1..86400 seconds")
         self.pretty_json = _as_bool(_env("TGHARNESS_PRETTY_JSON", harness.get("pretty_json")), True)
 
     def _validate_unique_sessions(self) -> None:

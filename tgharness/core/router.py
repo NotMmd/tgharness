@@ -110,9 +110,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
         native_send = writing and command == "agent_write" and limits.reviewed_native(args)
+        cost = limits.cost(command, args, media_cache=getattr(pool.config, "media_cache_mib", 0))
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
                                 extra_reads=limits.review_reads(args) if native_send else 0,
-                                skip=skip, cost=limits.cost(command, args),
+                                skip=skip, cost=cost,
                                 connection=connection.charged if connection else None):
             if command in {"wait", "watch"}:
                 if pool.event_hubs.get(account) is not hub:

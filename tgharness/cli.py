@@ -161,6 +161,8 @@ def build_parser() -> argparse.ArgumentParser:
     tune.add_argument("--reset", action="store_true", help="Restore defaults without clearing usage or server waits.")
     for key, (_, low, high, help_text) in limits.OPTIONS.items():
         tune.add_argument("--" + key.replace("_", "-"), type=int, help=f"{help_text} ({low}..{high})")
+    cache = sub.add_parser("media-cache", help="inspect or purge the local download cache across accounts")
+    cache.add_argument("action", choices=("status", "purge"))
     sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
@@ -737,6 +739,18 @@ async def _diagnostics(namespace):
 
 
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
+    if namespace.command == "media-cache":
+        if namespace.agent:
+            raise HarnessError("READ_ONLY", "Operator-only cache controls.", "Ask the operator to manage the cache.")
+        if (namespace.account or namespace.accounts or namespace.all_accounts or namespace.direct
+                or namespace.no_rate_limit):
+            raise HarnessError("INVALID_ARGUMENT", "Cache management covers all accounts in the workdir.",
+                               "Use media-cache status or purge without account or transport flags.")
+        from .core.media_cache import Cache
+        data = Cache(config).manage(namespace.action)
+        meta = {"operation": namespace.command, "transport": "local"}
+        print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
+        return 0
     if namespace.command in {"limits", "limits-set"}:
         if not namespace.account or namespace.no_rate_limit or namespace.direct:
             raise HarnessError("INVALID_ARGUMENT", "Local limit controls need one explicit account.",

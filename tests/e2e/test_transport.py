@@ -1,3 +1,5 @@
+import time
+
 from .base import OfflineCase
 
 
@@ -21,7 +23,14 @@ class TransportTests(OfflineCase):
         self.assertEqual(result["data"]["status"], "outcome_unknown")
         self.options["env"]["TGHARNESS_IPC_TIMEOUT"] = "5"
         self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
-        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "verified")
+        # The fake send takes 0.6s. A fresh CLI may now beat the daemon's readback.
+        # Observe the receipt only; never replay the write while waiting for verification.
+        deadline = time.monotonic() + 2
+        status = self.invoke("receipt", key)["data"]["status"]
+        while status == "outcome_unknown" and time.monotonic() < deadline:
+            time.sleep(0.05)
+            status = self.invoke("receipt", key)["data"]["status"]
+        self.assertEqual(status, "verified")
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
 
     def test_active_server_blocks_second_owner(self):

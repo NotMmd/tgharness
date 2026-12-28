@@ -1492,16 +1492,9 @@ if __name__ == "__main__":
     if "pyrogram" in sys.modules:
         raise RuntimeError("PyroTGFork loaded before offline setup")
     with ExitStack() as stack:
-        # Keep eager startup for explicit owners and reviewed execution /
-        # receipt recovery. The latter currently relies on process startup
-        # time for a delayed submission to finish after an IPC timeout.
-        eager = {"serve", "--direct", "--execute", "receipt"}
-        if any(arg.partition("=")[0] in eager for arg in sys.argv[1:]):
-            stack.enter_context(patch("pyrogram.Client", OfflineClient))
-        else:
-            finder = OfflineFork()
-            sys.meta_path.insert(0, finder)
-            stack.callback(sys.meta_path.remove, finder)
+        finder = OfflineFork()
+        sys.meta_path.insert(0, finder)
+        stack.callback(sys.meta_path.remove, finder)
         from tgharness.cli import main
 
         main()

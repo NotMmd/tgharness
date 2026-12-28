@@ -8,15 +8,17 @@ from .base import OfflineCase, TIMEOUT
 
 class FakeStartup(OfflineCase):
     def traced(self, transport, *args):
+        account = [] if args[0] == "receipt" else ["--account", "work"]
         result = subprocess.run(
             [*self.cli[:-1], "-X", "importtime", self.cli[-1],
-             "--account", "work", "--request-id", "startup", *args],
+             *account, "--request-id", "startup", *args],
             timeout=TIMEOUT, **self.options,
         )
         self.assertEqual(result.returncode, 0, (result.stdout, result.stderr[-1000:]))
         response = json.loads(result.stdout)
         self.assertTrue(response["ok"])
-        self.assertEqual(response["meta"]["account"], "work")
+        if account:
+            self.assertEqual(response["meta"]["account"], "work")
         self.assertEqual(response["meta"]["request_id"], "startup")
         self.assertEqual(response["meta"]["transport"], transport)
         modules = set()
@@ -36,3 +38,10 @@ class FakeStartup(OfflineCase):
         self.start_server()
         self.assertEqual(self.traced("ipc", "me")["username"], "office")
         self.assertFalse(list(self.home.rglob("*.session*")))
+
+    def test_local_receipt_needs_no_fork(self):
+        self.configure()
+        self.start_server()
+        plan = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")
+        receipt = self.traced("local", "receipt", plan["data"]["plan_id"])
+        self.assertEqual(receipt["status"], "pending")

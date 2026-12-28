@@ -21,6 +21,60 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_profile_grant_matrix(self):
+        from tgharness.mcp_server import Bridge, REVIEWED, DOWNLOADS
+        local = {"tg_status", "tg_accounts"}
+        forbidden = {"tg_" + k for k in (*REVIEWED, *DOWNLOADS, "limits_set", "receipt", "draft", "watch")}
+        profiles = ("minimal", "reader", "assistant", "full")
+        broad = dict(writes="reviewed", download_mib=8, manage_limits=True, events=True,
+                     checkpoints=True, drafts=True, manage_topics=True, manage_folders=True)
+        grants = ["work:*", "work:self"]
+        previous = local
+        for profile in profiles:
+            with self.subTest(profile=profile):
+                self.assertEqual(set(Bridge([], profile=profile, **broad).tools), local)
+                default = Bridge(["work:73"], profile=profile)
+                self.assertFalse(forbidden.intersection(default.tools))
+                self.assertNotIn("tg_search_global", default.tools)
+                self.assertNotIn("tg_saved", default.tools)
+                bridge = Bridge(grants, profile=profile, **broad)
+                self.assertLess(previous, set(bridge.tools))
+                self.assertEqual(set(bridge.tools), set(bridge.validators))
+                self.assertEqual(list(bridge.tools.values()), bridge.listing.tools)
+                previous = set(bridge.tools)
+                if profile in ("minimal", "reader"):
+                    self.assertFalse(forbidden.intersection(previous))
+                if profile == "reader":
+                    self.assertTrue({"tg_search", "tg_topics", "tg_replies", "tg_thread", "tg_batch"} <= previous)
+                if profile == "assistant":
+                    self.assertTrue({"tg_inbox", "tg_send", "tg_receipt", "tg_emoji", "tg_media_preview"} <= previous)
+                    self.assertFalse({"tg_limits_set", "tg_delete_message", "tg_manage_folder"} & previous)
+        self.assertEqual(Bridge(grants, **broad).listing, Bridge(grants, profile="full", **broad).listing)
+        for opts in ({"profile": "unknown"}, {"profile": "reader", "tools": "tg_what"},
+                     {"profile": "assistant", "tools": "tg_send"}):
+            with self.assertRaises(ValueError):
+                Bridge(grants, **opts)
+
+    def test_profile_builds_only_visible_schemas(self):
+        from unittest.mock import patch
+        from tgharness import mcp_server as server
+        with patch.object(server, "inputs_for", wraps=server.inputs_for) as build:
+            bridge = server.Bridge(["work:*"], "reviewed", 8, profile="reader", manage_limits=True,
+                                   events=True, tools="tg_history,tg_batch,tg_send,tg_inbox,tg_limits_set")
+        self.assertEqual(set(bridge.tools), {"tg_accounts", "tg_status", "tg_history", "tg_batch"})
+        self.assertEqual(bridge.batch_reads, ["history"])
+        self.assertEqual([call.args[1] for call in build.call_args_list], ["history", "batch"])
+        with self.assertRaises(ValueError):
+            server.Bridge(["work:*"], tools="tg_batch,tg_inbox", profile="reader")
+
+    async def test_profile_denies_hidden_operation_before_dispatch(self):
+        from tgharness.mcp_server import Bridge
+        from tgharness.core.errors import HarnessError
+        bridge = Bridge(["work:*"], "reviewed", 1, profile="reader")
+        with self.assertRaises(HarnessError) as error:
+            await bridge.execute("send", {}, "test")
+        self.assertEqual(error.exception.code, "ACCESS_DENIED")
+
     def test_watch_contract(self):
         from tgharness.mcp_server import Bridge
         for bridge in (Bridge(["work:*"], "reviewed"), Bridge(["work:self"], events=True)):

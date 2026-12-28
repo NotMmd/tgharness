@@ -391,6 +391,76 @@ class Wire(OfflineCase):
         self.assertEqual(self.tool("download", **ref)["error"]["code"], "FILE_EXISTS")
         self.assertEqual(self.tool("download", **dict(ref, message_id=49))["data"]["size"], 9000)
 
+    def test_profile_minimal_over_stdio(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--profile", "minimal", "--allow", ALLOW, "--writes", "reviewed",
+                      "--download-mib", "1", "--manage-limits")
+        names = [tool["name"] for tool in self.rpc("tools/list")["result"]["tools"]]
+        self.assertEqual(names, ["tg_status", "tg_accounts", "tg_resolve", "tg_inspect", "tg_context", "tg_history"])
+        status = self.tool("status")["data"]
+        self.assertEqual((status["profile"], status["writes"]), ("minimal", "off"))
+        for op in ("send", "limits_set", "download", "emoji", "batch", "dialogs"):
+            self.assertIn("error", self.rpc("tools/call", name="tg_" + op, arguments={}))
+        args = dict(chat_id=CHAT, limit=1)
+        self.assertFalse(self.tool("history", account="home", **args)["ok"])
+        page = self.tool("history", account="work", short_refs=True, **args)
+        inspected = self.tool("inspect", account="work", ref=page["data"][0]["ref"])
+        self.assertEqual(inspected["data"]["id"], "49")
+        self.assertFalse((self.home / "writes").exists())
+        self.assertFalse((self.home / "streams").exists())
+
+    def test_profile_reader_batch_and_links_cannot_recover_hidden_tools(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--profile", "reader", "--writes", "preview", "--tools",
+                      "tg_inbox,tg_batch,tg_send,tg_resolve,tg_inspect")
+        tools = self.rpc("tools/list")["result"]["tools"]
+        self.assertEqual({t["name"] for t in tools}, {"tg_accounts", "tg_status", "tg_batch", "tg_resolve", "tg_inspect"})
+        self.assertIn("error", self.rpc("tools/call", name="tg_inbox", arguments={"account": "work"}))
+        rows = [{"op": "resolve", "args": {"link": "t.me/c/1234567890/7/42"}, "id": "link"},
+                {"op": "inbox", "id": "hidden"}, {"op": "history", "id": "filtered", "args": {"chat_id": CHAT}}]
+        link, hidden, filtered = self.tool("batch", account="work", requests=rows)["data"]
+        self.assertEqual([action["op"] for action in link["data"]["actions"]], ["inspect"])
+        for denied in (hidden, filtered):
+            self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse((self.home / "writes").exists())
+
+    @unittest.skipUnless(importlib.util.find_spec("rlottie_python") and importlib.util.find_spec("PIL"),
+                         "install frames extra")
+    def test_profile_assistant_custom_emoji_images_without_write_grant(self):
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from .test_frames import sticker
+        from .test_send_media import sample
+        self.configure()
+        sticker(self.home)
+        (self.home / "emoji.webp").write_bytes(sample("webp"))
+        self.start_server()
+        self.open_mcp("--profile", "assistant", "--allow", ALLOW, "--download-mib", "1")
+        args = dict(account="work", chat_id=CHAT, message_id=62)
+        self.assertIn("error", self.rpc("tools/call", name="tg_react", arguments=args))
+        args["emoji_id"] = self.tool("reactions", **args)["data"]["custom_emoji"][0]["id"]
+        still = self.rpc("tools/call", name="tg_emoji", arguments=args)["result"]["content"][1]
+        self.assertEqual(still["mimeType"], "image/webp")
+        self.assertEqual(base64.b64decode(still["data"], validate=True), sample("webp"))
+        (self.home / "no-thumb").touch()
+        args.update(frames=3, allow_original=True)
+        result = self.rpc("tools/call", name="tg_media_preview", arguments=args)["result"]
+        data = result["structuredContent"]["data"]
+        self.assertEqual(data["emoji_id"], args["emoji_id"])
+        self.assertEqual([frame["time_ms"] for frame in data["items"]], [0, 67, 133])
+        frame = result["content"][1]
+        self.assertEqual(frame["mimeType"], "image/jpeg")
+        with Image.open(BytesIO(base64.b64decode(frame["data"], validate=True))) as sheet:
+            for i, x in enumerate((54, 112, 170)):
+                red, green, _ = sheet.getpixel((224 * i + x, 124))
+                self.assertTrue(red > 210 and green < 40)
+                self.assertGreater(sheet.getpixel((224 * i + (170 if not i else 54), 124))[1], 210)
+        self.assertFalse((self.home / "writes").exists())
+        self.assertFalse(list((self.home / "downloads").iterdir()))
+
     def test_minimal_tools_and_budget(self):
         self.configure()
         self.start_server()

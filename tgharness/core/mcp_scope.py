@@ -8,6 +8,15 @@ READS = ("identity", "dialogs", "inbox", "unread", "chat", "resolve", "inspect",
          "folders", "saved", "draft", "poll_results", "reactions", "media_info", "album", "probe_message", "profile", "permissions", "members")
 
 
+# Explicit opt-in lists: future tools enter full, never a narrower profile by accident.
+MINIMAL = frozenset({"resolve", "inspect", "context", "history"})
+READER = MINIMAL | {"identity", "dialogs", "search", "search_global", "topics", "thread", "replies",
+                    "pinned", "reactions", "media_info", "album", "batch"}
+ASSISTANT = READER | {"limits", "inbox", "mentions", "changes", "saved", "draft", "wait", "watch",
+                       "download", "emoji", "media_preview", "send", "react", "save_draft", "receipt"}
+PROFILES = {"minimal": MINIMAL, "reader": READER, "assistant": ASSISTANT, "full": None}
+
+
 def denied():
     return HarnessError("ACCESS_DENIED", "Account or chat outside this grant.",
                         "Use tg_accounts to check scope. Ask the operator before expanding access.")

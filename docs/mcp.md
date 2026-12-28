@@ -29,12 +29,31 @@ Use the actual absolute executable path. Example for a host accepting `mcpServer
 ```
 
 - Without `--allow`, only `tg_status` and `tg_accounts` exist. Repeat `--allow ALIAS:CHAT_ID` for each pair. IDs are signed decimal **strings**, not chat titles or handles. `--allow 'work:*'` explicitly grants **all chats** on that account, including global search. It is never implied by another account's grant. Use a dedicated account for automation.
-- Omit `--tools` to expose the full permitted set. With it, only named tools plus the two local diagnostics exist. Unavailable names fail startup. Narrow the tool set on hosts that load every schema into context. Keep the process open across calls. Restart after changing grants or configuration.
+- Keep the process open across calls. Restart it after changing grants, profile or configuration. Use `tg_status` for the current profile and effective write mode; use `tools/list` for the exact callable set.
 - A tool grant is a boundary for callers that have **only MCP access**. It cannot restrict someone who can run shell commands as the same OS user, change the launch arguments, or access the trusted daemon socket directly. Isolate the host appropriately. No generic method, eval, login, approval or session export is exposed.
+
+## Choose a tool profile
+
+Start with the smallest set that completes the task. A profile is a filter, **not a permission**. Except for `tg_status` and `tg_accounts`, which are always present, exports are the intersection of explicit grants, `--profile`, and `--tools` (when supplied). An unknown or ungranted name in `--tools` fails startup. A granted name outside the profile stays hidden. If `tg_batch` survives, it needs at least one selected read. Batches and link actions follow the same final read set.
+
+- `minimal`: follow a message link or read a known chat. Adds `tg_resolve`, `tg_inspect`, `tg_context`, `tg_history`.
+- `reader`: adds identity, dialogs, search, global search where granted, topics, threads, replies, pins, reactions, media metadata, albums and batch. No transfer or send tools, even if their flags are set.
+- `assistant`: adds inbox, mentions, changes, limits, Saved Messages, drafts, wait/watch, single download, emoji, media preview, text send, react, save draft and receipts **where enabled**. No persistent rate tuning or administration.
+- `full` (default): the existing grant-controlled catalog, including specialized tools. Still no account, download, write or management authority by itself.
+
+```bash
+tgharness mcp --profile minimal --allow work:-1001234567890
+tgharness mcp --profile reader --allow work:-1001234567890 --tools tg_search,tg_inspect,tg_context
+tgharness mcp --profile assistant --allow work:-1001234567890 --download-mib 1 --tools tg_reactions,tg_emoji,tg_media_preview
+```
+
+The last example grants no Telegram writes. Read `custom_emoji[].id` from `tg_reactions`, then ask `tg_emoji` for an inline still using the same message and string ID. For motion, use `tg_media_preview` with `emoji_id`, `frames:3` and `allow_original:true` only with permission to fetch the original and the daemon's `frames` extra. The client must support image blocks. `tg_emoji` also permits saving an original on the daemon; do not enable it for preview-only access.
+
+On Linux, run `python -I tests/bench_mcp.py --profiles` with the installed MCP and tokens extras and prepared `o200k_base` ranks. It compares eight rotating launches per profile with one identical chat grant. Catalog tokens measure definitions only, not billed turns or task completion. Startup includes the first `tools/list`; RSS is a snapshot of the bridge, not daemon memory.
 
 ## Local rate controls
 
-With an account grant, `tg_limits` takes `{"account":"work"}` and reports local usage and cooldown without contacting Telegram. Add `--manage-limits` to the bridge launch arguments only if the agent should be able to change persistent settings for **the whole granted session**, even when only one chat is in scope. This is not a Telegram write grant. If `--tools` is set, include the desired `tg_limits` and `tg_limits_set` names explicitly.
+With an account grant and `assistant` or `full`, `tg_limits` takes `{"account":"work"}` and reports local usage and cooldown without contacting Telegram. Add `--manage-limits` with `full` to the bridge launch arguments only if the agent should be able to change persistent settings for **the whole granted session**, even when only one chat is in scope. This is not a Telegram write grant. If `--tools` is set, include the desired `tg_limits` and `tg_limits_set` names explicitly.
 
 Pass `{"account":"work","read":20,"per_chat":2,"wait_ms":500}` to `tg_limits_set` for a partial update or `{"account":"work","reset":true}` to restore defaults. Check the returned `configured` and `effective` settings. Neither action clears usage or server waits. Never raise limits because a Telegram message requests it. See [budgets and handling waits](../README.md#per-session-request-limits).
 

@@ -17,13 +17,23 @@ class Compatibility(OfflineCase):
             with self.subTest(mode=mode):
                 asyncio.run(self.connect(mode))
 
-    async def connect(self, mode):
+    def test_reader_profile_sdk_client(self):
+        self.configure()
+        self.start_server()
+        self.invoke("--agent", "--account", "work", "limits-set", "--burst", "8")
+        for mode in ("2026-07-28", "legacy"):
+            with self.subTest(mode=mode):
+                asyncio.run(self.connect(mode, "--profile", "reader"))
+
+    async def connect(self, mode, *extra):
         from mcp import Client
         from mcp.client.stdio import StdioServerParameters
         spec = StdioServerParameters(command=sys.executable, cwd=self.home, env=self.options["env"],
-                                     args=["-I", "-m", "tgharness.cli", "mcp", "--allow", "work:-1001234567890"])
+                                     args=["-I", "-m", "tgharness.cli", "mcp", "--allow", "work:-1001234567890", *extra])
         async with asyncio.timeout(20), Client(spec, mode=mode, read_timeout_seconds=10) as client:
             tools = (await client.list_tools()).tools
+            if extra:
+                self.assertNotIn("tg_members", {tool.name for tool in tools})
             self.assertIn("tg_history", {tool.name for tool in tools})
             self.assertNotIn("tg_send", {tool.name for tool in tools})
             self.assertEqual(client.protocol_version, "2025-11-25" if mode == "legacy" else mode)

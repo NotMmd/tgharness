@@ -20,6 +20,7 @@ LOCAL = {
     "receipt": "Look up a local plan after an uncertain result. Never resends.",
 }
 READS = {
+    "wait": "Wait for the first new message in one chat, including outgoing messages.",
     "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
     "me": "Get the current Telegram identity, not the account registry.",
     "account list": "List configured accounts and runtime state, not proof of authorization.",
@@ -72,6 +73,7 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "wait": ("wait --chat @example --timeout 1",),
     "schedule": ("schedule 73 --text-stdin --at TOMORROW --dry-run",),
     "reschedule": ("reschedule 73 99 --at TOMORROW --dry-run",),
     "cancel-scheduled": ("cancel-scheduled 73 99 --dry-run",),
@@ -115,6 +117,7 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "wait": "a brief message with ref or status=timeout",
     "schedule": "pending plan or queue receipt",
     "reschedule": "pending plan or queue time-change receipt",
     "cancel-scheduled": "pending plan or queue removal receipt",
@@ -142,6 +145,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "wait": "Needs serve --events ACCOUNT. No history polling or replay; use changes to check gaps.",
     "schedule": "Use an explicit topic in forums. A verified scheduled_id is not a delivery ID.",
     "reschedule": "Use the id from history --scheduled. Check the original text and both times.",
     "cancel-scheduled": "Use the id from history --scheduled. Disappearance alone is not proof of cancellation.",
@@ -309,10 +313,12 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders")) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "wait":
+        props["timeout"].update(minimum=1, maximum=300)
     if name == "folders":
         props["folder_id"].update(minimum=2, maximum=2147483647)
         props["query"].update(minLength=1, maxLength=128, pattern=r"\S")

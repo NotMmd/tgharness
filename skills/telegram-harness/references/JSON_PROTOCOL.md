@@ -329,6 +329,10 @@ Use `inspect` to retrieve a single message and `data.ref`. Ordinary `history` ro
 - An observed version mismatch invalidates the approved plan, even if a later read shows the original text. Check `receipt PLAN_ID` for `invalidated`; do not reuse the approval. The local ledger clears the effect on invalidation or claim. Receipts omit both bodies.
 - `verification: edited_text` checks the original author, chat, message, date, topic, parent and exact replacement. `verification: delete_ack_and_empty` requires `acknowledged: true` (one affected update for the single-ID request) and `empty: true` (the matching Telegram MessageEmpty). `remote_visibility: not_checked` applies even with `scope: everyone`. Neither a failed lookup nor disappearance alone establishes deletion. Never auto-retry `submitted_unverified` or `outcome_unknown`.
 
+## Live wait
+
+`wait` / `tg_wait` returns `data: {"status":"timeout","chat_id":"73"}` with `ok:true` or `status:"message"` with the same chat ID and a `message` object (brief fields, `outgoing`, `ref`). The first observed ordinary new message wins, not an edit, scheduled queue entry or service action. No replay or delivery guarantees. `IPC_REQUIRED` rules out direct fallback. `EVENTS_DISABLED` means no opt-in or updates forbidden; `EVENTS_UNAVAILABLE` means the event account is not active. `EVENT_STREAM_LOST` is a broken wait, not a write receipt. Check gaps separately.
+
 ## Custom chat folders
 
 `folders` returns an ordered array of custom filters. `folder_id` is an integer. `explicit_count` counts pinned and included peers only. `rules` names active Telegram flags. `view=detail` adds `pinned`, `include`, `exclude` (decimal strings), `color`, `emoticon`, `title_noanimate`. No access hashes or inferred dynamic membership. `query` matches the title locally; combine it with `folder_id` for intersection.

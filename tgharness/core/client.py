@@ -46,11 +46,15 @@ async def start_authorized_client(
     cfg: Config | None = None,
     account: str | None = None,
     allow_disabled: bool = False,
+    live_events: bool = False,
     **client_kwargs: Any,
 ) -> Client:
     """Start an existing authorized session without triggering PyroTGFork's interactive start wizard."""
     active = cfg or config
     account_cfg = active.account(account, allow_disabled=allow_disabled)
+    if live_events:
+        client_kwargs.update(no_updates=False, workers=1, fetch_replies=0, skip_updates=True,
+                             max_message_cache_size=128)
     app = get_client(cfg=active, account=account_cfg.name, allow_disabled=allow_disabled, **client_kwargs)
     connected = False
     try:
@@ -60,6 +64,13 @@ async def start_authorized_client(
             raise RuntimeError(
                 f"Account '{account_cfg.name}' is not authorized. Run `tgharness account login {account_cfg.name}`."
             )
+        if live_events:
+            # Match Client.start's update handshake without its interactive login path.
+            from pyrogram import raw
+            await app.invoke(raw.functions.updates.GetState(), retries=0, sleep_threshold=0)
+            app.me = await app.get_me()
+            if not getattr(app.me, "id", None):
+                raise RuntimeError("Missing event account identity")
         initialize = getattr(app, "initialize", None)
         if callable(initialize):
             await initialize()

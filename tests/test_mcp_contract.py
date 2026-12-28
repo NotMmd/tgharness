@@ -21,6 +21,19 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_wait_contract(self):
+        from tgharness.mcp_server import Bridge
+        for grants in ([], ["work:self"]):
+            self.assertNotIn("tg_wait", Bridge(grants, events=True).tools)
+        bridge = Bridge(["work:73"], events=True)
+        self.assertNotIn("wait", bridge.batch_reads)
+        self.assertTrue(bridge.tools["tg_wait"].annotations.read_only_hint)
+        validate = bridge.validators["tg_wait"].is_valid
+        self.assertTrue(validate(dict(account="work", chat_id="73", timeout=300)))
+        for args in ({"timeout": True}, {"timeout": 0}, {"timeout": 301}, {"chat_id": "@user"},
+                     {"chat_id": 73}, {"_allowed": ["*"]}):
+            self.assertFalse(validate({"account": "work", "chat_id": "73", **args}))
+
     def test_folder_contract(self):
         from tgharness.mcp_server import Bridge
         from jsonschema import Draft202012Validator

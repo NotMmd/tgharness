@@ -99,6 +99,12 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
     skip = args.pop("_skip_local_limit", False)
     path = None
     try:
+        if command == "wait":
+            from . import events
+            seconds = events.validate(args)
+            hub = pool.event_hubs.get(account)
+            if hub is None:
+                raise events.unavailable()
         path = pool.config.account(account).session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
@@ -107,7 +113,12 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                                 extra_reads=limits.review_reads(args) if native_send else 0,
                                 skip=skip, cost=limits.cost(command, args),
                                 connection=connection.charged if connection else None):
-            app = await connection.get(pool, account) if connection else await pool.get(account)
+            if command == "wait":
+                if pool.event_hubs.get(account) is not hub:
+                    raise events.unavailable()
+                app = hub.app
+            else:
+                app = await connection.get(pool, account) if connection else await pool.get(account)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
             if command == "agent_write":
@@ -123,6 +134,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                 else:
                     result = envelope(review.preview(pool.config, effect), request_id=request_id,
                                       meta={"operation": args["operation"]})
+            elif command == "wait":
+                from ..operations.threads import checked_chat
+                chat = await checked_chat(app, args["chat_id"])
+                events.check_chat(chat.id, args.get("_allowed"))
             elif command == "account_status":
                 result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
             elif command in {"account_info", "account_photos"}:
@@ -131,6 +146,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                 if command == "changes":
                     args["_root"] = path.parent
                 result = await dispatch(app, command, args, request_id=request_id, account=account)
+        # Only setup consumes a read and a parallel Telegram slot.
+        if command == "wait":
+            data = await hub.wait(chat.id, seconds)
+            result = envelope(data, request_id=request_id, meta={"operation": command})
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
     error = result.get("error") or {}
@@ -236,6 +255,12 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
+        if command == "wait":
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            if not pool.persistent or name not in pool.event_accounts or pool.config.account(name).no_updates:
+                raise HarnessError("EVENTS_DISABLED", "Live events are off for this account.",
+                                   "Ask the operator about serve --events ACCOUNT and no_updates.")
+            return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command in {"changes", "emoji", "draft", "saved", "folders"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)

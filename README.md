@@ -260,6 +260,19 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Wait for one new message
+
+Instead of repeatedly fetching history, wait for one new message in a single chat. An operator must enable updates on the **existing session owner** at startup. Do not launch a second daemon against the same session.
+
+```sh
+# Operator: repeat --events for each opted-in account. no_updates: true vetoes it.
+tgharness serve --events work
+# Agent, in a separate terminal:
+tgharness --agent --account work wait --chat @example --timeout 60
+```
+
+`data.status` is `message` (brief content, `outgoing` and reusable `ref`) or `timeout` (normal success). The timer starts after setup, defaults to 30 seconds and accepts 1–300. One local read unit covers setup; idle waiting holds no Telegram operation slot. The fork still runs its own update synchronization. Events are best effort, including outgoing messages. There is no replay: check `changes` or history after a gap. MCP also needs `--events` and a chat grant; see [MCP](docs/mcp.md).
+
 ## Custom chat folders
 
 ```bash

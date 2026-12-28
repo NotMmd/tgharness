@@ -11,9 +11,12 @@ from .errors import public_error
 class AccountPool:
     """Own one live PyroTGFork Client per configured tgharness account."""
 
-    def __init__(self, cfg: Config | None = None, *, persistent: bool = True):
+    def __init__(self, cfg: Config | None = None, *, persistent: bool = True, event_accounts=None):
         self.config = cfg or config
         self.persistent = persistent
+        self.event_accounts = frozenset(event_accounts or ())
+        self.event_hubs = {}
+        self._daemon = event_accounts is not None
         self.clients: dict[str, Any] = {}
         self.start_errors: dict[str, str] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -26,6 +29,10 @@ class AccountPool:
         app = self.clients.pop(name, None)
         if app is None:
             return False
+        hub = self.event_hubs.pop(name, None)
+        if hub is not None:
+            hub.close()
+            await asyncio.sleep(0)  # Dispatcher queues handler removal on the loop.
         await stop_client(app)
         return True
 
@@ -41,15 +48,21 @@ class AccountPool:
                         f"Accounts '{live_name}' and '{name}' resolve to the same session file. "
                         "A file-backed PyroTGFork session cannot be owned by two live clients at once."
                     )
+            live = self.persistent and name in self.event_accounts and not account_cfg.no_updates
+            options = {"live_events": True} if live else ({"no_updates": True} if self._daemon else {})
             try:
                 app = await start_authorized_client(
                     cfg=self.config,
                     account=account_cfg.name,
                     allow_disabled=allow_disabled,
+                    **options,
                 )
             except Exception as exc:
                 self.start_errors[name] = public_error(exc, "account_status")["code"]
                 raise
+            if live:
+                from .events import EventHub
+                self.event_hubs[name] = EventHub(app)
             self.clients[name] = app
             self.start_errors.pop(name, None)
             return app

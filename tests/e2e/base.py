@@ -6,6 +6,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any
@@ -84,8 +85,18 @@ class OfflineCase(unittest.TestCase):
             encoding="utf-8",
         )
 
-    def start_server(self, *, work_error=None, expected_startup=None):
-        server = subprocess.Popen([*self.cli, "serve"], **self.options)
+    def assert_handler(self, expected):
+        log = self.home / "handlers"
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            if log.exists() and expected in log.read_text().splitlines():
+                return
+            time.sleep(0.02)
+        self.fail(f"missing handler transition {expected}")
+
+    def start_server(self, *, work_error=None, expected_startup=None, events=None):
+        flags = ["--events", events] if events else []
+        server = subprocess.Popen([*self.cli, "serve", *flags], **self.options)
         self.addCleanup(self.stop_server, server)
         assert server.stdout is not None
         self.assertTrue(select.select([server.stdout], [], [], TIMEOUT)[0], "no ready event")
@@ -94,6 +105,7 @@ class OfflineCase(unittest.TestCase):
         self.assertEqual(ready["data"]["startup"], expected_startup or {"home": None, "work": work_error})
         self.assertTrue(self.socket.is_socket())
         self.assertEqual(self.socket.stat().st_mode & 0o777, 0o600)
+        return server
 
     def stop_server(self, server):
         server.send_signal(signal.SIGINT)

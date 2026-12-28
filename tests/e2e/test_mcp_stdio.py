@@ -43,7 +43,7 @@ class Wire(OfflineCase):
             self.fail("MCP did not exit on EOF")
         self.assertEqual((self.proc.returncode, out, err), (0, "", ""))
 
-    def rpc(self, method, **params):
+    def send_request(self, method, **params):
         self.seq += 1
         params["_meta"] = {"io.modelcontextprotocol/protocolVersion": "2026-07-28",
                            "io.modelcontextprotocol/clientInfo": {"name": "offline", "version": "1"},
@@ -51,6 +51,9 @@ class Wire(OfflineCase):
         req = {"jsonrpc": "2.0", "method": method, "params": params, "id": self.seq}
         self.proc.stdin.write(json.dumps(req) + "\n")
         self.proc.stdin.flush()
+
+    def rpc(self, method, **params):
+        self.send_request(method, **params)
         self.assertTrue(select.select([self.proc.stdout], [], [], TIMEOUT)[0])
         line = self.proc.stdout.readline()
         self.assertTrue(line, "MCP closed before responding")
@@ -66,6 +69,53 @@ class Wire(OfflineCase):
         self.assertEqual(result["isError"], not obj["ok"])
         self.assertTrue(result["content"][0]["text"])
         return obj
+
+    def test_wait_scoped_event(self):
+        self.configure()
+        self.start_server(events="work")
+        self.open_mcp("--allow", ALLOW, "--events")
+        self.assertEqual(self.tool("wait", account="work", chat_id="73")["error"]["code"], "ACCESS_DENIED")
+        self.assertEqual(self.tool("wait", account="work", chat_id=CHAT, timeout=301)["error"]["code"], "INVALID_ARGUMENT")
+        self.assertFalse((self.home / "handlers").exists())
+        (self.home / "emit").touch()
+        result = self.tool("wait", account="work", chat_id=CHAT, timeout=3)
+        self.assertEqual(result["data"]["message"]["ref"], "m1:202:" + CHAT + ":44")
+        self.assertNotIn("PRIVATE", str(result))
+
+    def begin_wait(self):
+        self.configure()
+        self.start_server(events="work")
+        self.open_mcp("--allow", ALLOW, "--events")
+        self.send_request("tools/call", name="tg_wait", arguments=dict(account="work", chat_id=CHAT, timeout=300))
+        self.assert_handler("office add 1")
+
+    def test_wait_stdio_eof(self):
+        self.begin_wait()
+        self.proc.stdin.close()
+        self.proc.stdin = None
+        self.assert_handler("office remove 0")
+        self.proc.wait(timeout=5)
+        # The SDK may send a final transport error for the abandoned request.
+        line = self.proc.stdout.readline()
+        if line:
+            reply = json.loads(line)
+            self.assertEqual(reply["id"], self.seq)
+            self.assertEqual(reply["error"], {"code": -32000, "message": "Connection closed"})
+
+    def test_wait_cancel(self):
+        self.begin_wait()
+        notice = {"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": self.seq}}
+        self.proc.stdin.write(json.dumps(notice) + "\n")
+        self.proc.stdin.flush()
+        self.assert_handler("office remove 0")
+        self.assertTrue(self.tool("identity", account="work")["ok"])
+
+    def test_wait_hidden_without_opt_in(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW)
+        self.assertNotIn("tg_wait", {r["name"] for r in self.rpc("tools/list")["result"]["tools"]})
+        reply = self.rpc("tools/call", name="tg_wait", arguments=dict(account="work", chat_id=CHAT))
+        self.assertEqual(reply["error"]["code"], -32602)
 
     def test_modern_no_login(self):
         self.open_mcp()

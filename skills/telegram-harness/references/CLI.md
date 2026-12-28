@@ -82,6 +82,12 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Wait for one message
+
+`tgharness --agent --account work wait --chat @example --timeout 60` accepts a numeric ID or @username. IPC only. The operator opts the existing daemon into account-wide updates with `serve --events work`; repeat the flag for other aliases. `no_updates: true` still disables events. The ready record lists active event accounts. MCP requires its own `--events` flag and an explicit chat grant. No batch, direct or multi-account waits.
+
+One local read unit for setup, no history loop. Listen for 1–300 seconds after setup (default 30). Ctrl+C or disconnect to release the subscription. Other operations can proceed while waiting. Use `changes` or history for gaps.
+
 ## Custom chat folders
 
 ```bash

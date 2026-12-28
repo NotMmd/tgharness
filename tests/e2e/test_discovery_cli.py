@@ -101,7 +101,7 @@ class DiscoveryCLI(OfflineCase):
         (outbox / "sample.png").write_bytes(sample("png"))
         (outbox / "report.pdf").write_bytes(b"offline file")
         key = self.invoke("--agent", "--account", "work", "send", "@example", "hello", "--dry-run")["data"]["plan_id"]
-        self.start_server()
+        self.start_server(events="work" if not reviewed else None)
         # Previews and reads together exceed one fixture's rolling minute. Use
         # separate isolated accounts, keep admission enabled and change policy last.
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "120")

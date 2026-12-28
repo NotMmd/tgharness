@@ -138,6 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--events", action="store_true", help="enable tg_wait for granted chats on an opted-in daemon")
     mcp.add_argument("--manage-folders", action="store_true", help="enable custom folder reads for NAME:*; edits also require --writes")
     mcp.add_argument("--manage-topics", action="store_true", help="opt in to forum administration with --writes")
     mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
@@ -172,7 +173,12 @@ def build_parser() -> argparse.ArgumentParser:
     login.add_argument("--phone")
     login.add_argument("--account", dest="login_account", help="account name; defaults to the configured default")
 
-    sub.add_parser("serve", help="hold all enabled account sessions and serve commands over one Unix socket")
+    serve = sub.add_parser("serve", help="hold all enabled account sessions and serve commands over one Unix socket")
+    serve.add_argument("--events", action="append", default=[], metavar="ACCOUNT",
+                       help="opt in to live updates for one enabled account; repeat per account")
+    wait = sub.add_parser("wait", help="wait for one new message on the existing event daemon")
+    wait.add_argument("--chat", dest="chat_id", type=_chat_id, required=True, help="One chat ID or @username.")
+    wait.add_argument("--timeout", type=int, default=30, help="Seconds to listen after setup (1–300).")
 
     account = sub.add_parser("account", aliases=["accounts"], help="add, inspect, enable, disable, and manage account sessions")
     account_sub = account.add_subparsers(dest="account_command", required=True)
@@ -488,8 +494,10 @@ def _selected_accounts(namespace: argparse.Namespace) -> tuple[list[str] | None,
     return None, bool(namespace.all_accounts)
 
 
-async def _serve() -> None:
-    pool = AccountPool(config)
+async def _serve(events) -> None:
+    if not set(events) <= set(config.account_names(enabled_only=True)):
+        raise HarnessError("INVALID_ARGUMENT", "Invalid event account.", "Choose an exact enabled alias.")
+    pool = AccountPool(config, event_accounts=events)
     server = HarnessIPCServer(pool, dispatch_request)
     await server.start()
     try:
@@ -505,6 +513,7 @@ async def _serve() -> None:
             "socket": str(server.socket_path),
             "accounts": pool.status(),
             "startup": startup,
+            "events": sorted(pool.event_hubs),
         },
         "error": None,
         "meta": {"transport": "ipc-server"},
@@ -529,7 +538,7 @@ async def _dispatch_with_transport(
     response = None
     if namespace.no_rate_limit:
         args = dict(args, _skip_local_limit=True)
-    if (command == "agent_write" or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
+    if (command in {"agent_write", "wait"} or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
@@ -547,6 +556,10 @@ async def _dispatch_with_transport(
             response["meta"]["transport"] = "ipc"
 
     if response is None:
+        if command == "wait":
+            return error_envelope(HarnessError("IPC_REQUIRED", "Wait requires the existing event daemon.",
+                                               "Use IPC with serve --events ACCOUNT. Never start a second session."),
+                                  request_id=request_id, operation=command)
         if config.ipc_socket.exists():
             return error_envelope(HarnessError("SESSION_BUSY", "A daemon socket exists.",
                                                "Use IPC without --direct or check the daemon."),
@@ -755,7 +768,7 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     if not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
         check_command(operation, interactive=tty and getattr(namespace, "topic", None) is None, agent=namespace.agent)
     if namespace.command == "serve":
-        await _serve()
+        await _serve(namespace.events)
         return 0
 
     if namespace.command in {"account", "accounts"}:
@@ -804,7 +817,7 @@ def main() -> None:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
                               namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
-                              namespace.manage_folders))
+                              namespace.manage_folders, namespace.events))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

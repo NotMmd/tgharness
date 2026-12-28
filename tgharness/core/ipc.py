@@ -17,7 +17,7 @@ FRAME_LIMIT = 2 * 1024 * 1024
 # Use new wire names so it rejects these calls instead of doing unbounded work.
 SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
-SCOPED.update({"me", "resolve", "get_chat", "account_info", "account_photos"})
+SCOPED.update({"wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
 # Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
 TOKEN_PREFIX = "scoped.tokens.v1."
@@ -30,6 +30,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
+EVENTS_PREFIX = "scoped.events.v1."
 FOLDERS_PREFIX = "scoped.folders.v1."
 TOPICS_PREFIX = "scoped.topics.v1."
 SAVED_PREFIX = "scoped.saved.v1."
@@ -114,8 +115,11 @@ class HarnessIPCServer:
         self.socket_path = Path(socket_path or config.ipc_socket)
         self.server: asyncio.AbstractServer | None = None
         self._owns_socket = False
+        self._waits = set()
+        self._stopped = asyncio.Event()
 
     async def start(self) -> None:
+        self._stopped.clear()
         self.socket_path.parent.mkdir(parents=True, exist_ok=True)
         if self.socket_path.exists():
             try:
@@ -167,7 +171,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
+            for prefix in (EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
@@ -184,12 +188,16 @@ class HarnessIPCServer:
                 handler_kwargs["account_names"] = request.get("account_names") or None
             if accepts_extra or "all_accounts" in params:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
-            response = await self.handler(
-                self.client,
-                request.get("command", ""),
-                request.get("args") or {},
-                **handler_kwargs,
-            )
+            command = request.get("command", "")
+            args = request.get("args") or {}
+            if command == "wait":
+                if self._stopped.is_set():
+                    return None
+                response = await self._wait_until_disconnect(reader, args, handler_kwargs)
+                if response is None:
+                    return None
+            else:
+                response = await self.handler(self.client, command, args, **handler_kwargs)
             frame = _encode(response)
             if len(frame) > FRAME_LIMIT:
                 raise _oversize()
@@ -199,18 +207,44 @@ class HarnessIPCServer:
             frame = _encode(error_envelope(failure, request_id=rid, operation=request.get("command")))
         return frame
 
+    async def _wait_until_disconnect(self, reader, args, kwargs):
+        # Exactly one request per connection. EOF or another byte ends a subscription.
+        # Never propagate a disconnect into a write that may already have reached Telegram.
+        pending = asyncio.create_task(self.handler(self.client, "wait", args, **kwargs))
+        disconnected = asyncio.create_task(reader.read(1))
+        self._waits.add(pending)
+        try:
+            await asyncio.wait((pending, disconnected), return_when=asyncio.FIRST_COMPLETED)
+            if disconnected.done() or pending.cancelled():
+                return None
+            return pending.result()
+        finally:
+            self._waits.discard(pending)
+            disconnected.cancel()
+            pending.cancel()
+            await asyncio.gather(pending, disconnected, return_exceptions=True)
+
     async def serve_forever(self) -> None:
         if self.server is None:
             await self.start()
-        assert self.server is not None
-        async with self.server:
-            await self.server.serve_forever()
+        # start_unix_server already accepts clients. Cancel waits before draining
+        # connections: Server.serve_forever can otherwise block shutdown on 3.12+.
+        try:
+            await self._stopped.wait()
+        finally:
+            await self.stop()
 
     async def stop(self) -> None:
+        self._stopped.set()
         if self.server is not None:
-            self.server.close()
-            await self.server.wait_closed()
-            self.server = None
+            server, self.server = self.server, None
+            server.close()
+            pending = tuple(self._waits)
+            for task in pending:
+                task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            await server.wait_closed()
         if self._owns_socket and self.socket_path.exists():
             self.socket_path.unlink()
         self._owns_socket = False
@@ -258,6 +292,8 @@ async def send_ipc_command(
             prefix = SCHEDULE_PREFIX
         if command == "agent_write" and (args or {}).get("operation") == "manage_topic":
             prefix = TOPICS_PREFIX
+        if command == "wait":
+            prefix = EVENTS_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
                          "account_names": account_names, "all_accounts": bool(all_accounts)})
@@ -267,13 +303,18 @@ async def send_ipc_command(
         try:
             writer.write(frame)
             await asyncio.wait_for(writer.drain(), timeout)
-            line = await asyncio.wait_for(reader.readline(), timeout)
+            seconds = (args or {}).get("timeout", 30) if command == "wait" else 0
+            extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
+            line = await asyncio.wait_for(reader.readline(), timeout + extra)
             response = json.loads(line)
             if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
                     or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
                     or (request_id and response["meta"].get("request_id") != request_id)):
                 raise ValueError("Invalid IPC response")
         except (OSError, asyncio.TimeoutError, ValueError):
+            if command == "wait":
+                raise HarnessError("EVENT_STREAM_LOST", "Lost the event connection.",
+                                   "Check the daemon and use history or changes for any gap.") from None
             raise unknown_outcome() from None
         if wire_name != command and response["meta"].get("operation") == wire_name:
             raise HarnessError("DAEMON_OUTDATED", "The daemon cannot honor this operation.",

@@ -118,6 +118,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Waiting for a new message
+
+For the next message in a known chat, use `wait --chat ID --timeout 30` with an explicit account or `tg_wait` with an allowed numeric chat ID. Check `status` and `message.outgoing` before treating a message as a reply. Timeout means nothing matched while listening, not proof of an empty chat. Never start another session or enable updates yourself. Use `changes` for missed intervals, not a tight retry loop.
+
 ## Custom chat folders
 
 Use `folders` / `tg_folders` on the requested account. Match the ID, not just the title. Detail shows overrides and rules, not all dynamic matches. Preview `manage-folder` / `tg_manage_folder` and check both snapshots, including removed pins. Require separate approval. Never use chat deletion or leave to remove a folder. [CLI](references/CLI.md#custom-chat-folders)

@@ -673,6 +673,54 @@ class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
         self.message_cache = {}
+        self.no_updates = kwargs.get("no_updates", True)
+        self.workers = kwargs.get("workers", 20)
+        self.skip_updates = kwargs.get("skip_updates", True)
+        self.fetch_replies = kwargs.get("fetch_replies", 1)
+        self.dispatcher = None
+
+    async def initialize(self):
+        if not hasattr(self, "me"):
+            return
+        from pyrogram.dispatcher import Dispatcher
+        assert not self.no_updates and self.fetch_replies == 0 and self.workers == 1
+        self.loop = asyncio.get_running_loop()
+        self.dispatcher = Dispatcher(self)
+        await self.dispatcher.start()
+
+    def add_handler(self, handler, group=0):
+        from pyrogram.client import Client
+        result = Client.add_handler(self, handler, group)
+        self.loop.call_soon(self.audit_handler, "add")
+        if Path("emit").exists():
+            self.loop.call_later(0.1, self.emit)
+        return result
+
+    def remove_handler(self, handler, group=0):
+        from pyrogram.client import Client
+        Client.remove_handler(self, handler, group)
+        self.loop.call_soon(self.audit_handler, "remove")
+
+    def audit_handler(self, action):
+        with Path("handlers").open("a") as log:
+            print(self.name, action, sum(map(len, self.dispatcher.groups.values())), file=log)
+
+    def emit(self):
+        from io import BytesIO
+        from pyrogram.raw import types as r
+        from pyrogram.raw.core import TLObject
+        def wire(obj):
+            return TLObject.read(BytesIO(obj.write()))
+        users = {73: wire(r.User(id=73, first_name="Test", phone="PRIVATE_PHONE"))}
+        channel = r.Channel(id=1234567890, title="Test", megagroup=True, photo=r.ChatPhotoEmpty(), date=1)
+        chats = {channel.id: wire(channel)}
+        for mid, kind in enumerate((r.UpdateNewMessage, r.UpdateEditChannelMessage, r.UpdateNewScheduledMessage,
+                                    r.UpdateNewChannelMessage, r.UpdateNewChannelMessage), 41):
+            peer = r.PeerUser(user_id=73) if mid == 41 else r.PeerChannel(channel_id=channel.id)
+            msg = r.Message(id=mid, peer_id=peer, from_id=r.PeerUser(user_id=73), date=1735819200,
+                            message="خبر 🌱  " if mid == 44 else "PRIVATE_WRONG")
+            update = kind(message=msg) if mid == 43 else kind(message=msg, pts=1, pts_count=1)
+            self.dispatcher.updates_queue.put_nowait((wire(update), users, chats))
 
     async def connect(self):
         if self.name == "office" and Path("locked-office").exists():
@@ -878,6 +926,9 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, raw.functions.updates.GetState):
+            assert not self.no_updates
+            return raw.types.updates.State(pts=1, qts=0, date=1, seq=1, unread_count=0)
         f = raw.functions.messages
         if isinstance(query, (f.GetScheduledMessages, f.GetScheduledHistory, f.DeleteScheduledMessages)) or (
                 isinstance(query, (f.SendMessage, f.EditMessage)) and query.schedule_date is not None):
@@ -1173,7 +1224,8 @@ class OfflineClient:
         return self.sent
 
     async def stop(self):
-        pass
+        if self.dispatcher is not None:
+            await self.dispatcher.stop()
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
         if chat_id == "me":

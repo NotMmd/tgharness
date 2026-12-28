@@ -1466,7 +1466,42 @@ class OfflineClient:
 
 if __name__ == "__main__":
     sys.addaudithook(deny_network)
-    from tgharness.cli import main
+    from contextlib import ExitStack
+    from importlib.machinery import PathFinder
 
-    with patch("pyrogram.Client", OfflineClient):
+    class OfflineFork:
+        """Patch only the real fork's exported Client, on first import."""
+
+        def find_spec(self, fullname, path, target=None):
+            if fullname != "pyrogram":
+                return None
+            spec = PathFinder.find_spec(fullname, path, target)
+            if spec is None or spec.loader is None:
+                raise ImportError("Offline tests require PyroTGFork")
+            load = spec.loader.exec_module
+
+            def load_offline(module):
+                load(module)
+                stack.enter_context(patch.object(module, "Client", OfflineClient))
+
+            stack.enter_context(patch.object(spec.loader, "exec_module", load_offline))
+            return spec
+
+    # Install before the CLI imports so even a fallback to direct mode
+    # cannot bind the real Client. Never infer transport from a socket path.
+    if "pyrogram" in sys.modules:
+        raise RuntimeError("PyroTGFork loaded before offline setup")
+    with ExitStack() as stack:
+        # Keep eager startup for explicit owners and reviewed execution /
+        # receipt recovery. The latter currently relies on process startup
+        # time for a delayed submission to finish after an IPC timeout.
+        eager = {"serve", "--direct", "--execute", "receipt"}
+        if any(arg.partition("=")[0] in eager for arg in sys.argv[1:]):
+            stack.enter_context(patch("pyrogram.Client", OfflineClient))
+        else:
+            finder = OfflineFork()
+            sys.meta_path.insert(0, finder)
+            stack.callback(sys.meta_path.remove, finder)
+        from tgharness.cli import main
+
         main()

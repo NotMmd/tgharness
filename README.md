@@ -260,6 +260,18 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Stream live events
+
+With `serve --events work` on the existing session owner, `watch` keeps **one** subscription open. Each matching update prints one compact JSON envelope immediately, even with pretty output enabled. One setup read, no history loop. Stop with Ctrl+C or bound the stream:
+
+```sh
+tgharness --agent --account work watch --chat @example --new --edits --reactions --deletes
+tgharness --agent --account work watch --chat @example --replies --files --limit 3 --timeout 90
+tgharness --agent --account work watch --private --mentions --timeout 60
+```
+
+The first example selects four event types. The second requires **both** a direct reply and an attachment. The third listens for explicit mentions in DMs. Omitting `--chat` with `--private` or `--mentions` expands scope across that account; otherwise a chat is mandatory. No automatic downloads, reaction actor identities or guesses for peerless deletions. For a single granted chat MCP provides a bounded `tg_watch` call instead of streaming notifications. See [event coverage](skills/telegram-harness/references/JSON_PROTOCOL.md#watch-events) for limitations.
+
 ## Wait for one new message
 
 Instead of repeatedly fetching history, wait for one new message in a single chat. An operator must enable updates on the **existing session owner** at startup. Do not launch a second daemon against the same session.

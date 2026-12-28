@@ -21,6 +21,21 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_watch_contract(self):
+        from tgharness.mcp_server import Bridge
+        for bridge in (Bridge(["work:*"], "reviewed"), Bridge(["work:self"], events=True)):
+            self.assertNotIn("tg_watch", bridge.tools)
+        bridge = Bridge(["work:73"], events=True)
+        self.assertNotIn("watch", bridge.batch_reads)
+        self.assertTrue(bridge.tools["tg_watch"].annotations.read_only_hint)
+        schema = bridge.tools["tg_watch"].input_schema
+        self.assertEqual(schema["properties"]["timeout"]["default"], 30)
+        self.assertNotIn("limit", schema["properties"])
+        valid = bridge.validators["tg_watch"].is_valid
+        self.assertTrue(valid(dict(account="work", chat_id="73", new=True, edits=True, files=True)))
+        self.assertFalse(valid(dict(account="work", chat_id="73", files=True, deletes=True)))
+        self.assertFalse(valid(dict(account="work", chat_id="73", private=True, deletes=True)))
+
     def test_wait_contract(self):
         from tgharness.mcp_server import Bridge
         for grants in ([], ["work:self"]):

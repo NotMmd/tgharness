@@ -118,6 +118,10 @@ For recurring reads use `changes` / `tg_changes` with a stable consumer and expl
 
 Use `profile CHAT` for identity, `permissions CHAT` for your own role and reported rights. Never infer approval from a role or treat a missing flag as false. Request `members CHAT --limit 20` only for a roster task. Check `meta.partial` and `meta.visibility` before reporting results; denial does not mean zero members. [Response fields](references/JSON_PROTOCOL.md#profiles-and-permissions)
 
+## Watching live events
+
+For multiple events use `watch --chat ID --limit 5 --timeout 60` with an explicit account. Read one JSON line at a time. Only omit the chat for an expressly authorized account-wide private or mentions watch. For MCP use `tg_watch` for one filtered event in a granted chat. A reply need not be to you. Never infer a deletion from silence. Check `changes` or history after a gap; see [event coverage](references/JSON_PROTOCOL.md#watch-events).
+
 ## Waiting for a new message
 
 For the next message in a known chat, use `wait --chat ID --timeout 30` with an explicit account or `tg_wait` with an allowed numeric chat ID. Check `status` and `message.outgoing` before treating a message as a reply. Timeout means nothing matched while listening, not proof of an empty chat. Never start another session or enable updates yourself. Use `changes` for missed intervals, not a tight retry loop.

@@ -94,14 +94,15 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
     return await asyncio.shield(task)
 
 
-async def _perform(pool, account, command, args, *, request_id, connection=None):
+async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None):
     args = dict(args)
     skip = args.pop("_skip_local_limit", False)
     path = None
     try:
-        if command == "wait":
+        if command in {"wait", "watch"}:
             from . import events
-            seconds = events.validate(args)
+            seconds = (events.validate(args) if command == "wait" else
+                       events.validate_watch(args, streaming=emit is not None))
             hub = pool.event_hubs.get(account)
             if hub is None:
                 raise events.unavailable()
@@ -113,7 +114,7 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                                 extra_reads=limits.review_reads(args) if native_send else 0,
                                 skip=skip, cost=limits.cost(command, args),
                                 connection=connection.charged if connection else None):
-            if command == "wait":
+            if command in {"wait", "watch"}:
                 if pool.event_hubs.get(account) is not hub:
                     raise events.unavailable()
                 app = hub.app
@@ -134,10 +135,12 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                 else:
                     result = envelope(review.preview(pool.config, effect), request_id=request_id,
                                       meta={"operation": args["operation"]})
-            elif command == "wait":
+            elif command in {"wait", "watch"}:
                 from ..operations.threads import checked_chat
-                chat = await checked_chat(app, args["chat_id"])
-                events.check_chat(chat.id, args.get("_allowed"))
+                chat_id = None
+                if args.get("chat_id") is not None:
+                    chat_id = (await checked_chat(app, args["chat_id"])).id
+                    events.check_chat(chat_id, args.get("_allowed"))
             elif command == "account_status":
                 result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
             elif command in {"account_info", "account_photos"}:
@@ -147,9 +150,19 @@ async def _perform(pool, account, command, args, *, request_id, connection=None)
                     args["_root"] = path.parent
                 result = await dispatch(app, command, args, request_id=request_id, account=account)
         # Only setup consumes a read and a parallel Telegram slot.
-        if command == "wait":
-            data = await hub.wait(chat.id, seconds)
-            result = envelope(data, request_id=request_id, meta={"operation": command})
+        if command in {"wait", "watch"}:
+            meta = {"operation": command, "account": account}
+            if skip:
+                meta["local_limit_skipped"] = True
+
+            async def publish(data):
+                await emit(envelope(data, request_id=request_id, meta=dict(meta, more=True)))
+
+            if command == "watch":
+                data = await hub.watch(chat_id, args, seconds, publish if emit else None)
+            else:
+                data = await hub.wait(chat_id, seconds)
+            result = envelope(data, request_id=request_id, meta=meta)
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
     error = result.get("error") or {}
@@ -246,6 +259,7 @@ async def dispatch_request(
     request_id: str | None = None,
     account_names: list[str] | None = None,
     all_accounts: bool = False,
+    emit=None,
 ) -> dict[str, Any]:
     """Route one harness request to one or more configured account sessions."""
     args = args or {}
@@ -255,12 +269,12 @@ async def dispatch_request(
         skip = args.get("_skip_local_limit", False)
         if type(skip) is not bool or (skip and (all_accounts or len(account_names or []) > 1)):
             raise HarnessError("INVALID_ARGUMENT", "Invalid local limit override.", "Use a boolean for one account.")
-        if command == "wait":
+        if command in {"wait", "watch"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             if not pool.persistent or name not in pool.event_accounts or pool.config.account(name).no_updates:
                 raise HarnessError("EVENTS_DISABLED", "Live events are off for this account.",
                                    "Ask the operator about serve --events ACCOUNT and no_updates.")
-            return await _dispatch_one(pool, name, command, args, request_id=rid)
+            return await _perform(pool, name, command, args, request_id=rid, emit=emit)
         if command in {"changes", "emoji", "draft", "saved", "folders"}:
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)

@@ -63,3 +63,42 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HarnessError) as error:
             validate({"chat_id": 73, "_allowed": ["74"]})
         self.assertEqual(error.exception.code, "ACCESS_DENIED")
+
+    async def test_burst_respects_one_shot_and_reports_stream_overflow(self):
+        from pyrogram.raw import types as r
+        from unittest.mock import AsyncMock
+        chat = -1001234567890
+        single = asyncio.create_task(self.hub.watch(chat, {"deletes": True}, 3, None))
+        emit = AsyncMock()
+        multiple = asyncio.create_task(self.hub.watch(chat, {"deletes": True, "limit": 2}, 3, emit))
+        continuous = asyncio.create_task(self.hub.watch(chat, {"deletes": True}, 3, AsyncMock()))
+        await asyncio.sleep(0)
+        batch = r.UpdateDeleteChannelMessages(channel_id=1234567890, messages=list(range(1, 50)), pts=1, pts_count=49)
+        await self.hub._raw(self.app, batch, {}, {})
+        first, second, gap = await asyncio.gather(single, multiple, continuous, return_exceptions=True)
+        self.assertIsInstance(gap, HarnessError)
+        self.assertEqual(gap.code, "EVENT_GAP")
+        self.assertIsInstance(first, dict, str(first))
+        self.assertIsInstance(second, dict, str(second))
+        self.assertEqual(first["message_id"], "1")
+        self.assertEqual(second["message_id"], "2")
+        emit.assert_awaited_once_with(first)
+        self.assertFalse(self.hub.watchers)
+        self.app.add_handler.assert_called_once()  # Only raw updates, shared by all three.
+        self.app.remove_handler.assert_called_once()
+
+    async def test_mixed_wait_watch_close(self):
+        from unittest.mock import AsyncMock
+        a = asyncio.create_task(self.hub.wait(73, 30))
+        b = asyncio.create_task(self.hub.watch(73, {"edits": True, "reactions": True}, None, AsyncMock()))
+        await asyncio.sleep(0)
+        a.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await a
+        self.assertTrue(self.hub.watchers)
+        self.hub.close()
+        with self.assertRaises(HarnessError) as error:
+            await asyncio.wait_for(b, 1)
+        self.assertEqual(error.exception.code, "EVENTS_UNAVAILABLE")
+        self.assertFalse(self.hub.watchers)
+        self.assertEqual(self.app.add_handler.call_count, self.app.remove_handler.call_count)

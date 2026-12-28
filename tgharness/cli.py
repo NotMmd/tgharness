@@ -138,7 +138,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
-    mcp.add_argument("--events", action="store_true", help="enable tg_wait for granted chats on an opted-in daemon")
+    mcp.add_argument("--events", action="store_true", help="enable tg_wait and tg_watch for granted chats on an opted-in daemon")
     mcp.add_argument("--manage-folders", action="store_true", help="enable custom folder reads for NAME:*; edits also require --writes")
     mcp.add_argument("--manage-topics", action="store_true", help="opt in to forum administration with --writes")
     mcp.add_argument("--drafts", action="store_true", help="opt in to private unsent drafts within granted chats")
@@ -176,6 +176,18 @@ def build_parser() -> argparse.ArgumentParser:
     serve = sub.add_parser("serve", help="hold all enabled account sessions and serve commands over one Unix socket")
     serve.add_argument("--events", action="append", default=[], metavar="ACCOUNT",
                        help="opt in to live updates for one enabled account; repeat per account")
+    watch = sub.add_parser("watch", help="stream matching live events as NDJSON until Ctrl+C")
+    watch.add_argument("--chat", dest="chat_id", type=_chat_id, help="One chat ID or @username; omit only with --private or --mentions.")
+    watch.add_argument("--private", action="store_true", help="User and bot DMs except Saved Messages.")
+    watch.add_argument("--mentions", action="store_true", help="Explicit mentions of this account, not attention flags.")
+    watch.add_argument("--replies", action="store_true", help="Direct same-chat replies to anyone, not topic routing.")
+    watch.add_argument("--files", action="store_true", help="File attachments including photos and voice; no link previews.")
+    watch.add_argument("--new", action="store_true", help="New messages (default if no event types selected).")
+    watch.add_argument("--reactions", action="store_true", help="Reaction updates; no actor identities.")
+    watch.add_argument("--deletes", action="store_true", help="Deletions explicitly attributed to this channel or supergroup.")
+    watch.add_argument("--edits", action="store_true", help="Edited messages.")
+    watch.add_argument("--timeout", type=int, help="Stop after 1–300 seconds; default: no deadline.")
+    watch.add_argument("--limit", type=int, help="Stop after 1–100 matches; default: continuous.")
     wait = sub.add_parser("wait", help="wait for one new message on the existing event daemon")
     wait.add_argument("--chat", dest="chat_id", type=_chat_id, required=True, help="One chat ID or @username.")
     wait.add_argument("--timeout", type=int, default=30, help="Seconds to listen after setup (1–300).")
@@ -526,6 +538,18 @@ async def _serve(events) -> None:
         await pool.close()
 
 
+def _print_event(row):
+    try:
+        print(dumps(row, pretty=False), flush=True)
+    except BrokenPipeError:
+        # A downstream reader (e.g. head) exited. Avoid flushing the broken
+        # buffer again at interpreter shutdown; unwind the IPC writer normally.
+        import os
+        with open(os.devnull, "w") as sink:
+            os.dup2(sink.fileno(), sys.stdout.fileno())
+        raise SystemExit(0) from None
+
+
 async def _dispatch_with_transport(
     command: str,
     args: dict[str, Any],
@@ -538,7 +562,7 @@ async def _dispatch_with_transport(
     response = None
     if namespace.no_rate_limit:
         args = dict(args, _skip_local_limit=True)
-    if (command in {"agent_write", "wait"} or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
+    if (command in {"agent_write", "wait", "watch"} or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
@@ -548,6 +572,7 @@ async def _dispatch_with_transport(
                 request_id=request_id,
                 account_names=account_names,
                 all_accounts=all_accounts,
+                on_event=_print_event if command == "watch" else None,
             )
             if ipc_response.get("transport_available", True):
                 response = ipc_response
@@ -556,8 +581,8 @@ async def _dispatch_with_transport(
             response["meta"]["transport"] = "ipc"
 
     if response is None:
-        if command == "wait":
-            return error_envelope(HarnessError("IPC_REQUIRED", "Wait requires the existing event daemon.",
+        if command in {"wait", "watch"}:
+            return error_envelope(HarnessError("IPC_REQUIRED", "Listening requires the existing event daemon.",
                                                "Use IPC with serve --events ACCOUNT. Never start a second session."),
                                   request_id=request_id, operation=command)
         if config.ipc_socket.exists():
@@ -788,6 +813,9 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         account_names=selected,
         all_accounts=all_accounts,
     )
+    if command == "watch":
+        _print_event(response)
+        return 0 if response.get("ok") else 1
     if command == "agent_write" and not response.get("data") and (response.get("error") or {}).get("code") == "OUTCOME_UNKNOWN":
         key = args.get("execute")
         if key:

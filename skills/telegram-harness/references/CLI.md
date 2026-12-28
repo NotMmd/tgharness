@@ -82,6 +82,15 @@ The private `.<config filename>.reviews/` directory beside the config stores pen
 
 **Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
+## Watch live events
+
+Use the same existing opt-in daemon as `wait`. Example: `tgharness --agent --account work watch --chat @example --new --edits --mentions --timeout 90 --limit 3`.
+
+- `--chat` takes one numeric ID or @username. Only CLI `--private` (user/bot DMs except Saved Messages) and `--mentions` allow omission; that listens across the selected account. Combine them to narrow scope.
+- Without a type flag, only ordinary new messages match. Select one or more with `--new`, `--edits`, `--reactions`, `--deletes`. Include `--new` explicitly to keep it alongside other types. Both incoming and outgoing messages can match.
+- `--mentions`, `--replies` and `--files` are cumulative content filters for new and edited messages only. Do not combine with reaction or deletion events. Private deletions are unsupported.
+- Without `--limit` or `--timeout`, the stream runs until interrupted. A limit (1–100) ends at that match. A timeout (1–300 seconds total after setup, not per event) ends with a timeout envelope if the limit has not been reached. Ctrl+C exits 130. No replay or delivery guarantee.
+
 ## Wait for one message
 
 `tgharness --agent --account work wait --chat @example --timeout 60` accepts a numeric ID or @username. IPC only. The operator opts the existing daemon into account-wide updates with `serve --events work`; repeat the flag for other aliases. `no_updates: true` still disables events. The ready record lists active event accounts. MCP requires its own `--events` flag and an explicit chat grant. No batch, direct or multi-account waits.

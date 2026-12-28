@@ -139,6 +139,13 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
     if events and any(chat != "self" for ids in scope.values() for chat in ids):
         inputs, text = inputs_for(parser, "wait")
         yield descriptor("wait", text, inputs, "object")
+        inputs, _ = inputs_for(parser, "watch")
+        inputs.pop("anyOf")
+        inputs["required"].append("chat_id")
+        inputs["properties"].pop("limit")
+        inputs["properties"]["timeout"].update(default=30, description="Seconds to wait after setup (1–300).")
+        yield descriptor("watch", "Wait for one matching event in a granted chat, not a stream. Select event types "
+                         "(default new); content filters combine with AND. Timeout is success. No replay.", inputs, "object")
     saved = any("self" in ids for ids in scope.values())
     folders = manage_folders and any("*" in ids for ids in scope.values())
     for key in READS:
@@ -367,7 +374,7 @@ class Bridge:
                             pass
                     rows.append(row)
                 command, wire = "mcp_batch", {"requests": rows, "allowed": allowed, "enabled": self.batch_reads}
-            elif op in ("wait", "changes"):
+            elif op in ("wait", "watch", "changes"):
                 command, wire = op, dict(args, _allowed=allowed)
             elif op in DOWNLOADS:
                 args.setdefault("max_bytes", 1048576 if op == "emoji" else self.download_mib * 1024**2)
@@ -389,6 +396,8 @@ class Bridge:
             if reply.get("transport_available") is False:
                 raise failure("IPC_UNAVAILABLE", "Daemon unavailable.", "Start tgharness serve locally.")
             if reply["meta"].get("account", account if not reply["ok"] else None) != account:
+                raise denied()
+            if op in {"wait", "watch"} and reply["ok"] and reply["data"].get("chat_id") != str(args["chat_id"]):
                 raise denied()
             if op in {"resolve", "batch"} and reply["ok"]:
                 for row in (reply["data"] if op == "batch" else [reply]):
@@ -423,7 +432,7 @@ class Bridge:
                 field = error.path[0] if error.path else "arguments"
                 raise failure("INVALID_ARGUMENT", f"Invalid {field} ({error.validator}).",
                               f"Check {name} inputSchema. Omit unused fields.")
-            slots = self.wait_slots if op == "wait" else self.slots
+            slots = self.wait_slots if op in ("wait", "watch") else self.slots
             if slots.locked():
                 raise failure("BUSY", "Parallel call limit reached.", "Wait for an active call to finish.")
             async with slots:

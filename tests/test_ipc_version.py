@@ -38,6 +38,10 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         await send_ipc_command("wait", {"chat_id": 73, "timeout": 1}, request_id="wait")
                     self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
                     self.assertEqual(received[-1], "scoped.events.v1.wait")
+                    with self.assertRaises(HarnessError) as raised:
+                        await send_ipc_command("watch", {"chat_id": 73}, request_id="watch")
+                    self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
+                    self.assertEqual(received[-1], "scoped.events.v2.watch")
                     page = {"view": "brief", "max_tokens": 300}
                     for op, args in [("history", page), ("mcp_read", {"op": "history", "inputs": page})]:
                         with self.assertRaises(HarnessError) as raised:

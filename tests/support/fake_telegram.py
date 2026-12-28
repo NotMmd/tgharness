@@ -669,6 +669,38 @@ def roster_reply(query):
     return TLObject.read(BytesIO(result.write()))
 
 
+def watch_events(r, channel_id):
+    channel = r.PeerChannel(channel_id=channel_id)
+    person = r.PeerUser(user_id=73)
+    def message(mid, text, *, peer=channel, edit=False, **kwargs):
+        kind = r.UpdateEditChannelMessage if edit else r.UpdateNewChannelMessage if peer is channel else r.UpdateNewMessage
+        msg = r.Message(id=mid, peer_id=peer, from_id=person, date=1735819200, message=text, **kwargs)
+        return kind(message=msg, pts=mid, pts_count=1)
+    yield message(10, "direct", peer=person)
+    yield message(11, "PRIVATE_FLAG", mentioned=True)
+    yield message(12, "PRIVATE_TOPIC", reply_to=r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=2))
+    yield message(13, "PRIVATE_CROSS", reply_to=r.MessageReplyHeader(reply_to_peer_id=person, reply_to_msg_id=4))
+    yield message(14, "🌱 @Office", entities=[r.MessageEntityMention(offset=3, length=7)])
+    yield message(15, "reply", reply_to=r.MessageReplyHeader(reply_to_msg_id=5))
+    yield message(16, "web", media=r.MessageMediaWebPage(webpage=r.WebPageEmpty(id=3)))
+    document = r.Document(id=4, access_hash=1, file_reference=b"PRIVATE_FILE", date=1, mime_type="application/pdf",
+                          size=5, dc_id=1, attributes=[r.DocumentAttributeFilename(file_name="PRIVATE.pdf")])
+    yield message(17, "office", media=r.MessageMediaDocument(document=document),
+                  entities=[r.MessageEntityMentionName(offset=0, length=6, user_id=202)],
+                  reply_to=r.MessageReplyHeader(reply_to_msg_id=6))
+    yield message(18, "edited", edit=True)
+    counts = [r.ReactionCount(reaction=r.ReactionEmoji(emoticon="👌"), count=2),
+              r.ReactionCount(reaction=r.ReactionCustomEmoji(document_id=9007199254740993), count=1)]
+    yield r.UpdateMessageReactions(peer=person, msg_id=81, reactions=r.MessageReactions(results=counts))
+    yield r.UpdateDeleteMessages(messages=[82], pts=1, pts_count=1)
+    yield r.UpdateDeleteChannelMessages(channel_id=1111111111, messages=[83], pts=1, pts_count=1)
+    yield r.UpdateMessageReactions(peer=channel, msg_id=19, reactions=r.MessageReactions(results=counts, min=True))
+    yield r.UpdateBotMessageReactions(peer=channel, msg_id=20, date=1, qts=1, reactions=counts)
+    yield r.UpdateBotMessageReaction(peer=channel, msg_id=21, date=1, qts=1, actor=person,
+                                     old_reactions=[r.ReactionEmoji(emoticon="👌")], new_reactions=[])
+    yield r.UpdateDeleteChannelMessages(channel_id=channel_id, messages=[22, 23], pts=2, pts_count=2)
+
+
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
@@ -692,7 +724,8 @@ class OfflineClient:
         from pyrogram.client import Client
         result = Client.add_handler(self, handler, group)
         self.loop.call_soon(self.audit_handler, "add")
-        if Path("emit").exists():
+        if not getattr(self, "emit_pending", False) and (Path("emit").exists() or Path("watch-events").exists()):
+            self.emit_pending = True
             self.loop.call_later(0.1, self.emit)
         return result
 
@@ -706,6 +739,7 @@ class OfflineClient:
             print(self.name, action, sum(map(len, self.dispatcher.groups.values())), file=log)
 
     def emit(self):
+        self.emit_pending = False
         from io import BytesIO
         from pyrogram.raw import types as r
         from pyrogram.raw.core import TLObject
@@ -714,11 +748,15 @@ class OfflineClient:
         users = {73: wire(r.User(id=73, first_name="Test", phone="PRIVATE_PHONE"))}
         channel = r.Channel(id=1234567890, title="Test", megagroup=True, photo=r.ChatPhotoEmpty(), date=1)
         chats = {channel.id: wire(channel)}
+        if Path("watch-events").exists():
+            for update in watch_events(r, channel.id):
+                self.dispatcher.updates_queue.put_nowait((wire(update), users, chats))
+            return
         for mid, kind in enumerate((r.UpdateNewMessage, r.UpdateEditChannelMessage, r.UpdateNewScheduledMessage,
                                     r.UpdateNewChannelMessage, r.UpdateNewChannelMessage), 41):
             peer = r.PeerUser(user_id=73) if mid == 41 else r.PeerChannel(channel_id=channel.id)
             msg = r.Message(id=mid, peer_id=peer, from_id=r.PeerUser(user_id=73), date=1735819200,
-                            message="خبر 🌱  " if mid == 44 else "PRIVATE_WRONG")
+                            message={44: "خبر 🌱  ", 45: "second\nline"}.get(mid, "PRIVATE_WRONG"))
             update = kind(message=msg) if mid == 43 else kind(message=msg, pts=1, pts_count=1)
             self.dispatcher.updates_queue.put_nowait((wire(update), users, chats))
 

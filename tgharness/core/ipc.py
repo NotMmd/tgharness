@@ -17,7 +17,7 @@ FRAME_LIMIT = 2 * 1024 * 1024
 # Use new wire names so it rejects these calls instead of doing unbounded work.
 SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
-SCOPED.update({"wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
+SCOPED.update({"watch", "wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
 # Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
 TOKEN_PREFIX = "scoped.tokens.v1."
@@ -30,6 +30,7 @@ SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
+WATCH_PREFIX = "scoped.events.v2."
 EVENTS_PREFIX = "scoped.events.v1."
 FOLDERS_PREFIX = "scoped.folders.v1."
 TOPICS_PREFIX = "scoped.topics.v1."
@@ -141,7 +142,7 @@ class HarnessIPCServer:
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            frame = await self._response_frame(reader)
+            frame = await self._response_frame(reader, writer)
             if frame is None:
                 return
             writer.write(frame)
@@ -155,7 +156,7 @@ class HarnessIPCServer:
             except (ConnectionError, BrokenPipeError):
                 pass
 
-    async def _response_frame(self, reader: asyncio.StreamReader) -> bytes | None:
+    async def _response_frame(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bytes | None:
         request = {}
         try:
             try:
@@ -171,7 +172,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
+            for prefix in (WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX, SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
                            RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
                 if wire.startswith(prefix):
@@ -190,10 +191,21 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
-            if command == "wait":
+            if command in {"wait", "watch"}:
                 if self._stopped.is_set():
                     return None
-                response = await self._wait_until_disconnect(reader, args, handler_kwargs)
+                if command == "watch" and request.get("stream") is True:
+                    async def emit(event):
+                        frame = _encode(event)
+                        if len(frame) > FRAME_LIMIT:
+                            raise _oversize()
+                        writer.write(frame)
+                        try:
+                            await asyncio.wait_for(writer.drain(), config.ipc_timeout)
+                        except asyncio.TimeoutError:
+                            raise HarnessError("EVENT_GAP", "Slow event reader.", "Check for gaps with changes.") from None
+                    handler_kwargs["emit"] = emit
+                response = await self._wait_until_disconnect(reader, command, args, handler_kwargs)
                 if response is None:
                     return None
             else:
@@ -207,10 +219,10 @@ class HarnessIPCServer:
             frame = _encode(error_envelope(failure, request_id=rid, operation=request.get("command")))
         return frame
 
-    async def _wait_until_disconnect(self, reader, args, kwargs):
+    async def _wait_until_disconnect(self, reader, command, args, kwargs):
         # Exactly one request per connection. EOF or another byte ends a subscription.
         # Never propagate a disconnect into a write that may already have reached Telegram.
-        pending = asyncio.create_task(self.handler(self.client, "wait", args, **kwargs))
+        pending = asyncio.create_task(self.handler(self.client, command, args, **kwargs))
         disconnected = asyncio.create_task(reader.read(1))
         self._waits.add(pending)
         try:
@@ -258,6 +270,7 @@ async def send_ipc_command(
     request_id: str | None = None,
     account_names: list[str] | None = None,
     all_accounts: bool = False,
+    on_event=None,
 ) -> dict:
     socket_path = config.ipc_socket
     timeout = config.ipc_timeout if timeout is None else timeout
@@ -294,25 +307,39 @@ async def send_ipc_command(
             prefix = TOPICS_PREFIX
         if command == "wait":
             prefix = EVENTS_PREFIX
+        if command == "watch":
+            prefix = WATCH_PREFIX
         wire_name = prefix + command if command in SCOPED else command
-        frame = _encode({"request_id": request_id, "command": wire_name, "args": args or {},
-                         "account_names": account_names, "all_accounts": bool(all_accounts)})
+        streaming = command == "watch" and on_event is not None
+        request = {"request_id": request_id, "command": wire_name, "args": args or {},
+                   "account_names": account_names, "all_accounts": bool(all_accounts)}
+        if streaming:
+            request["stream"] = True
+        frame = _encode(request)
         if len(frame) > FRAME_LIMIT:
             raise _oversize()
         # After write() even a broken connection cannot prove non-delivery.
         try:
             writer.write(frame)
             await asyncio.wait_for(writer.drain(), timeout)
-            seconds = (args or {}).get("timeout", 30) if command == "wait" else 0
+            seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
-            line = await asyncio.wait_for(reader.readline(), timeout + extra)
-            response = json.loads(line)
-            if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
-                    or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
-                    or (request_id and response["meta"].get("request_id") != request_id)):
-                raise ValueError("Invalid IPC response")
+            deadline = None if streaming and seconds is None else timeout + extra
+            while True:
+                line = await asyncio.wait_for(reader.readline(), deadline)
+                response = json.loads(line)
+                if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
+                        or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
+                        or (request_id and response["meta"].get("request_id") != request_id)):
+                    raise ValueError("Invalid IPC response")
+                if not streaming or response["meta"].get("more") is not True:
+                    break
+                if not response["ok"] or response["meta"].get("operation") != "watch":
+                    raise ValueError("Invalid watch frame")
+                response["meta"]["transport"] = "ipc"
+                on_event(response)
         except (OSError, asyncio.TimeoutError, ValueError):
-            if command == "wait":
+            if command in {"wait", "watch"}:
                 raise HarnessError("EVENT_STREAM_LOST", "Lost the event connection.",
                                    "Check the daemon and use history or changes for any gap.") from None
             raise unknown_outcome() from None

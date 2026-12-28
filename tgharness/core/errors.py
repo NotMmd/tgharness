@@ -18,7 +18,7 @@ def unknown_outcome():
                         "Verify the destination and request ID before retrying. Do not resend automatically.")
 
 
-READ_ONLY = {"wait", "batch", "mcp_batch", "mcp_read", "account_status", "history", "get_messages", "get_chat", "me", "context", "resolve"}
+READ_ONLY = {"watch", "wait", "batch", "mcp_batch", "mcp_read", "account_status", "history", "get_messages", "get_chat", "me", "context", "resolve"}
 
 
 def public_error(exc, operation):

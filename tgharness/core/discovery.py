@@ -20,6 +20,7 @@ LOCAL = {
     "receipt": "Look up a local plan after an uncertain result. Never resends.",
 }
 READS = {
+    "watch": "Stream live events from one opted-in account as NDJSON.",
     "wait": "Wait for the first new message in one chat, including outgoing messages.",
     "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
     "me": "Get the current Telegram identity, not the account registry.",
@@ -73,6 +74,7 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "watch": ("watch --chat @example --new --edits --timeout 1 --limit 3",),
     "wait": ("wait --chat @example --timeout 1",),
     "schedule": ("schedule 73 --text-stdin --at TOMORROW --dry-run",),
     "reschedule": ("reschedule 73 99 --at TOMORROW --dry-run",),
@@ -117,6 +119,7 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "watch": "one envelope per match or deadline",
     "wait": "a brief message with ref or status=timeout",
     "schedule": "pending plan or queue receipt",
     "reschedule": "pending plan or queue time-change receipt",
@@ -145,6 +148,7 @@ RESULTS = {
     "send": "pending plan or submission receipt", "upload": "pending plan or submission receipt",
 }
 NOTES = {
+    "watch": "Needs serve --events ACCOUNT. Use --chat; only explicit --mentions or --private may span chats. No replay.",
     "wait": "Needs serve --events ACCOUNT. No history polling or replay; use changes to check gaps.",
     "schedule": "Use an explicit topic in forums. A verified scheduled_id is not a delivery ID.",
     "reschedule": "Use the id from history --scheduled. Check the original text and both times.",
@@ -313,12 +317,21 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait")) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait", "watch")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
-    if name == "wait":
+    if name in ("wait", "watch"):
         props["timeout"].update(minimum=1, maximum=300)
+    if name == "watch":
+        def enabled(key):
+            return {"required": [key], "properties": {key: {"const": True}}}
+        inputs["anyOf"] = [{"required": ["chat_id"]}, enabled("mentions"), enabled("private")]
+        inputs["not"] = {"anyOf": [
+            {"allOf": [{"anyOf": [enabled("deletes"), enabled("reactions")]},
+                       {"anyOf": [enabled(k) for k in ("files", "mentions", "replies")]}]},
+            {"allOf": [enabled("private"), enabled("deletes")]},
+        ]}
     if name == "folders":
         props["folder_id"].update(minimum=2, maximum=2147483647)
         props["query"].update(minLength=1, maxLength=128, pattern=r"\S")

@@ -70,6 +70,23 @@ class Wire(OfflineCase):
         self.assertTrue(result["content"][0]["text"])
         return obj
 
+    def test_watch_bounded_and_scoped(self):
+        self.configure()
+        (self.home / "watch-events").touch()
+        self.start_server(events="work")
+        self.open_mcp("--allow", ALLOW, "--events")
+        self.assertEqual(self.tool("watch", account="work", chat_id="73")["error"]["code"], "ACCESS_DENIED")
+        for extra in ({}, {"private": True}, {"chat_id": CHAT, "limit": 2}, {"chat_id": CHAT, "timeout": 301},
+                      {"chat_id": CHAT, "mentions": True, "reactions": True}):
+            self.assertEqual(self.tool("watch", account="work", **extra)["error"]["code"], "INVALID_ARGUMENT")
+        self.assertFalse((self.home / "handlers").exists())
+        row = self.tool("watch", account="work", chat_id=CHAT, reactions=True, timeout=3)
+        self.assertEqual(row["data"]["ref"], f"m1:202:{CHAT}:19")
+        self.assertNotIn("PRIVATE", str(row))
+        self.assert_handler("office remove 0")
+        row = self.tool("watch", account="work", chat_id=CHAT, private=True, timeout=1)
+        self.assertEqual(row["data"], {"status": "timeout", "chat_id": CHAT})
+
     def test_wait_scoped_event(self):
         self.configure()
         self.start_server(events="work")

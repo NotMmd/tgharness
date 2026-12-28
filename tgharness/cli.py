@@ -10,7 +10,7 @@ from . import __version__
 from .core.accounts import AccountPool
 from .core.auth import login_interactive, setup_interactive
 from .core.config import Config, config
-from .core.errors import HarnessError
+from .core.errors import HarnessError, RECEIPT_ONLY
 from .core.gateway import envelope, error_envelope
 from .core.doctor import diagnose, local_status, require_check, socket_info
 from .core.policy import check_command
@@ -858,11 +858,16 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     if command == "watch":
         _print_event(response)
         return 0 if response.get("ok") else 1
-    if command == "agent_write" and not response.get("data") and (response.get("error") or {}).get("code") == "OUTCOME_UNKNOWN":
-        key = args.get("execute")
-        if key:
-            response["data"] = {"plan_id": key, "status": "outcome_unknown"}
-            response["error"]["next_action"] = "Check receipt PLAN_ID and the destination. Do not resend."
+    error = response.get("error") or {}
+    if command == "agent_write" and error.get("code") in RECEIPT_ONLY:
+        from .core.discovery import receipt_input
+        fields = receipt_input(args.get("execute"))
+        error["suggested_action"] = {"op": "stop"}
+        if fields:
+            error["suggested_action"] = {"op": "receipt", "input": fields}
+            if not response.get("data") and error["code"] == "OUTCOME_UNKNOWN":
+                response["data"] = dict(fields, status="outcome_unknown")
+                error["next_action"] = "Check receipt PLAN_ID. Do not resend."
     print(dumps(response, pretty=not namespace.compact and config.pretty_json))
     return 0 if response.get("ok") else 1
 

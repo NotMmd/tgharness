@@ -4,6 +4,56 @@ from tgharness.core.gateway import error_envelope
 
 
 class ErrorTests(unittest.TestCase):
+    def test_structured_wait_is_not_a_replay(self):
+        from tgharness.core.limits import Throttled
+        for kind in ("FloodWait", "FloodPremiumWait"):
+            for delay in (True, -1, None, "PRIVATE", 17):
+                exc = type(kind, (Exception,), {"value": delay})("PRIVATE")
+                error = error_envelope(exc, operation="history")["error"]
+                expected = {"op": "wait", "retry_after": 17} if delay == 17 else {"op": "stop"}
+                self.assertEqual(error.get("suggested_action"), expected)
+                self.assertNotIn("PRIVATE", str(error))
+                self.assertIn("next_action", error)
+        error = error_envelope(Throttled(1.5), operation="mcp_read")["error"]
+        self.assertEqual(error["suggested_action"], {"op": "wait", "retry_after": 2})
+
+    def test_denied_and_ambiguous_errors_never_replay(self):
+        from tgharness.core.errors import HarnessError
+        for code in ("ACCESS_DENIED", "ITEM_TOO_LARGE", "BUDGET_TOO_SMALL", "AUTH_REQUIRED"):
+            err = error_envelope(HarnessError(code, "error", "hint"), operation="history")["error"]
+            self.assertEqual(err.get("suggested_action"), {"op": "stop"})
+        err = error_envelope(TimeoutError("PRIVATE"), operation="send")["error"]
+        self.assertEqual(err["suggested_action"], {"op": "receipt"})
+        self.assertNotIn("PRIVATE", str(err))
+
+    def test_recovery_fields_are_narrow_and_schema_checked(self):
+        from tgharness.core import discovery
+        for name, args, correction in (
+            ("history", {"chat_id": 12, "limit": 500}, {"limit": 100}),
+            ("dialogs", {"scan_limit": 200}, {"scan_limit": 100}),
+            ("unread", {}, {"scan_limit": 100}),
+        ):
+            self.assertEqual(discovery.page_patch(name, args, correction), {"op": name, "patch": correction})
+            key = next(iter(correction))
+            for invalid in ({}, {key: True}, {key: 0}, {key: 10000}, {key: 1.0}, {key: "PRIVATE"},
+                            {key: 10, "no_rate_limit": True}, {"chat_id": 42}, {"execute": "a" * 32}):
+                self.assertEqual(discovery.page_patch(name, args, invalid), {"op": "stop"})
+        for args in ({}, {"chat_id": ""}, {"chat_id": 12, "view": "invalid"},
+                     {"chat_id": 12, "max_tokens": 120}, {"chat_id": 12, "is_scheduled": True, "refs": True}):
+            self.assertEqual(discovery.page_patch("history", args, {"limit": 100}), {"op": "stop"})
+        self.assertEqual(discovery.page_patch("send", {"text": "PRIVATE"}, {"limit": 1}), {"op": "stop"})
+        for bad in (True, "a" * 32 + "\n", "PRIVATE", "z" * 32, None):
+            self.assertIsNone(discovery.receipt_input(bad))
+
+    def test_lost_reads_and_multi_account_failures_never_request_receipts(self):
+        import time
+        from tgharness.core.errors import unknown_outcome
+        from tgharness.core.router import _batch_envelope
+        child = error_envelope(unknown_outcome(), operation="dialogs")
+        batch = _batch_envelope([child], ["work"], "dialogs", request_id="x", started=time.monotonic())
+        for result in (batch, child):
+            self.assertEqual(result["error"].get("suggested_action"), {"op": "stop"})
+
     def test_flood_wait(self):
         exc = type("FloodWait", (Exception,), {"value": 17})("internal fixture")
         error = error_envelope(exc, operation="history")["error"]

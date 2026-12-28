@@ -60,6 +60,7 @@ def _batch_envelope(
         if failures == 0
         else {
             "type": "BatchOperationError", "code": "BATCH_FAILED", "retryable": False,
+            "suggested_action": {"op": "stop"},
             "next_action": "Inspect individual account results. Never replay the entire batch.",
             "message": f"{failures} of {len(accounts)} account operations failed",
         },
@@ -192,6 +193,11 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
             result = envelope(data, request_id=request_id, meta=meta)
     except Exception as exc:
         result = error_envelope(exc, request_id=request_id, operation=command)
+        if result["error"]["code"] == "PAGE_OVER_BUDGET" and isinstance(exc, limits.PageOverBudget):
+            from .discovery import page_patch
+            op, fields = (args["op"], args["inputs"]) if command == "mcp_read" else (command, args)
+            correction = limits.page_correction(op, fields, exc.cap)
+            result["error"]["suggested_action"] = page_patch(op, fields, correction)
     error = result.get("error") or {}
     if command == "watch" and error.get("code") == "EVENT_GAP":
         result["meta"]["partial"] = True

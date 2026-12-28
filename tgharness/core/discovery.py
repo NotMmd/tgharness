@@ -1,6 +1,8 @@
 """Local CLI discovery. No registry entry is permission to invoke an operation."""
 import argparse
+import re
 import shlex
+from functools import lru_cache
 
 from .errors import HarnessError
 from .operations import OPERATIONS
@@ -311,6 +313,67 @@ def change_modes(props):
     choices = [{"required": [k]} for k in ("cursor", "ack", "status", "forget") if k in props]
     poll = [{"required": [k]} for k in ("from_now", "backfill", "since_last") if k in props]
     return choices + [{"anyOf": poll}]
+
+
+@lru_cache(maxsize=4)
+def _action_schema(name):
+    # Use the same generated contracts even in base installs without the MCP extra.
+    from ..cli import build_parser
+    return schema(build_parser(), name)["input_schema"]
+
+
+def receipt_input(plan_id):
+    if not isinstance(plan_id, str) or len(plan_id) != 32:
+        return None
+    contract = _action_schema("receipt")
+    field = contract["properties"]["plan_id"]
+    if contract["required"] == ["plan_id"] and re.fullmatch(field["pattern"], plan_id):
+        return {"plan_id": plan_id}
+    return None
+
+
+PAGE_FIELDS = {"history": "limit", "dialogs": "scan_limit", "unread": "scan_limit"}
+
+
+def _valid_scalar(prop, value):
+    # Only the flat, bounded read contracts in PAGE_FIELDS. No MCP import on CLI.
+    if not prop or value not in prop.get("enum", (value,)):
+        return False
+    if prop["type"] == "integer":
+        return type(value) is int and prop.get("minimum", value) <= value <= prop.get("maximum", value)
+    if prop["type"] == "boolean":
+        return type(value) is bool
+    return (prop["type"] == "string" and isinstance(value, str) and
+            prop.get("minLength", 0) <= len(value) <= prop.get("maxLength", len(value)))
+
+
+def page_patch(name, args, correction):
+    """Verify the merged read, but expose only a single generated integer."""
+    stop = {"op": "stop"}
+    key = PAGE_FIELDS.get(name)
+    if not key or not isinstance(correction, dict) or correction.keys() != {key}:
+        return stop
+    contract = _action_schema(name)
+    values = {k: v for k, v in args.items() if v is not None}
+    if name == "history":
+        if type(values.get("chat_id")) is int:
+            values["chat_id"] = str(values["chat_id"])
+        if "is_scheduled" in values:
+            values["scheduled"] = values.pop("is_scheduled")
+        if values.get("scheduled") and (values.get("refs") or "cursor" in values):
+            return stop
+    previous = values.get(key, 200 if key == "scan_limit" else 20)
+    if type(previous) is not int or type(correction[key]) is not int or correction[key] >= previous:
+        return stop
+    values.update(correction)
+    if not values.keys() >= set(contract["required"]):
+        return stop
+    for field, needed in contract.get("dependentRequired", {}).items():
+        if field in values and not values.keys() >= set(needed):
+            return stop
+    if any(not _valid_scalar(contract["properties"].get(k), v) for k, v in values.items()):
+        return stop
+    return {"op": name, "patch": {key: correction[key]}}
 
 
 def schema(root, name):

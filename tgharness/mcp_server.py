@@ -18,7 +18,7 @@ from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 from . import __version__
 from .core.config import Config, config, validate_account_name
 from .core.doctor import socket_info
-from .core.errors import HarnessError
+from .core.errors import HarnessError, RECEIPT_ONLY, suggested_action
 from .core.gateway import envelope, error_envelope
 from .core.ipc import DOWNLOADS, MCP_READS, send_ipc_command
 from .core.mcp_scope import PROFILES, READS, denied, check_chat
@@ -657,13 +657,48 @@ class Bridge:
             if slots.locked():
                 raise failure("BUSY", "Parallel call limit reached.", "Wait for an active call to finish.")
             async with slots:
-                result = await self.execute(op, args, rid, ctx=ctx)
+                result = await self.execute(op, dict(args), rid, ctx=ctx)
         except HarnessError as exc:
             result = error_envelope(exc, operation=op, request_id=rid)
         except Exception:
             result = error_envelope(failure("BRIDGE_ERROR", "Cannot complete the request.",
                                             "Check tg_status and the local daemon."), operation=op, request_id=rid)
+        if result.get("error"):
+            error = result["error"]
+            error["suggested_action"] = self._suggest(op, args, error)
         return result
+
+    def _suggest(self, op, args, error):
+        # The daemon doesn't know this connection's grants or activation state.
+        stop = {"op": "stop"}
+        if error["code"] == "PAGE_OVER_BUDGET":
+            from .core.discovery import page_patch
+            suggestion = error.get("suggested_action")
+            if not isinstance(suggestion, dict) or suggestion.keys() != {"op", "patch"} or suggestion["op"] != op:
+                return stop
+            fields = suggestion["patch"]
+            if page_patch(op, args, fields) != suggestion or not self.validators["tg_" + op].is_valid(args | fields):
+                return stop
+            return suggestion
+        if error["code"] not in RECEIPT_ONLY:
+            return suggested_action(error, op)
+        if op not in REVIEWED:
+            return stop
+        error["next_action"] = "Stop. Ask the operator to verify the outcome. Do not repeat."
+        from .core.discovery import receipt_input
+        fields = receipt_input(args.get("execute"))
+        if not fields or "tg_receipt" not in self.tools:
+            return stop
+        fields["account"] = args.get("account")
+        if "chat_id" in args:
+            fields["chat_id"] = args["chat_id"]
+        if not self.validators["tg_receipt"].is_valid(fields):
+            return stop
+        chat = int(fields["chat_id"]) if "chat_id" in fields else None
+        if self.plans.get(fields["plan_id"]) != (fields["account"], chat):
+            return stop
+        error["next_action"] = "Check tg_receipt on this connection. Do not repeat the write."
+        return {"op": "receipt", "input": fields}
 
     async def call(self, ctx, params):
         name = params.name

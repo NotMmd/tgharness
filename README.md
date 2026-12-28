@@ -661,6 +661,8 @@ Prepare only the encodings you need. Preparation can download public tiktoken ra
 
 `--max-tokens` (1..262144, one account, `--view brief` or `detail`) counts the entire compact JSON **success** envelope, not just the messages. Use `--tokenizer cl100k_base` to override `o200k_base`. Check `meta.tokens`, `meta.tokenizer`, `meta.token_scope`, and `meta.next_cursor`. The budget excludes error responses, indentation, the final newline and host-specific framing. It is not a billing estimate for a different model. `--max-bytes` still independently caps the data array. Neither setting splits a message. For `ITEM_TOO_LARGE` or `BUDGET_TOO_SMALL`, increase the budget or narrow fields without advancing the cursor. Scheduled history cannot resume. Paging the entire chat may cost more overall because each page repeats metadata.
 
+For JSON errors, read `error.suggested_action` alongside `next_action`. `{"op":"wait","retry_after":17}` means pause for at least 17 seconds, **not** invoke the Telegram event listener. `stop` means do not retry automatically. A page correction such as `{"op":"history","patch":{"limit":100}}` changes only the original read; it never contains chat text or authorizes a new target. An uncertain reviewed write can point to a `receipt` lookup, never a resend. [Recovery contract](skills/telegram-harness/references/JSON_PROTOCOL.md#error-recovery)
+
 Use a matching CLI and daemon build. If an IPC response is lost, the CLI does not replay the operation directly. On `OUTCOME_UNKNOWN`, verify the destination before doing anything else. A request ID is for tracing, not deduplication.
 
 ## Finding chats, replies and media

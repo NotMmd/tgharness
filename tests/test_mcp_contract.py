@@ -292,6 +292,20 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(caught.exception.code, "ACCESS_DENIED")
         client.get_discussion_replies.assert_not_called()
 
+    async def test_only_valid_same_read_patches_leave_the_bridge(self):
+        from unittest.mock import patch
+        from tgharness.mcp_server import Bridge
+        bridge = Bridge(["work:12"], tools="tg_dialogs")
+        for suggestion in ({"op": "send", "input": {"text": "PRIVATE"}},
+                           {"op": "dialogs", "patch": {"no_rate_limit": True}},
+                           {"op": "dialogs", "patch": {"scan_limit": 2001}},
+                           {"op": "dialogs", "patch": {"scan_limit": 300}},
+                           {"op": "dialogs", "patch": {"scan_limit": 100}, "input": "PRIVATE"}):
+            reply = {"ok": False, "error": {"code": "PAGE_OVER_BUDGET", "suggested_action": suggestion}}
+            with patch.object(bridge, "execute", return_value=reply):
+                result = await bridge.invoke(None, "tg_dialogs", {"account": "work", "scan_limit": 300})
+            self.assertEqual(result["error"]["suggested_action"], {"op": "stop"})
+
     async def test_capabilities_rejects_mismatched_daemon_peer(self):
         from unittest.mock import patch
         from tgharness import mcp_server as server

@@ -116,7 +116,7 @@ def _encode(value):
 
 def _oversize():
     return HarnessError("FRAME_TOO_LARGE", "IPC frame exceeds 2 MiB.",
-                        "Use a smaller page or brief view. Verify writes before retrying.")
+                        "Check request and result size. Verify writes before retrying.")
 
 
 class _ByteProgress:

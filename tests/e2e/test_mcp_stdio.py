@@ -347,6 +347,39 @@ class Wire(OfflineCase):
         self.assertFalse(self.tool("upload", account="work", chat_id=CHAT, file="../test.yaml")["ok"])
         self.assertFalse((self.home / "writes").exists())
 
+    def test_suggested_receipt_respects_connection_scope(self):
+        self.configure()
+        self.start_server()
+        ref = dict(account="work", chat_id=CHAT)
+        for enabled in (False, True):
+            tools = "tg_send,tg_receipt" if enabled else "tg_send"
+            self.open_mcp("--allow", ALLOW, "--writes", "reviewed", "--tools", tools)
+            key = self.tool("send", **ref, text="lost")["data"]["plan_id"]
+            self.approve(key)
+            error = self.tool("send", **ref, text="lost", execute=key)["error"]
+            self.assertEqual(error["code"], "OUTCOME_UNKNOWN")
+            action = error["suggested_action"]
+            if enabled:
+                self.assertEqual(action, {"op": "receipt", "input": dict(ref, plan_id=key)})
+                receipt = self.tool(action["op"], **action["input"])
+                self.assertEqual(receipt["data"]["status"], "outcome_unknown")
+            else:
+                self.assertEqual(action, {"op": "stop"})
+            self.close_mcp()
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 2)
+
+    def test_suggested_page_fix_and_stop(self):
+        self.configure()
+        self.invoke("--account", "work", "limits-set", "--read", "1")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        denial = self.tool("history", account="work", chat_id="73")["error"]
+        self.assertEqual(denial["suggested_action"], {"op": "stop"})
+        failed = self.tool("dialogs", account="work", scan_limit=300)
+        action = failed["error"]["suggested_action"]
+        self.assertEqual(action, {"op": "dialogs", "patch": {"scan_limit": 100}})
+        self.assertTrue(self.tool(action["op"], account="work", **action["patch"])["ok"])
+
     def test_reviewed_once(self):
         self.configure()
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")

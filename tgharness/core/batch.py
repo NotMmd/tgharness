@@ -6,7 +6,7 @@ import threading
 import time
 from functools import lru_cache
 
-from .errors import HarnessError
+from .errors import HarnessError, public_error
 from .gateway import envelope, error_envelope
 from .mcp_scope import READS, check_chat, denied
 from .refs import ADDRESS_OPS
@@ -204,7 +204,7 @@ async def run(pool, account, command, args, rid, perform):
                                                    request_id=key, connection=connection), remaining)
         except asyncio.TimeoutError:
             exc = HarnessError("READ_TIMEOUT", "Read deadline exceeded.",
-                               "Retry only this item with a smaller page or longer timeout.", retryable=True)
+                               "Check the deadline for this item. Do not replay the batch.", retryable=True)
             child = error_envelope(exc, request_id=key, operation=op)
         except Exception as exc:
             child = error_envelope(exc, request_id=key, operation=op)
@@ -219,12 +219,12 @@ async def run(pool, account, command, args, rid, perform):
             length = size(result)
         except (ValueError, TypeError, RecursionError):
             exc = HarnessError("INVALID_RESPONSE", "Cannot encode this read.", "Inspect the source separately.")
-            result.update(ok=False, data=None, error=exc.payload(), meta={"duration_ms": meta["duration_ms"]})
+            result.update(ok=False, data=None, error=public_error(exc, op), meta={"duration_ms": meta["duration_ms"]})
             return result
         if length > cap:
             exc = HarnessError("ITEM_TOO_LARGE", "Read result exceeds its byte budget.",
-                               "Reduce limit, use brief view or increase this item's max_bytes.")
-            result.update(ok=False, data=None, error=exc.payload(), meta={"duration_ms": meta["duration_ms"]})
+                               "Review this item's max_bytes or select fewer fields where supported.")
+            result.update(ok=False, data=None, error=public_error(exc, op), meta={"duration_ms": meta["duration_ms"]})
         return result
 
     try:
@@ -243,6 +243,6 @@ async def run(pool, account, command, args, rid, perform):
     reply = envelope(request_id=rid, meta=meta)
     reply["data"] = results
     if failures == len(rows):
-        reply.update(ok=False, error=HarnessError("BATCH_FAILED", "All reads failed.",
-                     "Inspect each error and retry only eligible items.").payload())
+        failure = HarnessError("BATCH_FAILED", "All reads failed.", "Inspect each error. Do not replay the batch.")
+        reply.update(ok=False, error=public_error(failure, "batch"))
     return reply

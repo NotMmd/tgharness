@@ -4,6 +4,43 @@ from .base import OfflineCase, TIMEOUT
 
 
 class DiscoveryCLI(OfflineCase):
+    def test_suggested_receipt_never_repeats_a_write(self):
+        self.configure()
+        self.start_server()
+        argv = ("--agent", "--account", "work", "send", "@example", "lost")
+        key = self.invoke(*argv, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        err = self.invoke(*argv, "--execute", key, code=1)["error"]
+        self.assertEqual(err["code"], "OUTCOME_UNKNOWN")
+        action = err["suggested_action"]
+        self.assertEqual(action, {"op": "receipt", "input": {"plan_id": key}})
+        receipt = self.invoke("--agent", action["op"], action["input"]["plan_id"])
+        self.assertEqual(receipt["data"]["status"], "outcome_unknown")
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
+    def test_suggested_page_fix_direct_ipc_and_single_item_stop(self):
+        self.configure()
+        prefix = ("--agent", "--account", "work")
+        self.invoke(*prefix, "limits-set", "--read", "1")
+        command = (*prefix, "--view", "brief", "history", "@example")
+        for transport in ("direct", "ipc"):
+            if transport == "ipc":
+                self.start_server()
+            reply = self.invoke(*command, "--limit", "350", code=1)
+            self.assertEqual(reply["meta"]["transport"], transport)
+            error = reply["error"]
+            self.assertEqual(error["code"], "PAGE_OVER_BUDGET")
+            self.assertEqual(error.get("suggested_action"), {"op": "history", "patch": {"limit": 100}})
+            self.assertNotIn("@example", str(error))
+        limit = error["suggested_action"]["patch"]["limit"]
+        self.assertTrue(self.invoke(*command, "--limit", str(limit))["ok"])
+        err = self.invoke(*command, code=1)["error"]
+        self.assertEqual(err["suggested_action"], {"op": "wait", "retry_after": err["retry_after"]})
+        single = self.invoke("--agent", "--account", "home", "--view", "brief", "history", "123",
+                             "--max-bytes", "2", code=1)["error"]
+        self.assertEqual(single["code"], "ITEM_TOO_LARGE")
+        self.assertEqual(single["suggested_action"], {"op": "stop"})
+
     def test_local_and_filtered(self):
         self.config.write_text("telegram: [PRIVATE_BROKEN")
         self.socket.touch()

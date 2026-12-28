@@ -15,13 +15,35 @@ class HarnessError(Exception):
 
 def unknown_outcome():
     return HarnessError("OUTCOME_UNKNOWN", "The operation may have completed.",
-                        "Verify the destination and request ID before retrying. Do not resend automatically.")
+                        "Check the original receipt for a reviewed write. Do not replay the request.")
 
 
 READ_ONLY = {"watch", "wait", "batch", "mcp_batch", "mcp_read", "account_status", "history", "get_messages", "get_chat", "me", "context", "resolve"}
 
 
+RECEIPT_ONLY = {"OUTCOME_UNKNOWN", "SUBMITTED_UNVERIFIED", "ALREADY_CLAIMED"}
+
+
 def public_error(exc, operation):
+    # Decide from stable codes and typed values, never Telegram text or command strings.
+    error = _classify(exc, operation)
+    error["suggested_action"] = suggested_action(error, operation)
+    return error
+
+
+def suggested_action(error, operation):
+    code = error["code"]
+    delay = error.get("retry_after")
+    if code in RECEIPT_ONLY and isinstance(operation, str):
+        from .discovery import WRITES
+        if operation == "agent_write" or operation.replace("_", "-") in WRITES:
+            return {"op": "receipt"}
+    if code in {"FLOOD_WAIT", "FLOOD_PREMIUM_WAIT", "LOCAL_RATE_LIMIT"} and type(delay) is int and delay > 0:
+        return {"op": "wait", "retry_after": delay}
+    return {"op": "stop"}
+
+
+def _classify(exc, operation):
     if isinstance(exc, HarnessError):
         return exc.payload()
     kind = type(exc).__name__
@@ -43,9 +65,9 @@ def public_error(exc, operation):
     elif kind in {"FloodWait", "FloodPremiumWait"}:
         delay = getattr(exc, "value", None)
         error.update(code="FLOOD_PREMIUM_WAIT" if kind == "FloodPremiumWait" else "FLOOD_WAIT", message="Telegram rate limit reached.",
-                     next_action="Wait for retry_after seconds before retrying.")
+                     next_action="Stop. No reliable retry time was reported.")
         if type(delay) is int and delay > 0:
-            error.update(retry_after=delay, retryable=True)
+            error.update(retry_after=delay, retryable=True, next_action="Wait at least retry_after seconds.")
     elif kind in {"ChannelPrivate", "ChatAdminRequired", "Forbidden", "UserBannedInChannel"}:
         error.update(code="ACCESS_DENIED", message="Access denied.",
                      next_action="Check the chosen account and its permissions. Do not auto-join.")

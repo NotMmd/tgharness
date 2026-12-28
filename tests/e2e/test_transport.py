@@ -15,6 +15,7 @@ class TransportTests(OfflineCase):
             self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
         self.assertEqual(result["error"]["code"], "OUTCOME_UNKNOWN")
         self.assertFalse(result["error"]["retryable"])
+        self.assertEqual(result["error"]["suggested_action"], {"op": "receipt", "input": {"plan_id": key}})
         self.assertEqual(result["meta"]["request_id"], "r1")
         self.assertEqual(result["meta"]["transport"], "ipc")
         self.assertEqual(result["data"]["status"], "outcome_unknown")

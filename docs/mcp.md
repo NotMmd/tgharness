@@ -162,6 +162,8 @@ For `tg_history`:
 {"account":"work","chat_id":"-1001234567890","limit":10,"view":"brief"}
 ```
 
+For a failed tool, use `error.suggested_action` as advice, not a command to run blindly. `stop` and `wait` are control signals, **not** tool names. Wait at least `retry_after` seconds; do not call `tg_wait` for cooldowns. Apply a `patch` only to the original read on the same account, grant and filters. A lower `scan_limit` can mean a partial scan. For an uncertain reviewed write use only `tg_receipt` with the provided `input` on that same connection; if unavailable, stop and ask the operator to verify. Do not replay a batch or repeat any write.
+
 Read `structuredContent` (`ok`, `data`, `error`, `meta`). The text block contains compact JSON or a short pointer for large results. **Only the text fallback is shortened**; check `meta.partial`, `meta.truncated`, `meta.has_more`, `meta.next_cursor` and unavailable IDs. Continue with the same account and filters. The default page is 10, maximum 100; history defaults to a 32 KiB data budget. Use `detail` for rich blocks, entities, links and file details. `brief` still includes readable text. Unknown tools are protocol errors. For tool errors inspect `isError` and `error.next_action`; do not retry `ACCESS_DENIED`. At most two active calls run per bridge. A third can return `BUSY`.
 
 ### Triage unread chats

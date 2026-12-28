@@ -56,6 +56,18 @@ class BatchCLI(OfflineCase):
         self.assertEqual(result["meta"]["success_count"], 2)
         self.assertTrue(result["data"][0]["meta"]["next_cursor"])
 
+    def test_suggested_stop_on_batch_and_oversized_item(self):
+        self.start_server()
+        item = {"id": "one", "op": "messages", "max_bytes": 1024,
+                "args": {"chat_id": CHAT, "message_ids": [42, 43, 44], "view": "detail"}}
+        failed = self.pipe([item], code=1)
+        self.assertEqual(failed["error"]["code"], "BATCH_FAILED")
+        self.assertEqual(failed["error"].get("suggested_action"), {"op": "stop"})
+        child = failed["data"][0]["error"]
+        self.assertEqual(child["code"], "ITEM_TOO_LARGE")
+        self.assertEqual(child["suggested_action"], {"op": "stop"})
+        self.assertNotIn("reduce limit", child["next_action"].lower())
+
     def test_reject_writes_recursion_and_escalation(self):
         bad = ["batch", "mcp_batch", "send", "raw", "download", "limits_set", "call", "agent_write"]
         result = self.pipe([{"id": x, "op": x} for x in bad], code=1)

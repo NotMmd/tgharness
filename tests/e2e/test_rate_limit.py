@@ -45,6 +45,7 @@ class RateLimitTests(OfflineCase):
         (self.home / "premium-flood").touch()
         err = self.invoke("history", "123", code=1)["error"]
         self.assertEqual((err["code"], err["retry_after"]), ("FLOOD_PREMIUM_WAIT", 45))
+        self.assertEqual(err["suggested_action"], {"op": "wait", "retry_after": 45})
         self.invoke("--account", "home", "limits-set", "--reset")
         self.assertEqual(self.invoke("--no-rate-limit", "me", code=1)["error"]["code"], "FLOOD_WAIT")
 
@@ -78,6 +79,7 @@ class RateLimitTests(OfflineCase):
         result = self.invoke(*cmd, "--execute", key, code=1)
         self.assertEqual(result["error"]["code"], "OUTCOME_UNKNOWN")
         self.assertFalse(result["error"]["retryable"])
+        self.assertEqual(result["error"]["suggested_action"], {"op": "receipt", "input": {"plan_id": key}})
         self.assertEqual(self.invoke("--no-rate-limit", "me", code=1)["error"]["code"], "FLOOD_WAIT")
         self.assertEqual(self.invoke("receipt", key)["data"]["status"], "outcome_unknown")
 

@@ -21,6 +21,29 @@ class Imports(unittest.TestCase):
 
 @unittest.skipUnless(importlib.util.find_spec("mcp"), "install the mcp extra")
 class Contract(unittest.IsolatedAsyncioTestCase):
+    def test_temporary_profile_input_contracts(self):
+        from jsonschema import Draft202012Validator as Validator
+        from tgharness.cli import build_parser
+        from tgharness.core.discovery import schema
+        from tgharness.mcp_server import Bridge
+        cli = schema(build_parser(), "limits-set")["input_schema"]
+        mcp = Bridge(["work:1"], manage_limits=True).tools["tg_limits_set"].input_schema
+        for contract in (cli, mcp):
+            Validator.check_schema(contract)
+            valid = Validator(contract).is_valid
+            pair = dict(account="work", profile="conservative", ttl="30m")
+            for ttl in ("1s", "59s", "1m", "59m", "1h", "24h"):
+                self.assertTrue(valid(dict(pair, ttl=ttl)), ttl)
+            for ttl in (True, 30, "01s", "30m\n", "0h", "60m", "-3s", "25h", "۱m", "1d", "1.5h"):
+                self.assertFalse(valid(dict(pair, ttl=ttl)), ttl)
+            for ok in ({"reset": True}, {"clear_profile": True}, {"read": 1, "write": 2}):
+                self.assertTrue(valid(dict(ok, account="work")))
+            for bad in ({}, {"profile": "conservative"}, {"ttl": "30m"}, dict(pair, profile="reader"),
+                        dict(pair, clear_profile=True), dict(pair, reset=True), dict(pair, read=1),
+                        {"clear_profile": True, "read": 1}, {"clear_profile": False}):
+                self.assertFalse(valid(dict(bad, account="work")), bad)
+            self.assertFalse(valid({"profile": "conservative", "ttl": "1m"}))
+
     def test_profile_grant_matrix(self):
         from tgharness.mcp_server import Bridge, REVIEWED, DOWNLOADS
         local = {"tg_status", "tg_accounts"}

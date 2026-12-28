@@ -265,6 +265,41 @@ class Wire(OfflineCase):
         (self.home / "switched").touch()
         self.assertEqual(self.tool("inspect", account="work", ref=key)["error"]["code"], "REF_ACCOUNT_MISMATCH")
 
+    def test_temporary_profile_grants_and_cli_interop(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW, "--manage-limits")
+        pair = dict(profile="conservative", ttl="30m")
+        self.assertEqual(self.tool("limits_set", account="home", **pair)["error"]["code"], "ACCESS_DENIED")
+        for bad in ({"ttl": "30m"}, {"profile": "conservative"}, dict(pair, read=10),
+                    dict(pair, ttl="25h"), dict(pair, no_rate_limit=True), {"clear_profile": False}):
+            self.assertEqual(self.tool("limits_set", account="work", **bad)["error"]["code"], "INVALID_ARGUMENT")
+        result = self.tool("limits_set", account="work", **pair)
+        self.assertEqual(result["meta"]["transport"], "local")
+        doc = self.invoke("--account", "work", "limits")["data"]
+        self.assertEqual(doc["temporary"]["expires_at"], result["data"]["temporary"]["expires_at"])
+        self.assertEqual(doc["temporary"]["profile"], "conservative")
+        self.assertEqual(self.tool("limits", account="work")["data"]["effective"]["write"], 5)
+        self.assertIsNone(self.tool("limits_set", account="work", clear_profile=True)["data"]["temporary"])
+        self.assertEqual(self.tool("limits", account="work")["data"]["effective"]["write"], 10)
+
+    def test_temporary_profile_requires_manage(self):
+        self.configure()
+        pair = dict(account="work", profile="conservative", ttl="30m")
+        self.open_mcp("--allow", ALLOW)
+        self.assertIn("error", self.rpc("tools/call", name="tg_limits_set", arguments=pair))
+
+    def test_temporary_profile_requires_current_account(self):
+        self.configure()
+        self.open_mcp("--allow", ALLOW, "--manage-limits")
+        self.assertTrue(self.tool("limits", account="work")["ok"])
+        self.config.write_text(self.config.read_text().replace("office", "replaced"))
+        self.assertEqual(self.tool("limits", account="work")["error"]["code"], "ACCESS_DENIED")
+        for args in ({"write": 1}, {"profile": "conservative", "ttl": "1m"}):
+            result = self.tool("limits_set", account="work", **args)
+            self.assertFalse(result["ok"])
+            self.assertEqual(result["error"]["code"], "ACCESS_DENIED")
+        self.assertFalse(list(self.home.rglob("*.json")))
+
     def test_agent_limit_controls(self):
         self.configure()
         self.open_mcp("--allow", ALLOW, "--manage-limits")

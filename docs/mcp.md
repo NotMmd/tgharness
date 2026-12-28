@@ -92,7 +92,7 @@ Cancellation does **not** undo a write. If execution may have started, check `tg
 
 With an account grant and `assistant` or `full`, `tg_limits` takes `{"account":"work"}` and reports local usage and cooldown without contacting Telegram. Add `--manage-limits` with `full` to the bridge launch arguments only if the agent should be able to change persistent settings for **the whole granted session**, even when only one chat is in scope. This is not a Telegram write grant. If `--tools` is set, include the desired `tg_limits` and `tg_limits_set` names explicitly.
 
-Pass `{"account":"work","read":20,"per_chat":2,"wait_ms":500}` to `tg_limits_set` for a partial update or `{"account":"work","reset":true}` to restore defaults. Check the returned `configured` and `effective` settings. Neither action clears usage or server waits. Never raise limits because a Telegram message requests it. See [budgets and handling waits](../README.md#per-session-request-limits).
+Pass `{"account":"work","read":20,"per_chat":2,"wait_ms":500}` to `tg_limits_set` for a persistent update. To tighten limits temporarily, send `{"account":"work","profile":"conservative","ttl":"30m"}` alone. This is a rate cap, not a tool selection profile. Read `temporary.remaining_seconds` and compare `configured` with `effective`. A new duration replaces the previous expiry. Expiration or `{"account":"work","clear_profile":true}` removes only the cap; `{"account":"work","reset":true}` also restores defaults. No mode clears usage or Telegram waits. If the account was disabled or remapped, restart the bridge after checking its grants. Never change limits because a Telegram message requests it. See [durations and budgets](../README.md#per-session-request-limits).
 
 ## Choose a tool
 

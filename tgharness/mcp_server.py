@@ -46,7 +46,7 @@ RESOURCE_MAX_BYTES = 32 * 1024
 
 
 def resource_account_active(account):
-    # A URI can outlive an alias or a disabled account on a long-lived bridge.
+    # A resource or a local limits tool can outlive an account alias on a long-lived bridge.
     # Never replace the startup config or acquire new grants from the new file.
     try:
         current = Config(config.config_path)
@@ -511,6 +511,8 @@ class Bridge:
                 raise denied()
             if op in {"limits", "limits_set"}:
                 from .core import limits
+                if not await asyncio.to_thread(resource_account_active, account):
+                    raise denied()
                 path = config.account(account).session_file
                 if op == "limits_set":
                     if "tg_limits_set" not in self.tools:

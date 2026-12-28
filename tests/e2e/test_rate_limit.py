@@ -8,6 +8,49 @@ class RateLimitTests(OfflineCase):
         self.configure()
         self.session = self.home / "sessions" / "home.session"
 
+    def test_temporary_profile_across_cli_and_running_daemon(self):
+        args = ("--agent", "--account", "home")
+        self.start_server()
+        self.invoke(*args, "limits-set", "--read", "22")
+        limits.reserve(self.session, "read", cost=15)
+        active = self.invoke(*args, "limits-set", "--profile", "conservative", "--ttl", "30m")["data"]
+        self.assertEqual((active["configured"]["read"], active["effective"]["read"]), (22, 15))
+        self.assertEqual(active["temporary"]["remaining_seconds"], 1800)
+        self.assertIsNone(self.invoke("--account", "work", "limits")["data"]["temporary"])
+        err = self.invoke(*args, "history", "123", code=1)["error"]
+        self.assertEqual((err["code"], err["bucket"], err["limit"]), ("LOCAL_RATE_LIMIT", "read", 15))
+        updated = self.invoke(*args, "limits-set", "--read", "24")["data"]
+        self.assertEqual(updated["temporary"]["expires_at"], active["temporary"]["expires_at"])
+        cleared = self.invoke(*args, "limits-set", "--clear-profile")["data"]
+        self.assertIsNone(cleared["temporary"])
+        self.assertEqual((cleared["effective"]["read"], cleared["remaining"]["read"]), (24, 9))
+        self.assertEqual(self.invoke(*args, "history", "123")["meta"]["transport"], "ipc")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_temporary_profile_expires_between_processes_without_a_timer(self):
+        from unittest.mock import patch
+        # Simulate shutdown with an active cap, then start a fresh CLI after its deadline.
+        with patch.object(limits, "now", return_value=1000):
+            limits.configure(self.session, {"profile": "conservative", "ttl": "30m"})
+            active = limits.configure(self.session, {"read": 23})
+            self.assertEqual(active["effective"]["read"], 15)
+        restored = self.invoke("--agent", "--account", "home", "limits")["data"]
+        self.assertIsNone(restored["temporary"])
+        self.assertEqual(restored["effective"]["read"], 23)
+
+    def test_temporary_profile_invalid_cli_never_tunes(self):
+        args = ("--agent", "--account", "home")
+        pair = ("--profile", "conservative", "--ttl", "1h")
+        self.invoke("--agent", "limits-set", *pair, code=1)
+        for flags in (pair[:2], pair[2:], ("--profile", "conservative", "--ttl", "0m"),
+                      (*pair, "--write", "1"), (*pair, "--reset"), ("--clear-profile", "--read", "1")):
+            with self.subTest(flags=flags):
+                err = self.invoke(*args, "limits-set", *flags, code=1)["error"]
+                self.assertEqual(err["code"], "INVALID_ARGUMENT")
+        doc = self.invoke(*args, "limits")["data"]
+        self.assertIsNone(doc["temporary"])
+        self.assertEqual(doc["configured"], limits.DEFAULTS)
+
     def test_direct_before_connect_and_one_shot(self):
         limits.configure(self.session, {"burst": 12})
         for _ in range(12):

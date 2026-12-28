@@ -163,7 +163,11 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_argument("--effect", choices=("local", "read", "reviewed_write"))
     sub.add_parser("limits", help=discovery.LOCAL["limits"])
     tune = sub.add_parser("limits-set", allow_abbrev=False, help=discovery.LOCAL["limits-set"])
-    tune.add_argument("--reset", action="store_true", help="Restore defaults without clearing usage or server waits.")
+    tune.add_argument("--profile", choices=tuple(limits.PROFILES),
+                      help="Temporarily cap this session's budgets. Pair only with --ttl; reapplying replaces the expiry.")
+    tune.add_argument("--ttl", help="Duration with --profile: 1–59s, 1–59m or 1–24h, e.g. 30m.")
+    tune.add_argument("--clear-profile", action="store_true", help="Remove only the temporary cap.")
+    tune.add_argument("--reset", action="store_true", help="Clear the profile and restore defaults; keep usage and waits.")
     for key, (_, low, high, help_text) in limits.OPTIONS.items():
         tune.add_argument("--" + key.replace("_", "-"), type=int, help=f"{help_text} ({low}..{high})")
     cache = sub.add_parser("media-cache", help="inspect or purge the local download cache across accounts")
@@ -764,9 +768,11 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         if namespace.command == "limits":
             data = limits.status(path)
         else:
-            opts = {k: getattr(namespace, k) for k in limits.OPTIONS if getattr(namespace, k) is not None}
-            if namespace.reset:
-                opts["reset"] = True
+            opts = {k: getattr(namespace, k) for k in (*limits.OPTIONS, "profile", "ttl")
+                    if getattr(namespace, k) is not None}
+            for key in ("reset", "clear_profile"):
+                if getattr(namespace, key):
+                    opts[key] = True
             data = limits.configure(path, opts)
         meta = {"operation": namespace.command, "transport": "local", "account": namespace.account}
         print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))

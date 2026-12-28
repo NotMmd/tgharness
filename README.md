@@ -187,10 +187,16 @@ CLI, daemon and MCP share local budgets for the same session file. Free and Prem
 tgharness --agent --account work limits
 tgharness --agent --account work limits-set --read 20 --write 5 --per-chat 2
 tgharness --agent --account work limits-set --burst 2 --parallel 1 --connections 6 --wait-ms 500
+tgharness --agent --account work limits-set --profile conservative --ttl 30m
+tgharness --agent --account work limits-set --clear-profile
 tgharness --agent --account work limits-set --reset
 ```
 
-`limits` returns configured and effective budgets, remaining read/write/connection and burst capacity, estimated refill times, cooldown and recovery. Apply only the fields you need. Changes take effect at the next admission. Reset restores defaults, not spent quota. The private `.tgharness-limits` ledger stores settings, timing and hashed destination keys, not message bodies. Inspect bounds with `tgharness --agent schema limits-set`.
+`limits` shows `configured` (persistent settings), `effective` (after any temporary cap and Telegram recovery), remaining capacity, estimated refill times and cooldown. `temporary` is `null` or contains `profile`, `expires_at` (Unix seconds) and `remaining_seconds`. The private `.tgharness-limits` ledger stores settings, timing and hashed destination keys, not message bodies. Inspect bounds with `tgharness --agent schema limits-set`.
+
+For a quieter session, use `--profile conservative --ttl 30m` **without other settings**. This caps reads at 15 units, writes at 5, direct connections at 6 and writes per chat at 2 per rolling minute, with burst 2 and one concurrent operation. It never raises a lower limit or changes `wait_ms`. Use whole durations `1s`–`59s`, `1m`–`59m` or `1h`–`24h`. Reapplying replaces the expiry, even across restarts. The session owner checks the deadline at admission; no timer process runs and in-flight work continues.
+
+Numeric updates still change the persistent settings while a profile is active. Expiry or `--clear-profile` restores the **latest** settings; `--reset` removes the profile and restores defaults. None of these operations clears spent quota, Telegram waits or recovery. Older daemons do not enforce profiles: update the session owner before relying on the cap.
 
 - **Rolling minute:** 30 read units, 10 write attempts, 12 direct connections (including automatic fallback). Previews count as reads. Reviewed submissions also allow 3 attempts per destination per minute. Local discovery, approvals, receipts and limit controls are free. An admitted attempt can consume quota even if it fails.
 - **Cost:** history uses one unit per started 100 requested messages, dialogs and unread one per started 100 scanned per folder, chat search (including mentions and pins) starts at one and global search at three. Search adds one per extra 100 candidates per folder including cursor replay and lookahead, plus one for account-bound references. Inbox reserves its requested RPC ceiling (default five); managed changes polls reserve two or three with recheck. `context --bundle` reserves four plus the requested parent depth (six by default). Other reads cost one. These estimates count harness work, not individual Telegram RPCs. On `PAGE_OVER_BUDGET`, reduce the page size.

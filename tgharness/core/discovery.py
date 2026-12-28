@@ -12,8 +12,8 @@ from .views import BRIEF, DETAIL
 # Canonical command names, not raw Client methods or aliases.
 LIMIT_COMMANDS = ("limits", "limits-set")
 LOCAL = {
-    "limits": "Inspect local per-session budgets, remaining units, refill and Telegram cooldown.",
-    "limits-set": "Persist selected local budgets for one account or reset settings alone. Never clears usage or waits.",
+    "limits": "Inspect configured and effective session budgets, temporary expiry, remaining units, refill and Telegram cooldown.",
+    "limits-set": "Set persistent budgets, apply a temporary profile with ttl, clear the profile or reset. Session-wide; keeps usage and waits.",
     "schema": "Inspect one command’s inputs, limits and output before constructing arguments.",
     "examples": "Get argument arrays and sample inputs for one command, without executing it.",
     "commands": "Find agent commands by keyword or effect, without logging in.",
@@ -87,7 +87,9 @@ SAMPLES = {
     "send-poll": ("send-poll @example 'When?' Morning Evening --multiple-choice --open-period 600 --dry-run",),
     "close-poll": ("close-poll @example 85 --dry-run",),
     "batch": ("batch",),
-    "limits": ("limits",), "limits-set": ("limits-set --read 30 --write 10",),
+    "limits": ("limits",),
+    "limits-set": ("limits-set --read 30 --write 10", "limits-set --profile conservative --ttl 30m",
+                   "limits-set --clear-profile"),
     "commands": ("commands search --effect read", "commands --effect reviewed_write"),
     "schema": ("schema history", "schema account status"), "examples": ("examples send",),
     "doctor": ("doctor",), "account status": ("account status work",),
@@ -456,12 +458,21 @@ def schema(root, name):
         inputs["then"] = {"not": {"required": ["message_id"]}}
         inputs["else"] = {"required": ["message_id"]}
     if name == "limits-set":
-        from .limits import OPTIONS
+        from .limits import OPTIONS, TTL_PATTERN
         for key, (_, low, high, _) in OPTIONS.items():
             props[key].update(minimum=low, maximum=high)
-        props["reset"].pop("default", None)
-        props["reset"]["const"] = True
-        inputs.update(minProperties=2, **{"if": {"required": ["reset"]}, "then": {"maxProperties": 2}})
+        props["ttl"].update(pattern=TTL_PATTERN, maxLength=3)
+        for key in ("reset", "clear_profile"):
+            props[key].pop("default", None)
+            props[key]["const"] = True
+        # Count the required account in each mode. A profile never edits the baseline.
+        inputs.update({
+            "minProperties": 2,
+            "if": {"anyOf": [{"required": ["profile"]}, {"required": ["ttl"]}]},
+            "then": {"required": ["profile", "ttl"], "maxProperties": 3},
+            "else": {"if": {"anyOf": [{"required": ["reset"]}, {"required": ["clear_profile"]}]},
+                     "then": {"maxProperties": 2}},
+        })
     if name == "manage-folder":
         props["folder_id"].update(minimum=2, maximum=255)
         props["title"].update(minLength=1, maxLength=12, pattern=r"^(?=.*\S)[^\x00-\x1f\x7f]+$")

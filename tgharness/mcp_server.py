@@ -228,6 +228,8 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
     if any(chat != "self" for ids in scope.values() for chat in ids) and include("capabilities"):
         inputs, text = inputs_for(parser, "capabilities")
         inputs["properties"].pop("local")
+        inputs["properties"]["account"]["description"] = "Exact granted account alias."
+        inputs["properties"]["chat_id"]["description"] = "Granted numeric chat ID as a string."
         yield descriptor("capabilities", text + " Active tools only.", inputs, "object")
     if include("changes"):
         from .core.discovery import change_modes

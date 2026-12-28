@@ -186,6 +186,8 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.assertTrue({"tg_profile", "tg_permissions", "tg_members"} <= full.tools.keys())
         self.assertEqual(len(full.tools), 51)
         self.assertTrue(full.tools["tg_capabilities"].annotations.read_only_hint)
+        filtered = Bridge(["work:12"], tools="tg_capabilities")
+        self.assertNotIn("tg_", str(filtered.tools["tg_capabilities"].input_schema))
         self.assertNotIn("capabilities", full.batch_reads)
         self.assertNotIn("tg_media_preview", Bridge(["work:*"], "reviewed").tools)
         self.assertNotIn("media_preview", full.batch_reads)

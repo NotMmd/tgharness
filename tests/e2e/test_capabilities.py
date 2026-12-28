@@ -31,8 +31,10 @@ class Checks(OfflineCase):
         self.assertEqual(rows["pin"]["telegram"]["status"], "allowed")
         for key in ("pin", "manage_members"):
             self.assertEqual(rows[key]["status"], "denied")
-        for marker in ("writes", "roster", "downloads", "handlers"):
-            self.assertFalse((self.home / marker).exists())
+        for marker in ("writes", "roster", "streams", "handlers"):
+            self.assertFalse((self.home / marker).exists(), marker)
+        # Config creates the directory even when no file was requested.
+        self.assertFalse(list((self.home / "downloads").glob("*")))
         return rows
 
 

@@ -6,6 +6,18 @@ from unittest.mock import patch
 from tgharness.core import limits
 
 
+class AccountSelection(unittest.IsolatedAsyncioTestCase):
+    async def test_nested_read_requires_one_explicit_account(self):
+        from unittest.mock import Mock
+        from tgharness.core.router import dispatch_request
+        request = {"op": "capabilities", "inputs": {"chat_id": 12}, "allowed": ["12"]}
+        for names in (None, ["work", "second"]):
+            pool = Mock()
+            result = await dispatch_request(pool, "mcp_read", request, account_names=names)
+            self.assertEqual(result["error"]["code"], "ACCOUNT_REQUIRED")
+            pool.get.assert_not_called()
+
+
 class CapabilityPolicy(unittest.TestCase):
     def setUp(self):
         self.data = dict(auth='verified', fork={'read': 'supported', 'send': 'supported'},

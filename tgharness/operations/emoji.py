@@ -2,6 +2,7 @@
 import base64
 import os
 import re
+from types import SimpleNamespace
 
 from ..core.config import config
 from ..core.errors import HarnessError
@@ -20,28 +21,97 @@ def valid(value):
     return isinstance(value, str) and bool(re.fullmatch(r"[1-9][0-9]{0,18}", value)) and int(value) < 2**63
 
 
-def occurrences(msg):
-    rows = []
-    for name, field in (("text", "entities"), ("caption", "caption_entities")):
-        encoded = (getattr(msg, name, None) or "").encode("utf-16-le")
-        for ent in getattr(msg, field, None) or ():
-            eid = getattr(ent, "custom_emoji_id", None)
-            if not valid(eid):
+def _emoji_id(value):
+    if type(value) is int:
+        return str(value) if 0 < value < 2**63 else None
+    return value if valid(value) else None
+
+
+def _buttons(markup):
+    from pyrogram.raw import types as raw
+
+    # Prefer the wire layout: a button unsupported by the parser can become None.
+    wire = isinstance(markup, (raw.ReplyInlineMarkup, raw.ReplyKeyboardMarkup))
+    if wire:
+        source = "inline_button" if isinstance(markup, raw.ReplyInlineMarkup) else "reply_button"
+        keyboard = (row.buttons for row in markup.rows)
+    elif getattr(markup, "inline_keyboard", None) is not None:
+        source, keyboard = "inline_button", markup.inline_keyboard
+    else:
+        source, keyboard = "reply_button", getattr(markup, "keyboard", None)
+    for row, buttons in enumerate(keyboard or (), 1):
+        for column, button in enumerate(buttons, 1):
+            icon = getattr(button.style, "icon", None) if wire else getattr(button, "icon_custom_emoji_id", None)
+            eid = _emoji_id(icon)
+            if eid:
+                text = getattr(button, "text", None)
+                label = text[:64] if isinstance(text, str) else ""
+                yield dict(id=eid, source=source, row=row, column=column, label=label)
+
+
+def _bodies(msg, wire):
+    from pyrogram.raw import types as raw
+
+    # MTProto has a single entity vector; PyroTGFork splits it by media type.
+    if isinstance(wire, raw.Message) and wire.entities:
+        caption = wire.media is not None and not isinstance(wire.media, raw.MessageMediaWebPage)
+        yield "caption" if caption else "text", wire.message, wire.entities
+    else:
+        yield "text", getattr(msg, "text", None), getattr(msg, "entities", None)
+        yield "caption", getattr(msg, "caption", None), getattr(msg, "caption_entities", None)
+
+
+def _spans(msg, wire):
+    from pyrogram import enums, types
+    from pyrogram.raw import types as raw
+
+    for name, text, entities in _bodies(msg, wire):
+        encoded = (text or "").encode("utf-16-le")
+        for ent in entities or ():
+            if isinstance(ent, types.MessageEntity) and ent.type != enums.MessageEntityType.CUSTOM_EMOJI:
                 continue
-            start, length = ent.offset, ent.length
+            if isinstance(ent, raw.MessageEntityCustomEmoji):
+                eid = _emoji_id(ent.document_id)
+            else:
+                eid = _emoji_id(getattr(ent, "custom_emoji_id", None))
+            start, length = getattr(ent, "offset", None), getattr(ent, "length", None)
+            if not eid or type(start) is not int or type(length) is not int:
+                continue
             if start < 0 or length <= 0 or 2 * (start + length) > len(encoded):
                 continue
             try:
                 alt = encoded[2 * start:2 * (start + length)].decode("utf-16-le")
             except UnicodeError:
                 continue
-            rows.append(dict(id=eid, source=name, offset=start, length=length, fallback=alt))
+            yield dict(id=eid, source=name, offset=start, length=length, fallback=alt)
+
+
+def _reactions(msg, wire):
+    from pyrogram.raw import types as raw
+
+    counts = getattr(getattr(wire, "reactions", None), "results", None)
+    if counts is None:
+        counts = getattr(getattr(msg, "reactions", None), "reactions", None)
+    for item in counts or ():
+        reaction = getattr(item, "reaction", None)
+        if isinstance(reaction, raw.ReactionCustomEmoji):
+            eid = _emoji_id(reaction.document_id)
+        else:
+            eid = _emoji_id(getattr(getattr(item, "type", None), "custom_emoji_id", None))
+        if eid:
+            yield dict(id=eid, source="reaction")
+
+
+def occurrences(msg):
+    """Select one representation per source, preserving repeated positions and IDs."""
+    wire = getattr(msg, "_raw", None) or msg
+    rows = list(_spans(msg, wire))
     # Use the same bounded traversal as detail. Ignore unrelated rich media documents.
-    add_rich({}, msg, detail=False, custom_emoji=rows)
-    for item in getattr(getattr(msg, "reactions", None), "reactions", None) or ():
-        eid = getattr(item.type, "custom_emoji_id", None)
-        if valid(eid):
-            rows.append(dict(id=eid, source="reaction"))
+    rich = []
+    add_rich({}, SimpleNamespace(_raw=wire), detail=False, custom_emoji=rich)
+    rows.extend(row for row in rich if valid(row["id"]))
+    rows.extend(_reactions(msg, wire))
+    rows.extend(_buttons(getattr(wire, "reply_markup", None) or getattr(msg, "reply_markup", None)))
     return rows
 
 

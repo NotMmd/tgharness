@@ -22,7 +22,7 @@ python3.12 -m venv ./rc-env
 The wheel contains the CLI and library, not their dependencies. Installation
 requires an index or a compatible pre-populated wheelhouse. No login or session
 is needed for the two checks. For reproducible dependencies use the included
-source archive, extract it, then run `uv sync --locked --no-editable --python 3.12`
+source archive, extract it, then run `uv sync --locked --compile-bytecode --no-editable --python 3.12`
 from the directory with `uv.lock`. Use a fresh environment, not the one that
 runs your current CLI. The optional agent guide is in `skills/telegram-harness/`
 in the source archive. Review before copying it; the wheel does not update skills.

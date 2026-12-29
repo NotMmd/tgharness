@@ -26,7 +26,7 @@ raw MTProto, Python execution or login are delegated through MCP.
 Python 3.11+ is required for the optional SDK, not for the base CLI. Use a separate environment for development. With uv:
 
 ```bash
-uv sync --locked --extra mcp
+uv sync --locked --compile-bytecode --extra mcp
 .venv/bin/tgharness mcp --help
 ```
 

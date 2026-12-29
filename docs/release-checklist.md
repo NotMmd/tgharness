@@ -23,6 +23,16 @@
 - [ ] Obtain separate approval for publishing **and** for any migration of
   the personal CLI or service. Passing this checklist does not authorize either.
 
+### Clean Python 3.12 installs with uv
+
+Use `uv sync --locked --compile-bytecode --extra mcp --no-editable` before
+starting the isolated stdio checks. PyroTGFork 2.2.24.1 generated docstrings
+can emit five invalid-escape `SyntaxWarning`s on first import under 3.12.
+In a cold environment this can fail the fixture's empty-stderr check even if
+the requests succeed. Precompile dependencies at install time, as pip normally
+does. Do not silence warnings or weaken the stderr assertion. A warm rerun alone
+does not verify the cold install path.
+
 ## Limited live read gate
 
 Do not run this as part of automatic CI. A successful check is evidence for

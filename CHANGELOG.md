@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0 — Telegram CLI and MCP Server for AI Agents (unreleased)
+
+[Full release notes](docs/releases/1.0.0.md) · [Reproducible measurements](docs/benchmarks.md#release-candidate-rerun) · [Migration and rollback](docs/migration.md)
+
+- Find a Telegram message by link, sender, file type or topic. Follow the reply, inspect a quote, or load only new messages after a checkpoint.
+- Connect an agent over local MCP with explicit chat grants, optional discovery, media previews and individually reviewed actions.
+- Review the sender, destination, message version and staged attachments. Recover an uncertain result by receipt rather than resubmission.
+- In the offline `0.8.0rc1` rerun, median full IPC time fell from 937.401 to 168.233 ms vs v0.5.2. Direct full was 6.31% slower. Within the candidate, brief history used 78.97% fewer output tokens than full, at the cost of metadata.
+- The repeated caption task improved evidence and call-budget compliance, not factual accuracy. See the [scores and limitations](docs/releases/1.0.0.md#did-answers-get-more-accurate).
+- Before upgrading, review the change from MIT to [MITNC-1.0](LICENSE), the removal of `setup --api-hash` and the requirement for matching CLI, daemon and bridge builds.
+
+The tested package is still `0.8.0rc1`. The version below identifies the unpublished candidate, not an intervening public release.
+
 ## 0.8.0rc1 — draft release notes (unpublished)
 
 Compared with public 0.5.2:

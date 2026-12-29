@@ -2,6 +2,50 @@
 
 For real-account measurements see [Limited live history comparison](#limited-live-history-comparison).
 
+## Release candidate rerun
+
+For the [v1.0.0 draft](releases/1.0.0.md), the installed `0.8.0rc1` package matched the runtime sources at `8781add`. The baseline was an export of `tgharness/` from the peeled public `v0.5.2` tag (`5da5c7c`). No private builds or accounts were used. Both ran on one Linux host with affinity limited to two CPUs, Python 3.12.13, PyroTGFork 2.2.24.1 and MCP SDK 2.4.1 available. This compares application code under common dependencies, not original lockfiles.
+
+Use the [isolated runner](#repeat) with `bench --legacy public=/path/to/v0.5.2-root` after the smoke test. The same [measurement boundaries](#method-and-results) apply: five untimed warmups per case, interleaved samples, admission enabled, serial calls, median and nearest-rank p95 in ms. CLI calls include process startup. The persistent bridge returns structured content only. There were 430 timed calls, no failed calls and no dropped samples. All rows passed the selected field checks, not a comparison of all possible metadata.
+
+| Build/transport/view | n | Errors | Median | p95 | CPU ms | CLI peak KiB | Daemon KiB | Bridge KiB | State B | UTF-8 B | o200k_base |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| candidate/direct/full | 10 | 0 | 900.823 | 1058.914 | 872.961 | 74574 | – | – | 432 | 24705 | 7525.5 |
+| candidate/direct/brief | 10 | 0 | 912.748 | 1014.094 | 888.905 | 74256 | – | – | 429 | 5021 | 1582.5 |
+| public/direct/full | 10 | 0 | 847.343 | 935.707 | 836.682 | 72508 | – | – | 0 | 24669 | 7517 |
+| candidate/ipc/full | 100 | 0 | 168.233 | 214.434 | 161.848 | 30566 | 74660 | – | 416 | 24702 | 7526 |
+| candidate/ipc/brief | 100 | 0 | 156.898 | 219.801 | 149.165 | 30396 | 74292 | – | 414 | 5018 | 1583 |
+| public/ipc/full | 100 | 0 | 937.401 | 1254.944 | 923.125 | 72782 | 72884 | – | 0 | 24666 | 7516 |
+| candidate/mcp/brief | 100 | 0 | 8.534 | 11.392 | 8.438 | – | 74424 | 80628 | 419 | 5014 | 1578 |
+
+For full IPC, median latency was 82.05% lower. Cold direct full was 6.31% slower. Candidate IPC brief used 78.97% fewer tokens than candidate IPC full. In contrast, full IPC used 0.13% more tokens than public full. Brief output is larger now than in the old `b5d1913` run below. Never combine the old token result with this rerun’s timing.
+
+### Task-specific measurements
+
+Same installed candidate, offline fixtures and `o200k_base`. From the checkout, run `python -I tests/bench_NAME.py` using the same isolated interpreter and namespace as the history comparison. Use the script names and options below. Counts are compact JSON, not billed input. One-off token samples may vary slightly with IDs. None measures Telegram network latency.
+
+| Script | Input and counting boundary | Observed result |
+|---|---|---|
+| `bench_discovery.py` | One read-only chat. Initial tool definitions and structured discovery responses, not requests, relists, fallback text or the history result. | Full 11,193 tokens; discovery 569 + 178 search + 750 describe = 1,497. First history took 1 vs 3 tool calls, repeat 1 vs 1. Equal 722-token data arrays. |
+| `bench_changes.py` | Structured content after an initial 20-row checkpoint (1,994 including ACK). Two arrivals matched the latest history rows, excluding added refs and reversing order. | Read 20 again: 1,599. Two new rows: 331 + 59 ACK = 390. |
+| `bench_changes.py --recheck` | Track 20 previous IDs in 1 lookup batch. Count structured content. | Initial 261 with ACK; three notices with ACK 376; quiet poll 215. No equivalence claim with full history. |
+| `bench_links.py` | Data only, verified same inspected message. Resolve then inspect vs direct inspection. | Topic message 381 → 210 tokens; comment 415 → 210. |
+| `bench_batch.py` | Compact structured results, history + pinned + inspect. Alternate separate and grouped order, two warmup pairs, 20 measured pairs, isolated aliases and synthetic burst 6. | Median tokens 815 → 795. Median time 22.922 → 10.540 ms. p95 24.445 → 112.219 ms. A lower median did not imply a lower tail. |
+| `bench_refs.py` | Data arrays for 20 rows. Compare identical content except the added reference. | No references 1,442; portable 1,783; short 1,643 tokens. The separate allocation probe is not RSS. |
+
+`bench_mcp.py --profiles` measured the tools array only, with one read-only chat. Eight rotations of fresh processes per profile, no daemon or Telegram connection. Startup ends after `tools/list`. Memory is the bridge RSS at that point. Lower schema cost did not consistently mean faster startup.
+
+| Profile | Tools | UTF-8 bytes | o200k_base | Median startup ms | Median RSS KiB |
+|---|---:|---:|---:|---:|---:|
+| minimal | 6 | 9648 | 2240 | 703.33 | 78420 |
+| reader | 18 | 31004 | 7285 | 732.01 | 78744 |
+| assistant | 22 | 38190 | 8970 | 693.21 | 79004 |
+| full | 30 | 47754 | 11193 | 702.37 | 79174 |
+
+## Earlier development comparison
+
+The following results describe `b5d1913`, not the release candidate.
+
 ## Offline transport and output cost
 
 This measures the harness, **not Telegram**, on one Linux host restricted to two CPUs. It is a synthetic read of 20 PyroTGFork document messages with Persian captions, emoji, replies and topic information. No user sessions or network calls. It is not a throughput test or a prediction of billed agent tokens.

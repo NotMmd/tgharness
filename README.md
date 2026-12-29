@@ -1,23 +1,23 @@
 <div align="center">
 
-<img src="assets/banner.jpg" alt="tgharness Banner" width="100%">
+<img src="assets/banner.jpg" alt="TGHarness Telegram client for AI agents" width="100%">
 
-# ⚡ tgharness
+# TGHarness — Telegram CLI and MCP Server for AI Agents
 
-### *Telegram MTProto Harness for AI Agents, powered by PyroTGFork*
+*Search chats, follow replies and review a message before your agent sends it.*
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square)](LICENSE)
 [![Framework: PyroTGFork](https://img.shields.io/badge/Framework-PyroTGFork-2ca5e0.svg?style=flat-square)](https://telegramplayground.github.io/pyrogram/index.html)
 [![Protocol: Raw MTProto](https://img.shields.io/badge/Protocol-Raw%20MTProto-8b5cf6.svg?style=flat-square)](https://core.telegram.org/mtproto)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776ab.svg?style=flat-square)](https://www.python.org)
-[![Interface: CLI & JSON](https://img.shields.io/badge/Interface-CLI%20%7C%20Structured%20JSON-10b981.svg?style=flat-square)](#capabilities)
-[![Platform: AI Agents](https://img.shields.io/badge/Agents-Hermes%20%7C%20Codex%20%7C%20Claude-f97316.svg?style=flat-square)](#give-this-to-your-agent)
+[![Interface: CLI, MCP & JSON](https://img.shields.io/badge/Interface-CLI%20%7C%20MCP%20%7C%20JSON-10b981.svg?style=flat-square)](#capabilities)
+[![Platform: AI Agents](https://img.shields.io/badge/Agents-Hermes%20%7C%20Codex-f97316.svg?style=flat-square)](#give-this-to-your-agent)
 
 <p align="center">
-  <code>tgharness</code> gives an agent a stable CLI/JSON interface to one or many Telegram accounts while keeping the full PyroTGFork surface reachable through dynamic Client calls, Raw MTProto, and a Python escape hatch.
+  <strong>TGHarness</strong> connects AI agents to one or more Telegram accounts over MTProto. Use the Python CLI for structured JSON or run a local Model Context Protocol (MCP) server. Choose which chats the agent can read, give it a token budget and keep approval in your terminal.
 </p>
 
-[Features](#capabilities) • [Give This To Your Agent](#give-this-to-your-agent) • [Install](#install) • [Setup & Login](#setup-and-first-account) • [Multi-Account](#multi-account-sessions) • [Common Operations](#common-telegram-operations-trusted-interactive-cli) • [JSON Protocol](#json-protocol)
+[Install](#install) • [Telegram MCP setup](docs/mcp.md#host-configuration) • [CLI examples](#find-a-command-without-logging-in) • [Agent guide](#give-this-to-your-agent) • [Benchmarks](docs/benchmarks.md) • [Release notes](docs/releases/1.0.0.md)
 
 ---
 
@@ -30,11 +30,23 @@
 > **0.8.0rc1 is a local release candidate.** For a side-by-side wheel install,
 > command changes and rollback, use the [migration guide](docs/migration.md).
 > The `main` bootstrap below installs the public branch, not this candidate.
-> [Draft release notes](CHANGELOG.md) · [Verification checklist](docs/release-checklist.md)
+> [What changes in v1.0.0](docs/releases/1.0.0.md) · [Changelog](CHANGELOG.md) · [Verification checklist](docs/release-checklist.md)
 
 ## Capabilities
 
-For automation, see [Reviewed agent writes](#reviewed-agent-writes). The full CLI includes trusted operator features that are not available to agents.
+### What can an AI agent do with Telegram?
+
+- **Find the right message.** [Search by sender, topic or file type](#finding-chats-replies-and-media), then [follow a reply or inspect a quote](#reading-a-conversation) without loading the entire chat.
+- **Keep up with a conversation.** [Read only new messages](#poll-only-new-messages) or [watch for edits and reactions](#stream-live-events). A checkpoint is local; it does not mark a chat as read.
+- **Inspect media.** [Preview an album, sticker or animation](#preview-photos-albums-and-motion) or reconstruct a message with its custom emoji. Previews require explicit access and optional dependencies.
+- **Control what the model sees.** Pick a [tool profile](docs/mcp.md#choose-a-tool-profile), request only the fields you need and [limit JSON output by token count](#optional-token-budget-for-history).
+- **Review a reply.** [Preview the sender, destination and content](#reviewed-agent-writes), approve locally and check the receipt. An uncertain send is never a reason to send again.
+
+### CLI or MCP server?
+
+Use `tgharness --agent --compact examples history` to explore the CLI without a login. For an agent that should only see selected chats, give it [MCP access](docs/mcp.md) without shell or socket access. The default bridge has no chat grants. `--agent` restricts a CLI invocation; it is not a sandbox for a model that can run arbitrary commands.
+
+### Accounts and trusted operator tools
 
 - **Multi-account sessions** — register multiple Telegram accounts and keep separate PyroTGFork session files.
 - **Account targeting** — run an operation as the default account, one named account, several selected accounts, or every enabled account.
@@ -182,7 +194,7 @@ For exit codes, multiline input and the review boundary, see the [CLI reference]
 
 ## Local MCP server
 
-With Python 3.11+ use `uv sync --locked --extra mcp` and `.venv/bin/tgharness mcp --help`. The default stdio bridge has no Telegram grants. Configure explicit account/chat pairs and reuse one daemon. Writes and downloads are separate opt-ins. See the [host config, tool guide and offline benchmark](docs/mcp.md).
+With Python 3.11+ use `uv sync --locked --compile-bytecode --extra mcp` and `.venv/bin/tgharness mcp --help`. The default stdio bridge has no Telegram grants. Configure explicit account/chat pairs and reuse one daemon. Writes and downloads are separate opt-ins. See the [host config, tool guide and offline benchmark](docs/mcp.md).
 
 ## Per-session request limits
 
@@ -220,7 +232,7 @@ tgharness --json account status work
 tgharness --json account status work --check
 ```
 
-The first two commands inspect local configuration and file metadata only. A socket owned by the current user does not prove the daemon is running. A session file does not prove authorization: `auth` stays `unknown`. Only `--check` calls `get_me` for the named account and returns `verified` with its Telegram ID and username. Compare the ID with the intended account; a label is not proof of identity. This is not permission to send messages. Missing sessions are not created by a check.
+The first two commands inspect local configuration and file metadata only. A socket owned by the current user does not prove the daemon is running. A session file does not prove authorization: *** stays `unknown`. Only `--check` calls `get_me` for the named account and returns `verified` with its Telegram ID and username. Compare the ID with the intended account; a label is not proof of identity. This is not permission to send messages. Missing sessions are not created by a check.
 
 Run setup and login yourself in a private terminal, without `--json`. Noninteractive attempts fail before registering an account or requesting a code. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
 

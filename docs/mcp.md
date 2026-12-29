@@ -1,4 +1,4 @@
-# Telegram tools over MCP
+# Telegram MCP server for AI agents: local setup and permissions
 
 Use this when the host can start a long-lived stdio subprocess. Use the CLI instead for interactive authorization, human review or a one-off operation. Both use the same local Telegram daemon. The bridge does not open a network listener, create Telegram clients or fall back to direct execution.
 

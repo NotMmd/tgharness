@@ -85,7 +85,10 @@ def _transition(cfg, key, effect, *, consume, before_claim=None):
         _expect(row, "approved" if consume else "pending")
         saved = json.loads(row["effect"])
         if json.dumps(saved, sort_keys=True) != json.dumps(effect, sort_keys=True):
-            if consume and saved.get("operation") in MUTATIONS and saved["account"] == effect.get("account"):
+            same_target = all(saved.get(k) == effect.get(k) for k in
+                              ("operation", "sender_id", "chat_id", "message_id", "reply_to", "topic"))
+            stale = same_target and any(saved.get(k) != effect.get(k) for k in ("reply_context", "target_context"))
+            if consume and (saved.get("operation") in MUTATIONS or stale) and saved["account"] == effect.get("account"):
                 db.execute("UPDATE plans SET state='invalidated', effect=NULL WHERE id=?", (key,))
                 db.commit()  # Persist invalidation even though the mismatch raises below.
             raise HarnessError("SCOPE_CHANGED", "The reviewed action no longer matches.",

@@ -30,6 +30,17 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(self.invoke(*args, code=1)["error"]["code"], "READ_ONLY")
         self.assertFalse((self.home / "writes").exists())
 
+    def test_quality_changed_parent_blocks_reply(self):
+        self.start_server()
+        cmd = tuple("47" if x == "42" else x for x in self.send)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        (self.home / "edited").touch()
+        result = self.invoke(*cmd, "--execute", key, code=1)
+        self.assertEqual(result["error"]["code"], "SCOPE_CHANGED")
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "invalidated")
+        self.assertFalse((self.home / "writes").exists())
+
     def test_preview(self):
         for target in [(), ("--all-accounts",), ("--accounts", "home,work")]:
             err = self.invoke("--agent", *target, "send", "@example", "hi", "--dry-run", code=1)
@@ -42,6 +53,7 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(result["meta"]["account"], "work")
             data = result["data"]
             self.assertEqual(data["status"], "pending")
+            self.assertRegex(data["effect"].pop("reply_context"), r"^[0-9a-f]{32}$")
             self.assertEqual(data["effect"], {"operation": "send", "account": "work", "sender_id": "202",
                 "target": "@example", "chat_id": "-1001234567890", "text": "سلام", "reply_to": 42,
                 "topic": 7, "silent": True, "parse_mode": "disabled", "link_preview": False})

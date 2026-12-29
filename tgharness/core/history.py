@@ -72,6 +72,9 @@ async def history_page(app, args, account):
         meta["id_kind"] = "scheduled_id"
     if view:
         meta["view"] = view
+        omitted = sorted({"text", "caption", "rich_text"} - fields)
+        if omitted:
+            meta["omitted_body"] = omitted
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
     async for msg in app.get_chat_history(chat, limit=limit + 1, min_id=low, max_id=high,
                                           reverse=reverse, is_scheduled=scheduled):

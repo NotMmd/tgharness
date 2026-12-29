@@ -71,6 +71,21 @@ class Wire(OfflineCase):
         self.assertTrue(result["content"][0]["text"])
         return obj
 
+    def test_quality_inspect_menu(self):
+        self.configure()
+        (self.home / "bot-menu").touch()
+        self.start_server()
+        self.open_mcp("--profile", "assistant", "--allow", "work:73")
+        target = dict(account="work", chat_id="73", message_id=62)
+        brief = self.tool("inspect", **target)["data"]
+        self.assertIn("buttons", brief["more"])
+        self.assertNotIn("buttons", brief)
+        detail = self.tool("inspect", **target, view="detail")["data"]
+        self.assertEqual(detail["buttons"][1], dict(row=1, column=2, label="خرید",
+                         source="inline_button", custom_emoji_id="9007199254740994"))
+        self.assertNotIn("PRIVATE_CALLBACK", str(detail))
+        self.assertFalse((self.home / "writes").exists())
+
     def test_resume_and_scoped_backfill(self):
         self.configure()
         (self.home / "emit").touch()

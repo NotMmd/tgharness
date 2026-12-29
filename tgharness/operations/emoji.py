@@ -28,25 +28,12 @@ def _emoji_id(value):
 
 
 def _buttons(markup):
-    from pyrogram.raw import types as raw
-
-    # Prefer the wire layout: a button unsupported by the parser can become None.
-    wire = isinstance(markup, (raw.ReplyInlineMarkup, raw.ReplyKeyboardMarkup))
-    if wire:
-        source = "inline_button" if isinstance(markup, raw.ReplyInlineMarkup) else "reply_button"
-        keyboard = (row.buttons for row in markup.rows)
-    elif getattr(markup, "inline_keyboard", None) is not None:
-        source, keyboard = "inline_button", markup.inline_keyboard
-    else:
-        source, keyboard = "reply_button", getattr(markup, "keyboard", None)
-    for row, buttons in enumerate(keyboard or (), 1):
-        for column, button in enumerate(buttons, 1):
-            icon = getattr(button.style, "icon", None) if wire else getattr(button, "icon_custom_emoji_id", None)
-            eid = _emoji_id(icon)
-            if eid:
-                text = getattr(button, "text", None)
-                label = text[:64] if isinstance(text, str) else ""
-                yield dict(id=eid, source=source, row=row, column=column, label=label)
+    from ..core.buttons import layout
+    for source, row, column, text, icon in layout(markup):
+        eid = _emoji_id(icon)
+        if eid:
+            label = text[:64] if isinstance(text, str) else ""
+            yield dict(id=eid, source=source, row=row, column=column, label=label)
 
 
 def _bodies(msg, wire):

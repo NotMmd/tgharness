@@ -98,6 +98,8 @@ async def prepare(app, effect, args, user):
     topic = getattr(msg, "message_thread_id", None)
     if effect["topic"] is not None and topic != effect["topic"]:
         raise HarnessError("TOPIC_MISMATCH", "Unexpected topic.", "Verify the target message.")
+    from ..core.views import review_context
+    effect["target_context"] = review_context(msg)
     counts, before = state(msg)
     mode, value = args.get("mode"), args.get("reaction")
     rules = await policy(app, chat, user)

@@ -124,7 +124,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--agent", action="store_true", help="restrict operations to reads and approved actions")
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
-    parser.add_argument("--view", choices=("brief", "detail"), help="select a message or chat view")
+    parser.add_argument("--view", choices=("brief", "detail"), help="brief: scan; for relevant more flags or rich blocks inspect with detail")
     parser.add_argument("--compact", action="store_true", help="emit compact JSON")
     parser.add_argument("--request-id", help="request ID to echo in the response envelope")
     parser.add_argument("--version", nargs=0, action=VersionAction, default=argparse.SUPPRESS,

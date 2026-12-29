@@ -146,6 +146,9 @@ async def prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if reply is not None:
+        from .views import review_context
+        effect["reply_context"] = review_context(parent)
     if operation in ("schedule", "reschedule", "cancel_scheduled"):
         from ..operations import scheduled
         return await scheduled.prepare(app, effect, args, chat)

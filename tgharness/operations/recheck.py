@@ -5,7 +5,7 @@ import time
 from ..core.checkpoints import digest
 from ..core.errors import HarnessError
 from ..core.refs import format_ref
-from ..core.views import DETAIL, project, topic
+from ..core.views import DETAIL, menu_digest, project, topic
 
 
 def matches(msg, args):
@@ -36,6 +36,11 @@ def snapshot(msg, scope):
     # Stable file identity, not expiring file handles or sender metadata.
     body = digest(scope, msg.id, *(row.get(k) for k in ("text", "caption", "entities", "rich_message", "media")),
                   getattr(media, "file_unique_id", None))
+    menu = menu_digest(msg, row)
+    if menu:
+        body = digest(body, menu)
+    if row.get("buttons_partial"):
+        body = None
     replies = getattr(getattr(getattr(msg, "_raw", None), "replies", None), "replies", None)
     return dict(topic=topic(msg), body=None if row.get("rich_partial") else body, reactions=reactions(msg),
                 replies=replies if type(replies) is int and replies >= 0 else None)

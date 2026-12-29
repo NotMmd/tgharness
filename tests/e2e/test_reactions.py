@@ -43,6 +43,16 @@ class ReactionTests(OfflineCase):
         self.assertFalse((self.home / "streams").exists())
         self.assertFalse((self.home / "emoji-lookups").exists())
 
+    def test_quality_changed_reaction_target(self):
+        self.start_server()
+        args = (*ACC, "react", "@example", "62", "set", "🔥")
+        plan = self.invoke(*args, "--dry-run")["data"]
+        self.approve(plan["plan_id"])
+        (self.home / "bot-menu").touch()
+        err = self.invoke(*args, "--execute", plan["plan_id"], code=1)["error"]
+        self.assertEqual(err["code"], "SCOPE_CHANGED")
+        self.assertFalse((self.home / "writes").exists())
+
     def test_react(self):
         self.start_server()
         args = (*ACC, "react", "@example", "62", "set", "🔥")

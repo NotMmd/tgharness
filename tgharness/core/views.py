@@ -1,12 +1,13 @@
 """Allowlisted message views. Never serialize a whole user, file or peer here."""
 from datetime import datetime
 
+from .buttons import layout, markup_for
 from .errors import HarnessError
 from .rich import add_rich
 
 BRIEF = {"id", "sender_id", "date", "text", "caption", "reply_to", "topic_id", "media",
-         "is_rich", "rich_text", "rich_partial"}
-DETAIL = BRIEF | {"rich_message", "edited_at", "entities", "file", "link", "album_id", "reactions", "forward"}
+         "is_rich", "rich_text", "rich_partial", "more", "buttons_partial"}
+DETAIL = BRIEF | {"buttons", "quote", "rich_message", "edited_at", "entities", "file", "link", "album_id", "reactions", "forward"}
 
 
 def fields_for(view, fields):
@@ -90,23 +91,95 @@ def message_quote(msg, fields):
     return None
 
 
+def _keyboard(row, msg, fields, hints):
+    buttons = []
+    for source, line, col, label, icon in layout(markup_for(msg)):
+        if len(buttons) >= 64:
+            row["buttons_partial"] = True
+            break
+        if not isinstance(label, str) or len(label) > 128:
+            row["buttons_partial"] = True
+        if icon:
+            hints.add("custom_emoji")
+        buttons.append(present(source=source, row=line, column=col,
+                               label=label[:128] if isinstance(label, str) else None,
+                               custom_emoji_id=sid(icon) if icon else None))
+    if buttons:
+        hints.add("buttons")
+        if "buttons" in fields:
+            row["buttons"] = buttons
+
+
+def _hints(msg, file, entities, reactions):
+    reasons = set()
+    for flag, attr in (("edited", "edit_date"), ("forward", "forward_origin"), ("album", "media_group_id")):
+        if getattr(msg, attr, None):
+            reasons.add(flag)
+    if getattr(file, "file_name", None):
+        reasons.add("file")
+    if reactions:
+        reasons.add("reactions")
+    for e in entities or ():
+        kind = getattr(getattr(e, "type", None), "name", None)
+        if getattr(e, "url", None) or kind == "TEXT_LINK":
+            reasons.add("hidden_link")
+        elif getattr(e, "custom_emoji_id", None) or kind == "CUSTOM_EMOJI":
+            reasons.add("custom_emoji")
+        else:
+            reasons.add("entities")
+    return reasons
+
+
 def project(msg, fields):
     media = getattr(msg, "media", None)
     kind = media.name.lower() if media else None
     row = present(id=sid(msg.id), sender_id=sender(msg).get("id"), date=timestamp(getattr(msg, "date", None)),
                   text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind,
                   reply_to=sid(getattr(msg, "reply_to_message_id", None)), topic_id=sid(topic(msg)))
-    if fields & {"text", "rich_message", "rich_text", "is_rich", "rich_partial"}:
-        add_rich(row, msg, detail="rich_message" in fields)
+    file = getattr(msg, kind, None) if kind else None
+    entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
+    reactions = getattr(getattr(msg, "reactions", None), "reactions", None)
+    scan = "more" in fields and not DETAIL <= fields
+    hints = _hints(msg, file, entities, reactions) if scan else set()
+    if fields & {"text", "rich_message", "rich_text", "is_rich", "rich_partial", "more"}:
+        add_rich(row, msg, detail="rich_message" in fields, hints=hints)
+    if fields & {"buttons", "buttons_partial", "more"}:
+        _keyboard(row, msg, fields, hints)
+    if scan or "quote" in fields:
+        quote = message_quote(msg, fields)
+        if quote:
+            hints.add("quote")
+            row["quote"] = quote
+    if scan and hints:
+        row["more"] = sorted(hints)
     if fields - BRIEF:
-        file = getattr(msg, kind, None) if kind else None
         info = present(name=getattr(file, "file_name", None), size=getattr(file, "file_size", None),
                        mime_type=getattr(file, "mime_type", None))
-        entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
-        reactions = getattr(getattr(msg, "reactions", None), "reactions", None)
         row.update(present(edited_at=timestamp(getattr(msg, "edit_date", None)), file=info or None,
                            album_id=sid(getattr(msg, "media_group_id", None)), link=getattr(msg, "link", None),
                            forward=_origin(getattr(msg, "forward_origin", None)),
                            entities=[_entity(e) for e in entities] if entities else None,
                            reactions=[_reaction(r) for r in reactions] if reactions else None))
     return {k: v for k, v in row.items() if k in fields}
+
+
+def menu_digest(msg, row):
+    from .checkpoints import digest
+    raw = getattr(getattr(msg, "_raw", None), "reply_markup", None)
+    if raw is not None and callable(getattr(raw, "write", None)):
+        return digest(raw.write().hex())
+    return digest(row["buttons"]) if row.get("buttons") else None
+
+
+def review_context(msg):
+    """Pin the observed target, not expiring handles, peer names or reaction counts."""
+    from .checkpoints import digest
+    row = project(msg, DETAIL)
+    if row.get("buttons_partial") or row.get("rich_partial"):
+        raise HarnessError("UNSUPPORTED_MESSAGE", "The target is only partially visible.",
+                           "Stop and review the original message in Telegram.")
+    media = getattr(msg, row.get("media", ""), None)
+    keys = ("sender_id", "edited_at", "text", "caption", "entities", "rich_message", "media",
+            "file", "album_id", "reply_to", "quote", "topic_id")
+    return digest("target-v1", *(row.get(k) for k in keys), getattr(media, "file_unique_id", None),
+                  menu_digest(msg, row))

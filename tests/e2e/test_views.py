@@ -12,6 +12,11 @@ class ViewTests(OfflineCase):
         super().setUp()
         self.configure()
 
+    def test_quality_explicit_omission(self):
+        result = self.invoke("--view", "brief", "history", "@example", "--fields", "id,text")
+        self.assertEqual(result["meta"]["omitted_body"], ["caption", "rich_text"])
+        self.assertEqual(set(result["data"][0]), {"id"})
+
     def test_agent_projection(self):
         cmd = ("history", "@example")
         raw = self.invoke(*cmd)

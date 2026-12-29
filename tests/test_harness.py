@@ -103,7 +103,7 @@ class AuthTests(unittest.IsolatedAsyncioTestCase):
 
             async def check_password(self, password):
                 self.password = password
-                return pytypes.SimpleNamespace(id=7, first_name="Agent", last_name="", username="agent")
+                return pytypes.SimpleNamespace(id=7, is_bot=False, first_name="Agent", last_name="", username="agent")
 
             async def disconnect(self):
                 self.disconnected = True

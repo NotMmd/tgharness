@@ -1,0 +1,52 @@
+# History benchmark: offline transport and output cost
+
+This measures the harness, **not Telegram**, on one Linux host restricted to two CPUs. It is a synthetic read of 20 PyroTGFork document messages with Persian captions, emoji, replies and topic information. No user sessions or network calls. It is not a throughput test or a prediction of billed agent tokens.
+
+## Findings
+
+- With a warm daemon and a new CLI process for each full response, median latency fell from 909.404 ms (public) to 151.902 ms (candidate), **83.30% lower**. The CLI process's median peak also fell, but the resident daemon did not get smaller. Full JSON did not get cheaper in tokens.
+- Choosing `--view brief` on the candidate reduced the median IPC response from 7,525 to 1,263 `o200k_base` tokens (**83.22% fewer**) and from 24,702 to 3,698 bytes. This is a change of view, not lossless compression. Use detail or full when the task needs more metadata. Brief was already available on the development baseline.
+- **Regressions:** cold direct full was 8.33% slower than public in this run. Against the newer development baseline, brief IPC rose from 137.779 to 148.137 ms, and brief persistent MCP from 5.677 to 7.478 ms. Do not attribute the public-to-candidate gain to changes since the development baseline. A persistent MCP call is not a cold CLI launch.
+
+## Repeat
+
+Use a clean noneditable candidate installation with the `mcp` and `tokens` extras, prepared `o200k_base` ranks and the checkout's test fixtures. Python 3.12.13, PyroTGFork 2.2.24.1 and MCP SDK 2.4.1 were shared across all builds to vary the application rather than dependencies. This is not a comparison of each release's original lockfile. Run on Linux with available user/network namespaces and `/proc` scheduler statistics. From the checkout, with a private scratch directory for temporary files:
+
+```sh
+# Change the interpreter path and CPU pair as needed.
+py=/absolute/path/to/candidate/bin/python
+s=$(mktemp -d)
+bench() {
+  env -i HOME="$s" TMPDIR="$s" XDG_RUNTIME_DIR="$s" XDG_CONFIG_HOME="$s/conf" \
+    XDG_DATA_HOME="$s/data" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    taskset -c 0,1 unshare -Urn -- "$py" -I tests/bench_agent.py "$@"
+}
+bench --smoke  # candidate only; one sample per case, not a timing claim
+bench --legacy public=/path/to/public-root --modern base=/path/to/base-root
+```
+
+Each comparison root is a trusted Python package parent containing `tgharness/cli.py`, not a binary or a session directory. For instance, install each comparison revision into its own directory with `uv pip install --no-deps --target /path/to/root .` from a clean source export. The run below used `candidate` = `b5d1913`, `public` = `a51d992` (same `tgharness/` tree as `v0.5.2`), `base` = `d3a4e81` and an additional `--legacy personal=...` before the public flag. The latter is an unpublished local 0.7.3 variant for migration, not a reproducible upstream revision. Omit it for a public rerun. Recheck the public baseline before publishing release claims.
+
+## Method and results
+
+- Independent temporary homes, synthetic configuration, default local admission, network denied. Same offline client boundary for each build. The runner checks success, actual transport, ID order, caption, reply, topic and media kind on **every** response. A mismatch, failed request or fixture write aborts the report rather than dropping a sample. This is not a complete metadata equivalence check.
+- Five untimed warmups per case, then interleaved serial requests, paced outside the timer. Direct includes a new Python process, fork import and synthetic client setup, not a cold filesystem or real authorization. IPC includes a new CLI each time. MCP uses an already-running stdio bridge and daemon, protocol `2026-07-28`. Elapsed times include response parsing but not validation or tokenization. The benchmark includes fixture startup overhead in fresh processes. No rate-limit override.
+- **860 measured calls, 0 errors.** Time in ms; p95 is nearest rank (maximum for n=10). CPU is median per call: CLI user + system via `wait4` plus approximate scheduler runtime deltas for surviving service threads. CLI peak is median child max RSS; daemon and bridge are separate end-of-run RSS snapshots (KiB). Do not sum peaks. State is final logical file bytes in the synthetic home excluding fixture config, not disk allocation or a Telegram database.
+- Bytes and tokens are medians for compact UTF-8 JSON without trailing newline: the complete CLI envelope or MCP `structuredContent` only, not the outer JSON-RPC frame, text fallback, schemas or prompts. Request IDs vary. Anonymous temporary files hold synthetic responses until all process measurements end, so retained Unicode strings and tokenizer allocation do not inflate child memory readings.
+
+| Build/transport/view | n | Errors | Median | p95 | CPU | CLI peak | Daemon | Bridge | State B | UTF-8 B | o200k_base |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| candidate/direct/full | 10 | 0 | 940.92 | 990.92 | 926.694 | 74512 | – | – | 428 | 24705 | 7524.5 |
+| candidate/direct/brief | 10 | 0 | 886.738 | 956.705 | 875.936 | 74094 | – | – | 429 | 3701 | 1262.5 |
+| personal/direct/full | 10 | 0 | 884.989 | 978.968 | 872.714 | 72538 | – | – | 0 | 24649 | 7512 |
+| public/direct/full | 10 | 0 | 868.567 | 919.078 | 857.148 | 72540 | – | – | 0 | 24669 | 7517 |
+| base/direct/full | 10 | 0 | 889.136 | 912.052 | 874.753 | 73532 | – | – | 428 | 24705 | 7526.5 |
+| base/direct/brief | 10 | 0 | 873.183 | 1010.958 | 863.517 | 73358 | – | – | 434 | 3701 | 1263 |
+| candidate/ipc/full | 100 | 0 | 151.902 | 187.997 | 149.45 | 30290 | 74632 | – | 420 | 24702 | 7525 |
+| candidate/ipc/brief | 100 | 0 | 148.137 | 177.557 | 145.895 | 30096 | 74172 | – | 413 | 3698 | 1263 |
+| personal/ipc/full | 100 | 0 | 915.752 | 1009.401 | 904.82 | 72916 | 72800 | – | 0 | 24646 | 7512 |
+| public/ipc/full | 100 | 0 | 909.404 | 1008.349 | 898.621 | 72880 | 72848 | – | 0 | 24666 | 7516 |
+| base/ipc/full | 100 | 0 | 145.111 | 169.183 | 142.809 | 29520 | 73708 | – | 438 | 24702 | 7526 |
+| base/ipc/brief | 100 | 0 | 137.779 | 162.775 | 135.737 | 29404 | 73384 | – | 435 | 3698 | 1263 |
+| candidate/mcp/brief | 100 | 0 | 7.478 | 9.195 | 7.68 | – | 74312 | 80184 | 438 | 3694 | 1259 |
+| base/mcp/brief | 100 | 0 | 5.677 | 7.183 | 6.008 | – | 73304 | 79008 | 434 | 3694 | 1258 |

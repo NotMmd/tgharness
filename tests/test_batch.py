@@ -23,9 +23,22 @@ class BoundedReads(unittest.IsolatedAsyncioTestCase):
 
     async def test_timeout_cancels_and_releases_only_its_lease(self):
         limits.configure(self.path, {"parallel": 1, "wait_ms": 1000})
+        from unittest.mock import patch
+        from tgharness.core import router
+
+        # Admission runs in worker threads, not FIFO. Test cancellation of a
+        # running read, not expiry while waiting for the sibling's only slot.
+        started = asyncio.Event()
         stopped = asyncio.Event()
+        perform = router._perform
+
+        async def ordered(*args, **kwargs):
+            if kwargs["request_id"] == "other":
+                await started.wait()
+            return await perform(*args, **kwargs)
 
         async def slow(*args, **kwargs):
+            started.set()
             try:
                 await asyncio.sleep(0.5)
             finally:
@@ -33,8 +46,10 @@ class BoundedReads(unittest.IsolatedAsyncioTestCase):
             yield None
 
         self.app.get_chat_history = slow
-        result = await self.run_batch({"id": "slow", "op": "history", "args": {"chat_id": "12"}, "timeout_ms": 100},
-                                      {"id": "other", "op": "identity"})
+        with patch.object(router, "_perform", ordered):
+            result = await self.run_batch(
+                {"id": "slow", "op": "history", "args": {"chat_id": "12"}, "timeout_ms": 100},
+                {"id": "other", "op": "identity"})
         self.assertTrue(stopped.is_set())
         slow, other = result["data"]
         self.assertEqual(slow["error"]["code"], "READ_TIMEOUT")

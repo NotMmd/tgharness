@@ -89,7 +89,7 @@ def local_status(cfg, name):
         except OSError:
             inaccessible = True
     socket = socket_info(cfg.ipc_socket)
-    status = {"name": name, "configured": configured, "enabled": account.enabled,
+    status = {"name": name, **account.routing(), "configured": configured, "enabled": account.enabled,
               "default": cfg.default_account == name, "session_exists": exists,
               "in_memory": account.in_memory, "socket": socket, "auth": "unknown"}
     reason, actor, action = _step(status, inaccessible)

@@ -846,6 +846,11 @@ def preview_message(app, mid):
 class OfflineClient:
     def __init__(self, *, name, **kwargs):
         self.name = name
+        async def user_id():
+            return 202 if name == "office" else 101
+        async def is_bot():
+            return int(Path(name + "-bot").exists())
+        self.storage = SimpleNamespace(user_id=user_id, is_bot=is_bot)
         self.message_cache = {}
         self.no_updates = kwargs.get("no_updates", True)
         self.workers = kwargs.get("workers", 20)
@@ -917,7 +922,7 @@ class OfflineClient:
 
     async def get_me(self):
         if Path("switched").exists():
-            return SimpleNamespace(id=999)
+            return SimpleNamespace(id=999, is_bot=False)
         if Path("bad-identity").exists():
             return SimpleNamespace(id=True, username="PRIVATE")
         if Path("identity-expired").exists():
@@ -926,7 +931,8 @@ class OfflineClient:
             raise type("Forbidden", (Exception,), {})("PRIVATE")
         if Path("revoked").exists():
             raise type("SessionRevoked", (Exception,), {})("internal failure")
-        user = SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name)
+        user = SimpleNamespace(id=202 if self.name == "office" else 101, username=self.name,
+                               is_bot=Path(self.name + "-bot").exists())
         if Path("private-user").exists():
             user.phone_number = "PRIVATE_PHONE"
         if Path("premium").exists():

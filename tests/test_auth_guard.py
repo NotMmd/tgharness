@@ -43,7 +43,7 @@ class AuthGuardTests(unittest.IsolatedAsyncioTestCase):
         cfg = auth.Config(self.path)
         app = AsyncMock()
         app.connect.return_value = True
-        app.get_me.return_value = SimpleNamespace(id=11)
+        app.get_me.return_value = SimpleNamespace(id=11, is_bot=False)
         with patch.object(auth.sys, "stdin", self.tty), patch.object(auth, "get_client", return_value=app) as client, \
              redirect_stdout(StringIO()) as output:
             for alias in (None, "", "  "):
@@ -57,6 +57,43 @@ class AuthGuardTests(unittest.IsolatedAsyncioTestCase):
             client.assert_called_once_with(cfg=cfg, account="work", allow_disabled=True)
             self.assertEqual(user.id, 11)
             app.disconnect.assert_awaited_once()
+
+    async def test_sender_kind_login_bot_never_prompts_for_phone(self):
+        self.path.write_text("telegram: {accounts: {service: {kind: bot, expected_id: 202}}}")
+        cfg = auth.Config(self.path)
+        app = AsyncMock()
+        app.connect.return_value = False
+        app.sign_in_bot.return_value = SimpleNamespace(id=202, is_bot=True)
+        with patch.object(auth.sys, "stdin", self.tty), patch.object(auth, "get_client", return_value=app), \
+             patch.object(auth.getpass, "getpass", return_value="202:synthetic"), \
+             patch.object(auth, "_prompt", side_effect=AssertionError), redirect_stdout(StringIO()) as out:
+            self.assertEqual((await auth.login_interactive(cfg=cfg, account="service")).id, 202)
+            app.send_code.assert_not_awaited()
+            app.sign_in_bot.assert_awaited_once_with("202:synthetic")
+            self.assertNotIn("synthetic", self.path.read_text() + out.getvalue())
+
+    def test_sender_kind_first_run_and_proxy(self):
+        with patch.object(auth.sys, "stdin", self.tty), redirect_stdout(StringIO()), \
+             patch('builtins.input', side_effect=['bot', '202', 'http://127.0.0.1:8888']):
+            cfg = auth.setup_interactive(api_id=1, api_hash='synthetic', config_path=self.path, workdir=self.data)
+        acct = cfg.account()
+        self.assertEqual((acct.kind, acct.expected_id), ('bot', 202))
+        self.assertEqual(acct.proxy, dict(scheme='http', hostname='127.0.0.1', port=8888))
+        self.assertFalse(acct.bot_token)
+        self.assertNotIn('127.0.0.1', str(acct.public_dict()))
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+
+    def test_sender_kind_proxy_rejects_credentials_and_invalid_endpoints(self):
+        for url in ('http://a:b@host:80', 'https://example:443/', 'socks5://example', 'http://host:1/path'):
+            with self.subTest(url=url), self.assertRaises(ValueError):
+                self.path.write_text(f'telegram: {{proxy: "{url}"}}')
+                auth.Config(self.path).account()
+
+    def test_sender_kind_no_shared_bot_secret(self):
+        self.path.write_text("telegram: {bot_token: '202:synthetic', accounts: {home: {}, work: {}}}")
+        cfg = auth.Config(self.path)
+        self.assertIsNone(cfg.account('home').bot_token)
+        self.assertIsNone(cfg.account('work').bot_token)
 
     def test_write_config_refuses_ambiguous_or_invalid_defaults_without_writes(self):
         for settings, code in (
@@ -113,7 +150,7 @@ class AuthGuardTests(unittest.IsolatedAsyncioTestCase):
             for user_id in (None, False, True, 0, -1, 2.5, "42", 42):
                 with self.subTest(method=method, user_id=user_id):
                     app.reset_mock()
-                    user = SimpleNamespace(id=user_id) if user_id is not None else None
+                    user = SimpleNamespace(id=user_id, is_bot=False) if user_id is not None else None
                     getattr(app, method).return_value = user
                     with patch.object(auth.sys, "stdin", self.tty), patch.object(auth, "get_client", return_value=app), \
                          patch.object(auth.getpass, "getpass", return_value="stub"), redirect_stdout(StringIO()) as out:

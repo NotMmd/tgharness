@@ -228,6 +228,9 @@ def build_parser() -> argparse.ArgumentParser:
     account_add.add_argument("--default", dest="make_default", action="store_true", help="make it the default account")
     account_add.add_argument("--login", action="store_true", help="open the interactive Telegram login flow immediately")
     account_add.add_argument("--phone")
+    account_add.add_argument("--proxy-endpoint", help="HTTP CONNECT or SOCKS4/5 URL with host:port only")
+    account_add.add_argument("--kind", choices=("user", "bot"), help="sender type (bots use MTProto)")
+    account_add.add_argument("--expected-id", type=int, help="pin Telegram numeric sender ID; required for bots")
 
     account_login = account_sub.add_parser("login", help="authorize one registered account interactively")
     account_login.add_argument("name", nargs="?", help="exact alias; required with multiple accounts")
@@ -655,12 +658,24 @@ async def _run_account_command(namespace: argparse.Namespace) -> int:
     if action == "add":
         # When immediate login is requested, keep the new account disabled until authorization is complete.
         desired_enabled = not namespace.disabled
+        from .core.config import validate_sender
+        kind, expected = namespace.kind, namespace.expected_id
+        if namespace.login and kind is None and namespace.phone is None:
+            kind = input("Account type · user / bot [user]: ").strip().lower() or "user"
+        kind = kind or "user"
+        if kind == "bot" and namespace.login and expected is None:
+            print("Bot · MTProto · dedicated session, app credentials and bot token. Not a personal account.")
+            expected = int(input("Expected bot numeric ID: ").strip())
+        if kind == "bot" and namespace.phone is not None:
+            raise HarnessError("INVALID_ARGUMENT", "A bot cannot log in by phone.", "Omit --phone.")
+        validate_sender(kind, expected)
         response = await _dispatch_with_transport(
             "account_add",
             {
                 "name": namespace.name,
                 "session_name": namespace.session_name,
                 "enabled": False if namespace.login else desired_enabled,
+                "kind": kind, "expected_id": expected, "proxy_endpoint": namespace.proxy_endpoint,
                 "make_default": namespace.make_default and not namespace.login,
             },
             namespace=namespace,

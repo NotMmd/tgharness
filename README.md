@@ -182,6 +182,8 @@ The setup flow stores configuration in `~/.config/tgharness/config.yaml` by defa
 ```text
 tgharness setup
 
+Account type · user / bot [user]: user
+Proxy · http/socks4/socks5://host:port (Enter for direct):
 API ID: 12345678
 API hash: [hidden]
 ✓ Config saved
@@ -532,6 +534,37 @@ tgharness --agent --json --account work send @example 'Hello {emoji:900719925474
 Check `mine` separately from totals and consult `policy` first. `add` preserves your choices, `remove` drops one, and `set` replaces all your non-paid choices with one. Use Unicode or `custom:ID`; paid reactions and saved tags are unsupported. Check `before` and `after` before approval. Local caps (one choice, three for Premium) are conservative, not Telegram guarantees. The server can still refuse a reaction.
 
 In reviewed text, `--custom-emoji` expands 1–32 markers using Telegram's own fallback text and UTF-16 offsets. Without the flag markers stay literal. Check the rendered text and IDs in the plan. Both actions require separate approval and a matching readback. Never retry an uncertain submission.
+
+## Sender identity and MTProto bots
+
+On first setup choose `user` for a personal account or `bot` for a distinct bot
+session. Both use **MTProto** and require your own Telegram app credentials.
+For an additional bot, substitute its numeric Telegram ID and run locally:
+
+```bash
+tgharness account add support --kind bot --expected-id 123456789 --login
+tgharness account status support --check
+```
+
+The private login prompt accepts a bot token instead of a phone code. It does
+not save the entered token to YAML. Keep the session file private. A global bot
+token is no longer inherited across multiple aliases. Configure a bot as
+`kind: bot` with `expected_id` under its own `telegram.accounts` entry.
+You can also pin a personal account with `kind: user` and `expected_id`.
+
+`account status` and MCP `tg_accounts` describe configured routes, not proof of
+login. Check the numeric sender before selecting an alias. Reviewed bot writes
+are limited to text sends. The review and execution recheck the sender, and a
+mismatched daemon must be updated rather than bypassed. A valid but unintended
+alias cannot be inferred from the message text: confirm it in the preview.
+There is no automatic fallback to another account. HTTP Bot API is a separate
+token-only interface, not a personal session or a way to read arbitrary history.
+This build does not implement that transport.
+
+Optional proxy: use `--proxy-endpoint socks5://127.0.0.1:1080` with `account add`,
+or set `proxy: "http://127.0.0.1:8080"` on one account in the private YAML.
+Endpoints support HTTP CONNECT, SOCKS4 and SOCKS5, not MTProxy links. Do not
+put passwords on the command line. A Telegram proxy is not a Bot API endpoint.
 
 ## Multi-account sessions
 

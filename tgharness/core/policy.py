@@ -104,6 +104,10 @@ async def prepare(cfg, app, name, args):
 
 async def _prepare(cfg, app, name, args):
     operation = args["operation"]
+    account = cfg.account(name)
+    if account.kind == "bot" and operation != "send":
+        raise HarnessError("UNSUPPORTED_BOT_ACTION", "Only reviewed plain text sends are enabled for bots.",
+                           "Stop. Never substitute a user account.")
     if operation == "manage_folder":
         from ..operations import folders
         return await folders.prepare(app, name, args)
@@ -144,6 +148,7 @@ async def _prepare(cfg, app, name, args):
         from ..operations import transfer
         transfer.validate(args)
     user = await app.get_me()
+    account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
     chat = await app.get_chat(target, force_full=False)
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
@@ -168,6 +173,8 @@ async def _prepare(cfg, app, name, args):
     effect = {"operation": operation, "account": name, "sender_id": str(user.id), "target": str(target),
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
+    if account.kind == "bot":
+        effect.update(sender_kind="bot", protocol="mtproto")
     if reply is not None:
         from .views import review_context
         effect["reply_context"] = review_context(parent)

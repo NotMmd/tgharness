@@ -38,6 +38,37 @@ def validate_account_name(name: str) -> str:
     return value
 
 
+def proxy_settings(value):
+    """Endpoint shorthand never accepts credentials. Keep legacy private mappings."""
+    from urllib.parse import urlsplit
+    if value is None or value == "" or isinstance(value, dict):
+        return value or None
+    message = "Use http, socks4 or socks5 with host and port only."
+    if not isinstance(value, str) or any(ch.isspace() or not ch.isprintable() for ch in value):
+        raise ValueError(message)
+    try:
+        parts = urlsplit(value)
+        if (parts.scheme in ("http", "socks4", "socks5") and parts.hostname and parts.port
+                and parts.username is None and parts.path in ("", "/") and not parts.query and not parts.fragment
+                and not any(c in parts.hostname for c in "\\%")):
+            return dict(scheme=parts.scheme, hostname=parts.hostname, port=parts.port)
+    except ValueError:
+        pass
+    raise ValueError(message)
+
+
+def bot_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,18}:[^\s:]+", value):
+        raise ValueError("Invalid bot credential")
+    return int(value.split(":", 1)[0])
+
+
+def validate_sender(kind, expected_id):
+    if kind not in ("user", "bot") or (kind == "bot" and expected_id is None) or (
+            expected_id is not None and (type(expected_id) is not int or not 0 < expected_id < 2**63)):
+        raise ValueError("Invalid account kind or expected ID; bots require a positive numeric ID")
+
+
 @dataclass(frozen=True)
 class AccountConfig:
     name: str
@@ -49,6 +80,19 @@ class AccountConfig:
     in_memory: bool
     no_updates: bool
     sleep_threshold: int
+    kind: str = "user"
+    expected_id: int | None = None
+
+    def verify_sender(self, uid, is_bot):
+        from .errors import HarnessError
+        if (type(uid) is not int or not 0 < uid < 2**63 or type(is_bot) is not bool
+                or is_bot != (self.kind == "bot") or self.expected_id not in (None, uid)):
+            raise HarnessError("SENDER_MISMATCH", "Session does not match the configured sender.",
+                               "Stop. Check account kind and numeric ID locally. Do not switch accounts.")
+
+    def routing(self):
+        return {"kind": self.kind, "protocol": "mtproto",
+                **({"expected_id": str(self.expected_id)} if self.expected_id else {})}
 
     @property
     def session_path(self) -> Path:
@@ -60,7 +104,7 @@ class AccountConfig:
 
     def public_dict(self, *, default: bool = False) -> dict[str, Any]:
         return {
-            "name": self.name,
+            "name": self.name, **self.routing(),
             "session_name": self.session_name,
             "enabled": self.enabled,
             "default": default,
@@ -206,13 +250,23 @@ class Config:
             raise AccountDisabled("ACCOUNT_DISABLED", "Selected account is disabled.",
                                   "Ask the operator to review this account. Do not switch accounts.")
         workdir = Path(raw.get("workdir") or self.workdir).expanduser().resolve()
+        # Preserve the legacy single-account token, never share it across aliases.
+        token = raw.get("bot_token", self.bot_token if len(self.accounts) == 1 and "kind" not in raw else None) or None
+        kind = raw.get("kind", "bot" if token else "user")
+        expected = raw.get("expected_id")
+        if token:
+            uid = bot_id(token)
+            if kind != "bot" or (expected is not None and (type(expected) is not int or expected != uid)):
+                raise ValueError("Conflicting bot identity")
+            expected = uid
+        validate_sender(kind, expected)
         return AccountConfig(
             name=selected,
             session_name=session_name,
             enabled=enabled,
             workdir=workdir,
-            bot_token=raw.get("bot_token", self.bot_token) or None,
-            proxy=raw.get("proxy", self.proxy) or None,
+            bot_token=token, kind=kind, expected_id=expected,
+            proxy=proxy_settings(raw.get("proxy", self.proxy)),
             in_memory=_as_bool(raw.get("in_memory"), self.in_memory),
             no_updates=_as_bool(raw.get("no_updates"), self.no_updates),
             sleep_threshold=int(raw.get("sleep_threshold", self.sleep_threshold)),
@@ -248,7 +302,14 @@ class Config:
         session_name: str | None = None,
         enabled: bool = True,
         make_default: bool = False,
+        kind: str = "user",
+        expected_id: int | None = None,
+        proxy_endpoint: str | None = None,
     ) -> AccountConfig:
+        validate_sender(kind, expected_id)
+        if proxy_endpoint is not None and not isinstance(proxy_endpoint, str):
+            raise ValueError("Invalid proxy endpoint")
+        proxy = proxy_settings(proxy_endpoint)
         account_name = validate_account_name(name)
         if account_name in self.accounts:
             raise ValueError(f"Account '{account_name}' already exists")
@@ -267,7 +328,15 @@ class Config:
                 )
         telegram = self._raw.setdefault("telegram", {})
         raw_accounts = self._materialize_accounts()
-        raw_accounts[account_name] = {"session_name": chosen_session, "enabled": bool(enabled)}
+        if len(self.accounts) == 1:
+            previous = self.account(self.default_account, allow_disabled=True)
+            if previous.kind == "bot":
+                raw_accounts[previous.name].update(kind="bot", expected_id=previous.expected_id)
+        raw_accounts[account_name] = {"session_name": chosen_session, "enabled": bool(enabled), "kind": kind}
+        if proxy:
+            raw_accounts[account_name]["proxy"] = proxy
+        if expected_id is not None:
+            raw_accounts[account_name]["expected_id"] = expected_id
         if make_default or not telegram.get("default_account"):
             telegram["default_account"] = account_name
         self.save()

@@ -276,7 +276,7 @@ class Pack(OfflineCase):
         self.invoke(*ACC, 'emoji-note', PACK, '--id', ID, '--pack-version', version, '--description', 'PRIVATE_LABEL')
         self.open_mcp(*GRANT, '--download-mib', '1')
         self.assertEqual(self.tool('accounts')['data'],
-                         [dict(account='work', chat_ids=[], emoji_packs=['agentart'])])
+                         [dict(account='work', chat_ids=[], kind='user', protocol='mtproto', emoji_packs=['agentart'])])
         scope = dict(account='work', pack=PACK)
         page = self.tool('emoji_pack', **scope)
         self.assertNotIn('PRIVATE_LABEL', json.dumps(page))

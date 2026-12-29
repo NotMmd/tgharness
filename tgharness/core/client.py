@@ -64,13 +64,16 @@ async def start_authorized_client(
             raise RuntimeError(
                 f"Account '{account_cfg.name}' is not authorized. Run `tgharness account login {account_cfg.name}`."
             )
+        # Check session metadata before initializing dispatchers, without an extra RPC.
+        uid = await app.storage.user_id()
+        flag = await app.storage.is_bot()
+        account_cfg.verify_sender(uid, bool(flag) if type(flag) in (int, bool) and flag in (0, 1) else None)
         if live_events:
             # Match Client.start's update handshake without its interactive login path.
             from pyrogram import raw
             await app.invoke(raw.functions.updates.GetState(), retries=0, sleep_threshold=0)
             app.me = await app.get_me()
-            if not getattr(app.me, "id", None):
-                raise RuntimeError("Missing event account identity")
+            account_cfg.verify_sender(getattr(app.me, "id", None), getattr(app.me, "is_bot", None))
         initialize = getattr(app, "initialize", None)
         if callable(initialize):
             await initialize()

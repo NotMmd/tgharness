@@ -84,6 +84,7 @@ def write_config(
     workdir: str | Path | None = None,
     config_path: str | Path | None = None,
     default_account: str | None = None,
+    initial_route: dict | None = None,
 ) -> Path:
     path = Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH
     data_dir = Path(workdir).expanduser() if workdir else DATA_HOME
@@ -121,6 +122,7 @@ def write_config(
             account_name: {
                 "session_name": session_name,
                 "enabled": True,
+                **(initial_route or {}),
             }
         }
         telegram["accounts"] = accounts
@@ -165,6 +167,18 @@ def setup_interactive(
     path = Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH
     current = Config(path)
     _title("tgharness setup")
+    route = None
+    if not path.exists():
+        from .config import proxy_settings, validate_sender
+        kind = _prompt("Account type · user / bot", "user").lower()
+        route = {"kind": kind}
+        if kind == "bot":
+            print("Bot · MTProto · dedicated session with app credentials and a bot token, not a personal account.")
+            route["expected_id"] = int(_prompt("Expected bot numeric ID"))
+        validate_sender(kind, route.get("expected_id"))
+        proxy = proxy_settings(_prompt("Proxy · http/socks4/socks5://host:port (Enter for direct)"))
+        if proxy:
+            route["proxy"] = proxy
     print("Get API credentials from https://my.telegram.org/apps")
 
     if api_id is not None:
@@ -193,7 +207,7 @@ def setup_interactive(
         session_name=chosen_session,
         workdir=chosen_workdir,
         config_path=path,
-        default_account=current.default_account,
+        default_account=current.default_account, initial_route=route,
     )
     _ok(f"Config saved to {saved}")
     print(f"Session data: {chosen_workdir}")
@@ -244,7 +258,24 @@ async def login_interactive(
         connected = True
         if authorized:
             user = await app.get_me()
-            _ok(f"Already logged in as {_verified_identity(user)}")
+            label = _verified_identity(user)
+            account_cfg.verify_sender(user.id, getattr(user, "is_bot", None))
+            _ok(f"Already logged in as {label}")
+            return user
+
+        if account_cfg.kind == "bot":
+            from .config import bot_id
+            if phone is not None:
+                raise HarnessError("INVALID_ARGUMENT", "Phone login cannot authorize a bot.", "Omit --phone.")
+            token = account_cfg.bot_token or _secret("Bot token (not saved)")
+            try:
+                uid = bot_id(token)
+            except ValueError:
+                uid = None
+            account_cfg.verify_sender(uid, True)
+            user = await app.sign_in_bot(token)
+            account_cfg.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+            _ok(f"Logged in as bot · {_verified_identity(user)}")
             return user
 
         chosen_phone = phone or _prompt("Phone", "+")
@@ -272,7 +303,9 @@ async def login_interactive(
                 "This number is not ready for user authorization. Create/finish the account in an official Telegram app first."
             )
 
-        _ok(f"Logged in as {_verified_identity(user)}")
+        label = _verified_identity(user)
+        account_cfg.verify_sender(user.id, getattr(user, "is_bot", None))
+        _ok(f"Logged in as {label}")
         return user
     except (EOFError, KeyboardInterrupt) as exc:
         raise HarnessError("LOGIN_CANCELLED", "Login cancelled.",

@@ -112,7 +112,11 @@ class BoundedReads(unittest.IsolatedAsyncioTestCase):
         async def initialize():
             started.set()
             await asyncio.sleep(2)
-        app = Obj(connect=AsyncMock(return_value=True), initialize=initialize, disconnect=AsyncMock())
+        from tgharness.core.config import AccountConfig
+        self.pool.config.account = lambda *a, **kw: AccountConfig("work", "work", True, self.path.parent,
+                                                                  None, None, False, True, 10)
+        app = Obj(connect=AsyncMock(return_value=True), initialize=initialize, disconnect=AsyncMock(),
+                  storage=Obj(user_id=AsyncMock(return_value=202), is_bot=AsyncMock(return_value=0)))
         self.pool.persistent = False
         async def open_client(name):
             return await client.start_authorized_client(cfg=self.pool.config, account=name)

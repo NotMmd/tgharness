@@ -351,6 +351,8 @@ async def dispatch_request(
                 session_name=args.get("session_name"),
                 enabled=args.get("enabled", True),
                 make_default=args.get("make_default", False),
+                kind=args.get("kind", "user"), expected_id=args.get("expected_id"),
+                proxy_endpoint=args.get("proxy_endpoint"),
             )
             return envelope(
                 account_cfg.public_dict(default=account_cfg.name == pool.config.default_account),

@@ -638,7 +638,7 @@ class Bridge:
             enabled = await asyncio.to_thread(active_aliases, self.scope.keys() | self.packs.keys())
             data = []
             for name in sorted(enabled):
-                item = dict(account=name, chat_ids=self.scope.get(name, []))
+                item = dict(account=name, chat_ids=self.scope.get(name, []), **config.account(name).routing())
                 if name in self.packs:
                     item["emoji_packs"] = sorted(self.packs[name])
                 data.append(item)

@@ -245,6 +245,21 @@ class Wire(OfflineCase):
             self.assertIsNone(result["data"])
             self.assertNotIn("office", str(result))
 
+    def test_sender_kind_mcp(self):
+        self.configure()
+        self.config.write_text(self.config.read_text().replace('session_name: office',
+            'session_name: office, kind: bot, expected_id: 202'))
+        (self.home / 'office-bot').touch()
+        self.start_server()
+        self.open_mcp('--allow', ALLOW, '--writes', 'preview')
+        account, = self.tool('accounts')['data']
+        self.assertEqual((account['kind'], account['protocol']), ('bot', 'mtproto'))
+        response = self.tool('send', account='work', chat_id=CHAT, text='hello')
+        self.assertTrue(response['ok'], response)
+        plan = response['data']
+        self.assertEqual(plan['effect']['sender_kind'], 'bot')
+        self.assertFalse((self.home / 'writes').exists())
+
     def test_release_check_status(self):
         import time
         path = self.home / 'data/tgharness/release.json'
@@ -269,7 +284,7 @@ class Wire(OfflineCase):
         self.open_mcp("--allow", ALLOW)
         link = "https://t.me/example/7/42"
         args = dict(account="work", link=link, around=1)
-        self.assertEqual(self.tool("accounts")["data"], [{"account": "work", "chat_ids": [CHAT]}])
+        self.assertEqual(self.tool("accounts")["data"], [{"account": "work", "chat_ids": [CHAT], "kind": "user", "protocol": "mtproto"}])
         self.assertEqual(self.tool("context", **args)["error"]["code"], "IPC_UNAVAILABLE")
         self.assertFalse(list(self.home.rglob("*.session*")))
         cmd = ["--account", "work", "--view", "brief", "context", link, "--around", "1"]

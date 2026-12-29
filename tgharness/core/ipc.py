@@ -28,6 +28,7 @@ DELTA_PREFIX = "scoped.delta.v1."
 INBOX_PREFIX = "scoped.inbox.v1."
 BUNDLE_PREFIX = "scoped.bundle.v1."
 GUARD_PREFIX = "scoped.guard.v1."
+SENDER_PREFIX = "scoped.sender.v1."
 FOCUS_PREFIX = "scoped.bundle.v2."
 SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
@@ -88,7 +89,8 @@ def _account_binding(cfg, names):
         raise _mapping_error() from None
     if account.name != names[0]:
         raise _mapping_error()
-    parts = (account.name.encode(), os.fsencode(account.session_file), bytes([account.in_memory]))
+    parts = (account.name.encode(), os.fsencode(account.session_file), bytes([account.in_memory]),
+             account.kind.encode(), str(account.expected_id).encode())
     return hashlib.sha256(b"\0".join(parts)).hexdigest()
 
 
@@ -254,7 +256,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -275,6 +277,10 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
+            if command == "agent_write" and request.get("account_names") and len(request["account_names"]) == 1:
+                if not wire.startswith(SENDER_PREFIX) or request.get("account_binding") != _account_binding(
+                        self.client.config, request["account_names"]):
+                    raise _mapping_error()
             if wire.startswith(IDENTITY_PREFIX) or (wire.startswith((AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX)) and _identity_request(command, args)):
                 if (request.get("all_accounts") or not _identity_request(command, args)
                         or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
@@ -435,11 +441,15 @@ async def send_ipc_command(
             prefix = GUARD_PREFIX  # legacy writers must never ignore a read precondition
         if identity and prefix not in (AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX):
             prefix = IDENTITY_PREFIX
-        wire_name = prefix + command if command in SCOPED else command
+        # A pre-sender daemon would ignore the caller's intended account kind.
+        sender = command == "agent_write" and account_names and len(account_names) == 1
+        if sender or command == "account_add":
+            prefix = SENDER_PREFIX
+        wire_name = prefix + command if command in SCOPED or command == "account_add" else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
-        if identity:
+        if identity or sender:
             request["account_binding"] = _account_binding(config, account_names)
         if streaming:
             request["stream"] = True

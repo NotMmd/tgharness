@@ -225,6 +225,10 @@ For an autonomous agent, prefer a **separate Telegram account** on a secondary S
 
 ## Find a command without logging in
 
+Run `tgharness` in a terminal or `tgharness --help` for a short overview. Use `tgharness help all` for the full reference, `tgharness help history` for a single command or `tgharness help account add` for a nested command. `tgharness history -h` also works. Set `NO_COLOR=1` for plain text.
+
+With `--agent` or `--json`, argument errors return JSON and exit code 2. Check `error.next_action` for a local example or discovery command. A spelling suggestion never runs a command. On an uncertain write, check the receipt instead of resending.
+
 Search by task first, then ask for one command's inputs or examples. These lookups run locally without an account, a daemon or an MCP package.
 
 ```bash

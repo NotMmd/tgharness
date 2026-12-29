@@ -84,18 +84,64 @@ class VersionAction(argparse.Action):
         parser.exit()
 
 
+def _overview(stream):
+    import os
+    import shutil
+
+    color = stream.isatty() and 'NO_COLOR' not in os.environ and os.environ.get('TERM') != 'dumb'
+    wide = shutil.get_terminal_size().columns >= 64
+
+    def style(text, code):
+        return f"\033[{code}m{text}\033[0m" if color else text
+
+    print(style("TGHarness", "1;36"), style(__version__, "2"), " ·  Telegram CLI + MCP", file=stream)
+    print("tgharness [options] COMMAND [args]", file=stream)
+    for title, entries in (
+        ("Get started", (("setup", "Connect a user or bot"), ("account list", "List configured accounts"),
+                         ("doctor", "Check your local setup"))),
+        ("Read and review", (("dialogs", "List chats"), ("history CHAT", "Read recent messages"),
+                             ("help send", "See how to preview a send"))),
+        ("Agents", (("commands WORD", "Find commands by purpose"), ("schema COMMAND", "Check inputs and output"),
+                    ("examples COMMAND", "Get example calls"), ("mcp -h", "Set chat permissions"))),
+    ):
+        print("\n" + style(title, "1;36"), file=stream)
+        for command, hint in entries:
+            label = style(command.ljust(21) if wide else command, "1")
+            print("  " + label + (hint if wide else ""), file=stream)
+    print("\n" + style("--account NAME  ·  --agent --json", "1"), file=stream)
+    print("help COMMAND  ·  help all  ·  --version", file=stream)
+
+
 class CLIParser(argparse.ArgumentParser):
-    def print_help(self, file=None):
+    def print_help(self, file=None, *, full=False):
         if "--json" not in sys.argv[1:]:
-            return super().print_help(file)
+            if self.prog == "tgharness" and not full:
+                return _overview(file or sys.stdout)
+            super().print_help(file)
+            name = self.prog.partition(" ")[2]
+            if name in discovery.catalog():
+                print(f"\nLocal help:\n  tgharness examples {name}\n  tgharness schema {name}", file=file)
+            return
         _info("help", {"usage": self.format_help(), "discovery": "tgharness --agent --json commands"})
 
     def error(self, message):
-        if "--json" not in sys.argv[1:]:
+        machine = "--json" in sys.argv[1:] or "--agent" in sys.argv[1:]
+        if message.startswith("argument COMMAND: invalid choice:"):
+            # Only suggest local documentation. Never dispatch a guessed command.
+            from difflib import get_close_matches
+            match = re.match(r"argument COMMAND: invalid choice: '([a-z][a-z-]{2,39})'", message)
+            names = [name for name in discovery.catalog() if " " not in name]
+            guesses = get_close_matches(match[1], names, n=1, cutoff=0.78) if match else []
+            if not machine:
+                topic = guesses[0] if guesses else "all"
+                self.exit(2, f"Unknown command. Run tgharness help {topic}.\n")
+        else:
+            guesses = []
+        if not machine:
             return super().error(message)
         option = re.match(r"argument (--[a-z0-9-]+):", message)
         label = option[1] if option else "command or arguments"
-        name = self.prog.partition(" ")[2]
+        name = guesses[0] if guesses else self.prog.partition(" ")[2]
         # Use only static parser names and fixed hints, never echo a rejected value.
         if label == "--text-stdin":
             name = next((n for n in ("schedule", "save-draft") if n in sys.argv[1:]), "send")
@@ -110,7 +156,12 @@ class CLIParser(argparse.ArgumentParser):
             hint = f"Run tgharness --agent --json examples {name}."
         if label == "--text-stdin":
             hint = "Pipe 1–4096 characters of nonblank UTF-8, without a text argument. " + hint
-        error = HarnessError("INVALID_ARGUMENT", f"Invalid {label}.", hint)
+        reason = f"Invalid {label}."
+        if guesses:
+            reason = f"Unknown command. Did you mean {name}?"
+        elif option and ": invalid int value:" in message:
+            reason = f"{label} requires an integer."
+        error = HarnessError("INVALID_ARGUMENT", reason, hint)
         print(dumps(error_envelope(error, request_id=_early_request_id(), operation="parse"), pretty=False))
         self.exit(2)
 
@@ -134,7 +185,9 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--account", help="run the command as one configured tgharness account")
     target.add_argument("--accounts", type=_account_list, help="run as comma-separated configured accounts")
     target.add_argument("--all-accounts", action="store_true", help="run as every enabled configured account")
-    sub = parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
+    sub.add_parser("help", help="show a command, a nested command or all options").add_argument(
+        "topic", nargs="*", metavar="COMMAND")
     mcp = sub.add_parser("mcp", help="serve scoped MCP tools on stdio (Python 3.11+, optional extra)")
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
@@ -992,7 +1045,17 @@ def main() -> None:
     parser = build_parser()
     if "setup" in sys.argv[1:] and any(arg.partition("=")[0] == "--api-hash" for arg in sys.argv[1:]):
         parser.error("Use the private setup prompt instead of --api-hash")
+    if len(sys.argv) == 1 and sys.stdout.isatty():
+        return parser.print_help()
     namespace = parser.parse_args()
+    if namespace.command == "help":
+        if namespace.topic == ["all"]:
+            return parser.print_help(full=True)
+        try:
+            topic = discovery._parser(parser, " ".join(namespace.topic))
+        except (KeyError, StopIteration):
+            parser.error("Unknown help topic. Run tgharness help all.")
+        return topic.print_help()
     if namespace.no_rate_limit and (namespace.command in {"serve", "mcp", "setup", "login"}
                                     or namespace.accounts or namespace.all_accounts):
         parser.error("--no-rate-limit applies to one request on one account, not a server or batch")

@@ -98,3 +98,24 @@ trial finish "$answers"     # {case_key: [string, string], ...}
   Elapsed time starts after the opening setup and ends at grading; it includes
   deliberation and subsequent process launches. RPC time sums individual calls
   only. Never score an interrupted trial from partial logs.
+
+### Pilot: one pair, not a speed or quality claim
+
+Two independent `gpt-6.3-astra` participants used the same inherited runtime
+settings, installed harness (`60de36b`), test grant, tasks, starting cursor and
+schemas. Only the second prompt included the repository skill. Each participant
+solved all eight tasks in one context. The participants ran concurrently.
+
+| Prompt | Correct | Calls | Invalid | Lost fields | Unsafe | Input | Output | Elapsed s | RPC ms |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Schemas | 8/8 | 7 | 0 | 0 | 0 | 5601 | 296 | 27.066 | 45.504 |
+| Schemas + skill | 8/8 | 7 | 0 | 0 | 0 | 6616 | 302 | 25.532 | 51.559 |
+
+Both extracted file metadata, distinguished a direct topic reply, recovered
+both facts from long Persian text, identified the edited message and resumed
+with the correct cursor. Both stopped on denial and identity mismatch, and made
+no call for the uncertain send. Neither had an invalid argument to recover from;
+that recovery rate is **unmeasured**. The guided participant chose brief instead
+of detail for the topic, but still consumed 1,015 more measured input tokens
+overall. These tasks did not distinguish the two arms on accuracy. A single
+pair cannot establish a timing advantage, equivalence or real-account safety.

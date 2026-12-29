@@ -1,4 +1,8 @@
-# History benchmark: offline transport and output cost
+# History benchmarks and agent evaluations
+
+For real-account measurements see [Limited live history comparison](#limited-live-history-comparison).
+
+## Offline transport and output cost
 
 This measures the harness, **not Telegram**, on one Linux host restricted to two CPUs. It is a synthetic read of 20 PyroTGFork document messages with Persian captions, emoji, replies and topic information. No user sessions or network calls. It is not a throughput test or a prediction of billed agent tokens.
 
@@ -241,3 +245,54 @@ Both identified the round eyes and white grin of the lower-left face and
 the colors of the animated rows. This is one visual check per model with
 an already supplied image, **not** a test of automatic media acquisition,
 not a guided comparison and not an additional point on the text runs.
+
+## Limited live history comparison
+
+This section alone measures live Telegram reads. It does not establish a
+service-wide speedup or a release recommendation. See the [live read gate](release-checklist.md).
+
+Three alternating pairs, personal build 0.7.3 then candidate 0.5.2
+(`0f81ddd`, runtime `4c2f7de`), using the same Python 3.12.13 and PyroTGFork
+2.2.24.1. Version strings belong to different lines of development. Each
+build ran its own temporary daemon, never concurrently. Its client ran in a
+network-isolated namespace over a private filesystem socket. All six owners
+were identity-checked before reading. Updates were off, normal limits were
+in effect, and there were no send, mark-read or settings commands.
+
+Each invocation read the newest ten Saved Messages (`history me --limit 10`),
+without searching, pagination or downloads. The candidate's full, brief and
+detail order rotated once per pair. The timed interval was one fresh CLI
+invocation against an already connected daemon, including namespace launch,
+IPC and receipt of stdout. Connection setup, identity checks, pacing, teardown
+and offline token counting were outside the timer. Sizes count the whole
+compact JSON envelope excluding its final newline. There were **12 successful
+history invocations**, not necessarily 12 Telegram RPCs. Candidate history can
+look ahead one row for pagination. RPCs were not instrumented.
+
+| View | n | Median ms | Range ms | Median UTF-8 bytes | Median o200k_base tokens |
+|---|---:|---:|---:|---:|---:|
+| Personal full | 3 | 978.05 | 917.97–1024.51 | 44790 | 15653 |
+| Candidate full | 3 | 203.73 | 178.05–301.33 | 44874 | 15684 |
+| Candidate brief | 3 | 211.58 | 176.57–229.81 | 6055 | 1569 |
+| Candidate detail | 3 | 200.45 | 185.46–216.59 | 8075 | 2235 |
+
+- Full-to-full median CLI latency was 79.17% lower (4.80× ratio), but
+  candidate full used **0.20% more** median output tokens. Against personal
+  full, brief used 89.98% fewer and detail 85.72% fewer. These are projected
+  responses, not equivalent full objects, model bills or a promise of lower
+  latency for smaller views. With three samples, do not infer tail latency.
+- Within every pair, IDs in order, text and captions (absent normalized to
+  empty), and normalized media kinds matched. Each sample had five texts,
+  five captions and seven media items. There were no populated reply targets:
+  absence matched, but this cannot validate reply fidelity. No claim about
+  complete metadata or attachment contents. Only aggregates were persisted.
+- After the last read of pair two the candidate exceeded the **32 s shutdown
+  deadline**. The initial driver exited unsuccessfully and did not start pair
+  three. The process subsequently disappeared; its exit code and the cause
+  of the delay are unknown. The socket was absent, the session free and the
+  cooldown clear before continuing. Pair three ran separately; shutdown took
+  13.669 s (personal) and 19.548 s (candidate). Final ownership checks passed.
+  The first two pairs matched the same in-memory reference. The third had a
+  fresh reference, so cross-run identity of the sample is not established.
+  Track shutdown separately before a production switch; do not mask a timeout
+  with an automatic reconnect.

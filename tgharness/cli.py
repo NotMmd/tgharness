@@ -17,7 +17,8 @@ from .core.policy import check_command
 from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
-from .core.refs import ADDRESS_OPS, SEARCH_OPS, invalid as invalid_ref
+from .core.refs import ADDRESS_OPS, AUTO_OPS, SEARCH_OPS, invalid as invalid_ref
+from .core.views import VIEWS
 from .core.router import dispatch_request
 from .core.serialization import dumps
 
@@ -124,7 +125,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--agent", action="store_true", help="restrict operations to reads and approved actions")
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
-    parser.add_argument("--view", choices=("brief", "detail"), help="brief: scan; for relevant more flags or rich blocks inspect with detail")
+    parser.add_argument("--view", choices=tuple(VIEWS), help="auto: adapt each message; brief: scan; detail: full projection")
     parser.add_argument("--compact", action="store_true", help="emit compact JSON")
     parser.add_argument("--request-id", help="request ID to echo in the response envelope")
     parser.add_argument("--version", nargs=0, action=VersionAction, default=argparse.SUPPRESS,
@@ -990,6 +991,8 @@ def main() -> None:
     if getattr(namespace, "custom_emoji", False) and not (namespace.dry_run or namespace.execute):
         parser.error("--custom-emoji requires --dry-run or --execute")
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))
+    if namespace.view == "auto" and namespace.command.replace("-", "_") not in AUTO_OPS:
+        parser.error("--view auto requires a message read")
     if namespace.view and namespace.command not in {"history", "context"} and not (spec and spec.views):
         parser.error("--view is not supported for this command")
     try:

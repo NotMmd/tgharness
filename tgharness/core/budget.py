@@ -9,6 +9,7 @@ from pathlib import Path
 from threading import Lock
 
 from .errors import HarnessError
+from .views import VIEWS
 
 # SHA-256 of compact [pattern, hex tokens in rank order], not a pickle or plugin.
 DIGESTS = {
@@ -66,9 +67,9 @@ def encoding(name):
 def validate(options, account_count):
     limit = options.get("max_tokens")
     if (type(limit) is not int or not 1 <= limit <= 262144 or account_count != 1
-            or options.get("view") not in ("brief", "detail")):
+            or options.get("view") not in tuple(VIEWS)):
         raise HarnessError("INVALID_ARGUMENT", "Invalid token budget, view or account scope.",
-                           "Use one account, --view brief or detail and --max-tokens 1..262144.")
+                           "Use one account, --view auto, brief or detail and --max-tokens 1..262144.")
     return encoding(options.get("tokenizer") or "o200k_base")
 
 

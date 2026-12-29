@@ -71,6 +71,42 @@ class Wire(OfflineCase):
         self.assertTrue(result["content"][0]["text"])
         return obj
 
+    def test_auto_view_mixed_batch(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW)
+        page = {"chat_id": CHAT, "view": "auto", "limit": 1}
+        mixed = [{"id": "who", "op": "identity"}, {"id": "page", "op": "history", "args": page},
+                 {"id": "ids", "op": "messages", "args": {"chat_id": CHAT, "message_ids": [42], "view": "auto"}},
+                 {"id": "no", "op": "history", "args": dict(page, chat_id="73")}]
+        reply = self.tool("batch", account="work", requests=mixed)
+        self.assertTrue(reply["ok"], reply.get("error"))
+        who, history, exact, denied = reply["data"]
+        self.assertEqual(who["data"]["id"], "202")
+        self.assertEqual(history["data"][0]["file"]["name"], "file-49.pdf")
+        self.assertEqual(exact["data"][0]["file"]["name"], "file-42.pdf")
+        self.assertEqual(denied["error"]["code"], "ACCESS_DENIED")
+        self.assertIsNone(denied["data"])
+
+    def test_auto_view_menu_and_caption_together(self):
+        self.configure()
+        (self.home / "bot-menu").touch()
+        self.start_server()
+        self.open_mcp("--profile", "assistant", "--allow", "work:73")
+        target = dict(account="work", chat_id="73", message_id=62, view="auto")
+        result = self.tool("inspect", **target)
+        self.assertTrue(result["ok"], result.get("error"))
+        row = result["data"]
+        self.assertEqual(row["buttons"][1]["label"], "خرید")
+        self.assertEqual(row["buttons"][1]["custom_emoji_id"], "9007199254740994")
+        span = row["entities"][0]
+        self.assertEqual((span["display"], span["source"], span["custom_emoji_id"]),
+                         ("👋", "caption", "9007199254740993"))
+        self.assertNotIn("PRIVATE_CALLBACK", str(result))
+        self.assertNotIn("FILE_FIXTURE", str(result))
+        for marker in ("streams", "emoji-lookups", "writes"):
+            self.assertFalse((self.home / marker).exists())
+
     def test_quality_inspect_menu(self):
         self.configure()
         (self.home / "bot-menu").touch()
@@ -201,7 +237,9 @@ class Wire(OfflineCase):
         self.config.write_text(self.config.read_text().replace("office", "second"))
         self.open_mcp("--allow", ALLOW)
         for result in (self.tool("identity", account="work"),
-                       self.tool("batch", account="work", requests=[{"id": "who", "op": "identity"}])):
+                       self.tool("batch", account="work", requests=[{"id": "who", "op": "identity"}]),
+                       self.tool("batch", account="work", requests=[{"id": "who", "op": "identity"},
+                           {"id": "page", "op": "history", "args": {"chat_id": CHAT, "view": "auto"}}])):
             self.assertFalse(result["ok"])
             self.assertEqual(result["error"]["code"], "SESSION_CHANGED")
             self.assertIsNone(result["data"])

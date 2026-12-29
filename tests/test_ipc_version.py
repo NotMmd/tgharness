@@ -29,6 +29,14 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             server = await asyncio.start_unix_server(old_daemon, str(path))
             async with server:
                 with patch.object(config, "ipc_socket", path):
+                    auto = {"view": "auto"}
+                    batch = {"requests": [{"op": "folders"}, {"op": "history", "args": auto}]}
+                    for op, args in (("history", auto), ("mcp_read", {"op": "inspect", "inputs": auto}),
+                                     ("batch", batch), ("mcp_batch", batch)):
+                        with self.assertRaises(HarnessError) as raised:
+                            await send_ipc_command(op, args, request_id="auto")
+                        self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.auto.v1." + op)
                     for command in ("download", "search", "dialogs", "history", "agent_write",
                                     "emoji_pack", "emoji_art", "emoji_note", "emoji_save"):
                         with self.assertRaises(HarnessError) as raised:

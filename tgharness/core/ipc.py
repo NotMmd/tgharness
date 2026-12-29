@@ -32,6 +32,7 @@ LINK_PREFIX = "scoped.links.v1."
 PERMISSIONS_PREFIX = "scoped.permissions.v1."
 CAPABILITIES_PREFIX = "scoped.capabilities.v1."
 IDENTITY_PREFIX = "scoped.identity.v1."
+AUTO_PREFIX = "scoped.auto.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
 FRAMES_PREFIX = "scoped.preview.v2."
@@ -89,11 +90,13 @@ def _account_binding(cfg, names):
 def _read_prefix(command, args, default):
     # A mixed batch requires the newest feature used by any of its children.
     if command in {"batch", "mcp_batch"}:
-        reads = ((r.get("op"), r.get("args", {})) for r in args.get("requests", []) if isinstance(r, dict))
+        reads = [(r.get("op"), r.get("args", {})) for r in args.get("requests", []) if isinstance(r, dict)]
     elif command == "mcp_read":
         reads = [(args.get("op"), args.get("inputs", {}))]
     else:
         reads = [(command, args)]
+    if any(isinstance(opts, dict) and opts.get("view") == "auto" for _, opts in reads):
+        return AUTO_PREFIX
     prefix = default
     for op, opts in reads:
         if not isinstance(op, str) or not isinstance(opts, dict):
@@ -240,7 +243,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (AUTO_PREFIX, PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -261,7 +264,7 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
-            if wire.startswith(IDENTITY_PREFIX):
+            if wire.startswith(IDENTITY_PREFIX) or (wire.startswith(AUTO_PREFIX) and _identity_request(command, args)):
                 if (request.get("all_accounts") or not _identity_request(command, args)
                         or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
                     raise _mapping_error()
@@ -414,13 +417,14 @@ async def send_ipc_command(
             prefix = SHEET_PROGRESS if on_progress is not None else SHEET_PREFIX
         if command in PACK_OPS:
             prefix = PACK_PREFIX
-        if _identity_request(command, args or {}):
+        identity = _identity_request(command, args or {})
+        if identity and prefix != AUTO_PREFIX:
             prefix = IDENTITY_PREFIX
         wire_name = prefix + command if command in SCOPED else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
-        if prefix == IDENTITY_PREFIX:
+        if identity:
             request["account_binding"] = _account_binding(config, account_names)
         if streaming:
             request["stream"] = True

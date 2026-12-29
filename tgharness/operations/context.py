@@ -102,14 +102,16 @@ def _reply_kind(msg):
 
 
 def _bundle_row(msg, fields):
-    row = project(msg, fields | {"file", "album_id"})
+    # Preserve the adaptive plan and its entity labels when it already covers both.
+    row = project(msg, fields if {"file", "album_id"} <= fields else fields | {"file", "album_id"})
     kind = _reply_kind(msg)
     if kind:
         row.pop("reply_to", None)
         row["reply_kind"] = kind
-    quote = message_quote(msg, fields)
-    if quote:
-        row["quote"] = quote
+    if "quote" not in fields:
+        quote = message_quote(msg, fields)
+        if quote:
+            row["quote"] = quote
     return row
 
 

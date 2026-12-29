@@ -10,10 +10,15 @@ BRIEF = {"id", "sender_id", "date", "text", "caption", "reply_to", "topic_id", "
 DETAIL = BRIEF | {"buttons", "quote", "rich_message", "edited_at", "entities", "file", "link", "album_id", "reactions", "forward"}
 
 
+# A distinct immutable plan, not a magic field. An explicit subset always wins.
+AUTO = frozenset(DETAIL)
+VIEWS = {"brief": BRIEF, "detail": DETAIL, "auto": AUTO}
+
+
 def fields_for(view, fields):
-    if view not in ("brief", "detail"):
-        raise HarnessError("INVALID_ARGUMENT", "Unsupported message view.", "Use --view brief or --view detail.")
-    allowed = BRIEF if view == "brief" else DETAIL
+    if not isinstance(view, str) or view not in VIEWS:
+        raise HarnessError("INVALID_ARGUMENT", "Unsupported message view.", "Use --view auto, brief or detail.")
+    allowed = VIEWS[view]
     if fields is None:
         return allowed
     chosen = {f.strip() for f in fields.split(",")}
@@ -130,6 +135,45 @@ def _hints(msg, file, entities, reactions):
     return reasons
 
 
+def _adaptive(msg, file, entities, reactions):
+    """Choose from the current message only. Never fetch a URL, peer, pack or asset."""
+    fields = BRIEF - {"more"}
+    raw = getattr(msg, "_raw", None)
+    if getattr(raw, "rich_message", None) is not None:
+        fields.add("rich_message")
+    if markup_for(msg) is not None:
+        fields.add("buttons")
+    if getattr(msg, "quote", None) or getattr(getattr(raw, "reply_to", None), "quote_text", None):
+        fields.add("quote")
+    for key, value in (("entities", entities), ("reactions", reactions), ("file", file),
+                       ("edited_at", getattr(msg, "edit_date", None)),
+                       ("album_id", getattr(msg, "media_group_id", None)),
+                       ("forward", getattr(msg, "forward_origin", None))):
+        if value:
+            fields.add(key)
+    return fields
+
+
+def _label_spans(row, source):
+    """Pair potentially misleading labels with destinations or IDs, in wire order."""
+    data = (row.get("text" if source == "quote" else source) or "").encode("utf-16-le")
+    for entity in row.get("entities", ()):
+        if entity["type"] not in ("custom_emoji", "text_link"):
+            continue
+        entity["source"] = source
+        start, size = entity["offset"], entity["length"]
+        if (type(start) is int and type(size) is int and start >= 0 and size > 0
+                and 2 * (start + size) <= len(data)):
+            try:
+                label = data[2 * start:2 * (start + size)].decode("utf-16-le")
+                entity["display"] = label[:128]
+                if len(label) <= 128:
+                    continue
+            except UnicodeDecodeError:
+                pass
+        entity["display_partial"] = True
+
+
 def project(msg, fields):
     media = getattr(msg, "media", None)
     kind = media.name.lower() if media else None
@@ -139,6 +183,9 @@ def project(msg, fields):
     file = getattr(msg, kind, None) if kind else None
     entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
     reactions = getattr(getattr(msg, "reactions", None), "reactions", None)
+    adaptive = fields is AUTO
+    if adaptive:
+        fields = _adaptive(msg, file, entities, reactions)
     scan = "more" in fields and not DETAIL <= fields
     hints = _hints(msg, file, entities, reactions) if scan else set()
     if fields & {"text", "rich_message", "rich_text", "is_rich", "rich_partial", "more"}:
@@ -149,6 +196,8 @@ def project(msg, fields):
         quote = message_quote(msg, fields)
         if quote:
             hints.add("quote")
+            if adaptive and quote.get("entities"):
+                _label_spans(quote, "quote")
             row["quote"] = quote
     if scan and hints:
         row["more"] = sorted(hints)
@@ -160,6 +209,8 @@ def project(msg, fields):
                            forward=_origin(getattr(msg, "forward_origin", None)),
                            entities=[_entity(e) for e in entities] if entities else None,
                            reactions=[_reaction(r) for r in reactions] if reactions else None))
+    if adaptive and entities:
+        _label_spans(row, "text" if getattr(msg, "entities", None) else "caption")
     return {k: v for k, v in row.items() if k in fields}
 
 

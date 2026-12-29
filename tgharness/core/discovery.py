@@ -6,8 +6,8 @@ from functools import lru_cache
 
 from .errors import HarnessError
 from .operations import OPERATIONS
-from .refs import ADDRESS_OPS, SEARCH_OPS
-from .views import BRIEF, DETAIL
+from .refs import ADDRESS_OPS, AUTO_OPS, SEARCH_OPS
+from .views import VIEWS
 
 # Canonical command names, not raw Client methods or aliases.
 LIMIT_COMMANDS = ("limits", "limits-set")
@@ -95,7 +95,7 @@ SAMPLES = {
     "doctor": ("doctor",), "account status": ("account status work",),
     "receipt": ("receipt 11111111111111111111111111111111",),
     "me": ("me",), "account list": ("account list",),
-    "history": ("--view brief history @example --limit 10", "--view detail history @example --fields id,text,entities",
+    "history": ("--view auto history @example --limit 10", "--view detail history @example --fields id,text,entities",
                 "--view brief history @example --refs --limit 5"),
     "resolve": ("resolve https://t.me/example/42", "resolve t.me/c/1234567890/7/42",
                 "resolve 'https://t.me/channel/66?comment=43'"),
@@ -233,7 +233,7 @@ HELP = {
     "topic": "Forum topic ID within the selected chat.", "reply_to_message_id": "Message ID in this destination and topic.",
     "file": "Staged basename only, 1 byte to 16 MiB.", "plan_id": "Plan identifier returned by --dry-run.",
     "account": "Configured sender alias, not a numeric Telegram ID.",
-    "view": "Use brief to scan or detail for message formatting and links.",
+    "view": "Use auto for per-message evidence, brief to scan or detail for the full projection.",
     "limit": "Maximum items in this page. Inspect meta.has_more before continuing.",
     "target": "Canonical name from commands. Use a space for nested commands.",
     "check": "Verify the selected identity online, only with permission.",
@@ -303,6 +303,9 @@ def _field(action, position, name):
         prop["minLength"] = 1
     if action.help or key in HELP:
         prop["description"] = action.help or HELP[key]
+    if key == "view" and name.replace("-", "_") not in AUTO_OPS:
+        prop["enum"] = ["brief", "detail"]
+        prop["description"] = "Use brief for summaries or detail for additional fields."
     return prop
 
 
@@ -525,7 +528,7 @@ def schema(root, name):
                                        "max_tokens": ["view"], "tokenizer": ["max_tokens"]}
         inputs["not"] = {"required": ["scheduled"], "properties": {"scheduled": {"const": True}},
                          "anyOf": [{"required": ["cursor"]}, {"required": ["refs"], "properties": {"refs": {"const": True}}}]}
-        extra["fields"] = {"brief": sorted(BRIEF), "detail": sorted(DETAIL)}
+        extra["fields"] = {view: sorted(fields) for view, fields in VIEWS.items()}
     output = spec.output if spec else RESULTS[name]
     caveat = NOTES.get(name, "")
     if "cursor" in props and name != "changes":

@@ -9,7 +9,7 @@ Jump to [discovery](#discovery-and-scripting), [review](#reviewed-agent-writes),
 Normal commands emit a structured JSON envelope. Global flags must appear before the subcommand:
 
 ```text
-tgharness [--agent] [--direct] [--json] [--compact] [--view brief|detail] [--request-id ID]
+tgharness [--agent] [--direct] [--json] [--compact] [--view auto|brief|detail] [--request-id ID]
           [--account NAME | --accounts A,B | --all-accounts]
           COMMAND ...
 ```
@@ -141,7 +141,7 @@ Use one explicit user account. Search runs on Telegram within that user's Saved 
 
 `save-message SOURCE ID` previews one native forward with attribution. Its only destination is the current account. Review the source and content; after independent approval replace `--dry-run` with `--execute PLAN_ID` once. Protected content, nested forwards and unsupported media are rejected, not reconstructed. Only trust a saved address after verification. Never resend an uncertain write.
 
-For history or search, keep filters and view unchanged with `--cursor`. The scan is capped at 1,000 messages. Use `--view detail` for formatting and media context. `saved` also works inside read-only `batch`; `save-message` does not.
+For history or search, keep filters and view unchanged with `--cursor`. The scan is capped at 1,000 messages. Use `--view auto` before history, context, inspect, changes, saved, album, thread, replies or a search for per-message evidence. Use `--view detail` for the full projection. Other views such as inbox and folders do not support auto. `saved` also works inside read-only `batch`; `save-message` does not.
 
 ## Scheduled messages
 

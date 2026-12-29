@@ -10,6 +10,7 @@ from .errors import HarnessError, public_error
 from .gateway import envelope, error_envelope
 from .mcp_scope import READS, check_chat, denied
 from .refs import ADDRESS_OPS
+from .views import VIEWS
 
 MAX_INPUT = 65536
 MAX_ITEMS = 8
@@ -81,7 +82,7 @@ def contracts():
         for key in ("account", "no_rate_limit", "max_bytes", "max_tokens", "tokenizer", "replies"):
             fields.pop(key, None)
         if op == "messages":
-            fields["view"] = {"type": "string", "enum": ["brief", "detail"]}
+            fields["view"] = {"type": "string", "enum": list(VIEWS)}
         if op in ADDRESS_OPS:
             fields["ref"] = {"type": "string", "maxLength": 160}
         result[op] = fields, set(spec["required"]) - {"account"}  # inherited from the enclosing batch

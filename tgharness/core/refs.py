@@ -5,6 +5,7 @@ from .errors import HarnessError
 from .views import fields_for, peer, project, sender, topic
 
 SEARCH_OPS = {"search", "search_global", "mentions", "pinned"}
+AUTO_OPS = SEARCH_OPS | {"history", "context", "inspect", "changes", "saved", "album", "thread", "replies", "messages"}
 ADDRESS_OPS = {"reactions", "emoji", "media_preview", "inspect", "replies", "media_info", "download", "album", "download_album"}
 
 

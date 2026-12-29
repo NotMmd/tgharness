@@ -27,7 +27,7 @@ Use only listed tools. In discovery mode `tg_tool_search` finds tools, not messa
 
 ```bash
 tgharness --agent --json --compact doctor
-tgharness --agent --json --compact --account work --view brief history @example --limit 5
+tgharness --agent --json --compact --account work --view auto history @example --limit 5
 ```
 
 ## Quick Reference
@@ -35,7 +35,7 @@ tgharness --agent --json --compact --account work --view brief history @example 
 Use the listed MCP schema, not CLI flag names. For a chat search, `tg_search` takes `account`, `chat_id` (numeric string), `query` and filters. To preview a reply use `tg_send(account, chat_id, text, reply_to_message_id, topic)` without `execute` or `dry_run`; omit `topic` outside topics. For that plan use `tg_receipt(account, chat_id, plan_id)`.
 
 - One message: `tg_inspect(ref)` / `inspect LINK`. Reply chain: `tg_context(link)` / `context LINK`. Destination only: `tg_resolve` / `resolve`. Keep private links inside the harness. Reuse returned `ref` on the same account; a bare message ID needs its chat. A ref grants nothing.
-- Scan `history` in brief; avoid field cuts. Keep `id,text,caption` together; check `meta.omitted_body`. For relevant `more` flags or `is_rich`, inspect with `view:detail` (URLs, UTF-16 spans, quotes, buttons in 1-based wire order, not screen order). Respect call caps; don't guess on partial data. Triage with `inbox`. `search` sends the query; `--local` / `local:true` filters a bounded fetch without sending the term. `--near ID` / `near` for neighbors. Offline: supplied data only. Use `changes` for repeated checks; `wait` for events, not polling.
+- Prefer `view:auto` on supported message reads for links, quotes, emoji, menus and rich blocks in one pass. Buttons use 1-based wire order, not screen order. Scan in brief; inspect relevant `more` flags in detail. Avoid field cuts; keep `id,text,caption` together. Check `meta.omitted_body` and partial flags; never guess. Respect call caps. Triage via `inbox`. `search` sends the query; `--local` / `local:true` filters a bounded fetch without sending the term. `--near ID` / `near` for neighbors. Offline: supplied data only. Use `changes` for repeat checks, `wait` for events.
 - To see premium emoji or bot menu icons, use `tg_media_preview(account, ref, emojis:true)` with download permission. Match numbered art to `items[].occurrences`; never click buttons. For motion add `allow_original:true` only with consent. For IDs only use `reactions`; for one still use `tg_emoji`. Fallback text is not artwork.
 - Pack (`t.me/addemoji/`): use `tg_emoji_pack` with account, pack and optional query before fetching art. With grants, inspect unknown items via `tg_emoji_art`, record what you see via `tg_emoji_note` and export only on request. See [pack workflow](references/TASKS.md#emoji-packs).
 

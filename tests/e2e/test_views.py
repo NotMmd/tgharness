@@ -17,6 +17,31 @@ class ViewTests(OfflineCase):
         self.assertEqual(result["meta"]["omitted_body"], ["caption", "rich_text"])
         self.assertEqual(set(result["data"][0]), {"id"})
 
+    def test_auto_view_paging_and_rich(self):
+        cmd = ("--agent", "--account", "work", "--view", "auto", "history", "@example", "--limit", "5")
+        direct = self.invoke(*cmd)
+        self.assertEqual(direct["meta"]["view"], "auto")
+        self.assertEqual(direct["data"][0]["file"]["name"], "file-49.pdf")
+        self.assertNotIn("FILE_FIXTURE", str(direct))
+        self.start_server()
+        self.assertEqual(self.invoke(*cmd)["data"], direct["data"])
+        first = self.invoke(*cmd, "--max-bytes", str(size(direct["data"][:2])))
+        second = self.invoke(*cmd, "--cursor", first["meta"]["next_cursor"], "--max-bytes",
+                             str(size(direct["data"][2:])))
+        self.assertEqual(first["data"] + second["data"], direct["data"])
+        narrow = self.invoke(*cmd, "--fields", "id,caption")
+        self.assertEqual(set(narrow["data"][0]), {"id", "caption"})
+        rich = self.invoke("--view", "auto", "history", "@rich")["data"]
+        self.assertTrue(any(r.get("rich_message") for r in rich))
+        from tgharness.core.budget import ROOT, encoding
+        if (ROOT / "o200k_base.json").exists():
+            page = self.invoke(*cmd, "--max-tokens", "750")
+            encoded = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+            self.assertLessEqual(len(encoding("o200k_base").encode_ordinary(encoded)), 750)
+            self.assertTrue(page["meta"]["truncated"])
+            self.assertEqual(page["data"], direct["data"][:len(page["data"])])
+        self.assertFalse((self.home / "writes").exists())
+
     def test_agent_projection(self):
         cmd = ("history", "@example")
         raw = self.invoke(*cmd)

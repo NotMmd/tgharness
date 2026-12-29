@@ -128,11 +128,13 @@ OPERATIONS = {
     "changes": Operation("poll new messages oldest first; optionally recheck earlier ones for changes", changes, CHANGES,
                          "message[]", "changes -1001234567890 --consumer reports --from-now"),
     "inspect": Operation("read one verified message and return a reusable account-bound ref", inspect_message,
-                         ADDRESS, "message", "inspect https://t.me/example/7/42"),
+                         ADDRESS + (("--with-version", dict(action="store_true", help="pin this observation for a reviewed reply or reaction")),),
+                         "message", "inspect https://t.me/example/7/42"),
     "album": Operation("inspect visible album members without downloading", media_operation,
                        ADDRESS, "message[]", "--view detail album @example 42"),
     "reactions": Operation("inspect reaction totals, my selection, policy and custom emoji IDs in text, quotes, rich blocks, captions, buttons and reactions",
-                           inspect_reactions, ADDRESS + (("--recall-pack", dict(
+                           inspect_reactions, ADDRESS + (("--with-version", dict(action="store_true", help="pin this reaction target")),
+                                                        ("--recall-pack", dict(
                                help="Recall versioned notes for IDs in this message from one granted pack, no media.")),),
                            "reaction_state", "reactions @example 42", views=False),
     "emoji_art": Operation("save one numbered JPEG of up to six pack members", gallery,

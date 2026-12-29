@@ -294,7 +294,7 @@ def _field(action, position, name):
         if name in {"edit-message", "delete-message", "forward-message", "copy-message", "send-poll", "close-poll", "poll-results",
                     "saved", "save-message", "draft", "save-draft", "clear-draft", "schedule", "reschedule", "cancel-scheduled"}:
             prop["maximum"] = 2147483647
-    if key in {"plan_id", "execute", "replace_version"}:
+    if key in {"plan_id", "execute", "replace_version", "expect_version"}:
         prop["pattern"] = "^[0-9a-f]{32}$"
     if key == "text":
         prop.update(minLength=1, maxLength=4096, pattern=r"\S")
@@ -524,6 +524,8 @@ def schema(root, name):
         from ..operations.rich_send import describe
         describe(inputs)
     if name in WRITES:
+        if "expect_version" in props and "reply_to_message_id" in props:
+            inputs["dependentRequired"] = {"expect_version": ["reply_to_message_id"]}
         inputs["allOf"] = [_either("dry_run", "execute")]
         if name in ("send", "save-draft", "schedule"):
             inputs["allOf"].append(_either("text", "text_stdin"))
@@ -533,6 +535,9 @@ def schema(root, name):
                                        "max_tokens": ["view"], "tokenizer": ["max_tokens"]}
         inputs["not"] = {"required": ["scheduled"], "properties": {"scheduled": {"const": True}},
                          "anyOf": [{"required": ["cursor"]}, {"required": ["refs"], "properties": {"refs": {"const": True}}}]}
+        inputs["if"] = {"required": ["with_version"], "properties": {"with_version": {"const": True}}}
+        inputs["then"] = {"not": {"anyOf": [{"required": ["fields"]},
+                                             {"required": ["scheduled"], "properties": {"scheduled": {"const": True}}}]}}
         extra["fields"] = {view: sorted(fields) for view, fields in VIEWS.items()}
     output = spec.output if spec else RESULTS[name]
     caveat = NOTES.get(name, "")

@@ -586,7 +586,8 @@ def emoji_message(client, item):
     obj = r.MessageReactions(results=counts, min=Path("partial-choices").exists())
     item._raw = SimpleNamespace(reactions=TLObject.read(BytesIO(obj.write())))
     if Path("bot-menu").exists():
-        buttons = [r.KeyboardButtonCallback(text=label, data=b"PRIVATE_CALLBACK",
+        payload = b"PRIVATE_OTHER_CALLBACK" if Path("swap-callback").exists() else b"PRIVATE_CALLBACK"
+        buttons = [r.KeyboardButtonCallback(text=label, data=payload,
                                            style=r.KeyboardButtonStyle(icon=9007199254740993 + n))
                    for n, label in enumerate(("سلام", "خرید", "برگشت"))]
         markup = r.ReplyInlineMarkup(rows=[r.KeyboardButtonRow(buttons=buttons)])
@@ -1360,6 +1361,12 @@ class OfflineClient:
                 item.sticker = await types.Sticker._parse(self, doc, {type(a): a for a in doc.attributes})
         if message_ids == 62:
             emoji_message(self, item)
+        if Path("guard-race").exists() and message_ids in (42, 62):
+            self.guard_reads = getattr(self, "guard_reads", 0) + 1
+            if self.guard_reads > 1:
+                if Path("guard-flood").exists():
+                    raise type("FloodPremiumWait", (Exception,), {"value": 45})()
+                item.caption = "PRIVATE_LATE_EDIT"
         if message_ids == 54:
             item.has_protected_content = True
         if message_ids == 57:

@@ -250,6 +250,17 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(limits.cost("agent_write", args), 10)
         self.assertEqual(limits.review_reads(args), 5)
 
+    def test_guarded_read_and_claim_cost(self):
+        self.assertEqual(limits.cost("inspect", {"with_version": True}), 3)
+        self.assertEqual(limits.cost("history", {"with_version": True, "limit": 101}), 3)
+        self.assertEqual(limits.page_correction("history", {"with_version": True, "limit": 101}, 2), {"limit": 100})
+        self.assertEqual(limits.page_correction("history", {"with_version": True, "limit": 101}, 1), {})
+        self.assertEqual(limits.cost("context", dict(with_version=True, focus="auto")), 6)
+        self.assertEqual(limits.cost("context", dict(with_version=True, focus="auto", link="m1:202:73:42")), 6)
+        args = dict(operation="send", expect_version="a"*32, reply_to_message_id=42)
+        self.assertEqual(limits.cost("agent_write", args), 3)
+        self.assertEqual(limits.review_reads(dict(args, execute="b"*32)), 5)
+
     def test_link_cost(self):
         link = "t.me/channel/66?comment=43"
         self.assertEqual(limits.cost("resolve", {"link": "t.me/channel/66"}), 2)

@@ -81,6 +81,28 @@ async def verified_peer(app, effect):
 
 
 async def prepare(cfg, app, name, args):
+    if "expect_version" not in args:
+        return await _prepare(cfg, app, name, args)
+    import re
+    from .views import target_version
+    expected = args["expect_version"]
+    react = args["operation"] == "react"
+    if (not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{32}", expected)
+            or (not react and (args["operation"] not in {"send", "upload", "send_media", "send_album", "send_rich"}
+                               or args.get("reply_to_message_id") is None))
+            or (react and args.get("reply_to_message_id") is not None)):
+        raise invalid()
+    effect, content = await _prepare(cfg, app, name, args)
+    mid = int(effect["message_id"]) if react else effect["reply_to"]
+    context = effect["target_context" if react else "reply_context"]
+    if target_version(int(effect["sender_id"]), int(effect["chat_id"]), mid, context) != expected:
+        raise HarnessError("TARGET_CHANGED", "The message no longer matches the original read.",
+                           "Stop. Read the exact target again and reconsider before making a new plan.")
+    effect["expect_version"] = expected
+    return effect, content
+
+
+async def _prepare(cfg, app, name, args):
     operation = args["operation"]
     if operation == "manage_folder":
         from ..operations import folders

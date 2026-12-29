@@ -86,6 +86,9 @@ async def inspect_message(app, command, args, account):
     chat, msg, owner = await target(app, args, identify=True)
     data = project(msg, fields_for(view, None))
     data["ref"] = format_ref(owner, chat.id, msg.id, topic(msg))
+    if args.get("with_version"):
+        from .views import observed_version
+        data["target_version"] = observed_version(msg, owner)
     meta = {"view": view, "chat": peer(chat)}
     if "sender_id" in data:
         meta["senders"] = {data["sender_id"]: sender(msg)}

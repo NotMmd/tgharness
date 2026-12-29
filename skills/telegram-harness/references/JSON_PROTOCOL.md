@@ -297,6 +297,12 @@ A `verified` receipt with `verification: native_rich_blocks` requires an identif
 - Local rows always include `match`. For server results request `--explain`. `match.kind` is `literal` or `normalized` with a `field` such as `caption`. Only comparison keys fold case, map Arabic ي/ك to Persian ی/ک and drop ZWNJ. No offsets are inferred. `telegram` means no visible substring was verified; an optional `filter` names a requested Telegram filter, not a textual match.
 - `--refs` adds `ref` and binds continuation to the selected identity. A token cut keeps whole rows and metadata only for returned chats and senders. Continue with `meta.next_cursor` and the same scope; changing the token ceiling is allowed. A changed ordered prefix or filters can invalidate the cursor. Restart and deduplicate by `(chat_id, id)` within that account.
 
+## Observed message version
+
+`with_version: true` returns an opaque `target_version` (32 lowercase hex characters) on `inspect`, `reactions`, `context`'s `data.target` and individual projected `history` rows (no `fields` or scheduled history). A partial message can lack a usable version (`version_unavailable` on history); stop rather than guessing. The version covers the account, chat, message and reviewed content, including hidden button changes, not reaction counts, sibling messages or authorization.
+
+For `react` or a supported reply, supply the same `expect_version` on both preview and execution. A mismatch at preview returns `TARGET_CHANGED` without a plan. Guarded approval checks online after confirmation. A stale target can invalidate the plan; a failed final read after claim consumes it without submission (`not_applied`, `TARGET_CHANGED` or `TARGET_UNAVAILABLE`). Respect `meta.telegram_wait_seconds` when present. Check the receipt; never automatically resubmit. Telegram does not provide an atomic compare-and-send.
+
 ## Focused context
 
 `context --focus MODE` / `tg_context` with `focus` reports `meta.focus`. The target includes any embedded quote and attachment metadata even in brief. `before` and `after` are empty, `sequence_ids` is absent, and `parents` holds at most one same-chat, same-topic direct reply. `album` and `topic` appear only for selected, applicable relations. A parent also in the album is rendered once; join using `album.message_ids`. A missing relation is not an error. For an inaccessible relation check `unavailable`, not just the empty array. An album read checks at most 19 IDs including the anchor; this is not proof of completeness. `view` controls projection independently.

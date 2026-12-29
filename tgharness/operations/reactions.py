@@ -67,6 +67,9 @@ async def inspect_reactions(app, command, args, account):
     me = await app.get_me()
     data = dict(reference(chat.id, msg.id), counts=counts, mine=mine, custom_emoji=emoji.occurrences(msg),
                 protected=restricted, policy=await policy(app, chat.id, me))
+    if args.get("with_version"):
+        from ..core.views import observed_version
+        data["target_version"] = observed_version(msg, me.id)
     if selected is not None:
         from .gallery import recall
         data["recall"] = await recall(app, account, me.id, selected, data["custom_emoji"])

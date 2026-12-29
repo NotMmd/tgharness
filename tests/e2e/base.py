@@ -54,7 +54,7 @@ class OfflineCase(unittest.TestCase):
         self.assertIs(response["ok"], code == 0)
         return response
 
-    def approve(self, key):
+    def approve(self, key, *, code=0):
         """Exercise the real local prompt on a private PTY for a synthetic action."""
         import os
         import pty
@@ -69,7 +69,7 @@ class OfflineCase(unittest.TestCase):
                         display += os.read(master, 8192)
                     self.assertIn(b'"sender_id"', display)
                     os.write(master, (key[-8:] + "\n").encode())
-                    self.assertEqual(process.wait(timeout=TIMEOUT), 0)
+                    self.assertEqual(process.wait(timeout=TIMEOUT), code)
                 finally:
                     if process.poll() is None:
                         process.kill()

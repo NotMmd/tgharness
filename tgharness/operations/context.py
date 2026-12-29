@@ -197,7 +197,8 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
                 unavailable("topic", exc)
 
 
-async def message_context(app, link, parents=None, around=None, view="brief", *, allowed=None, bundle=False, focus=None):
+async def message_context(app, link, parents=None, around=None, view="brief", *, allowed=None, bundle=False,
+                          focus=None, with_version=False):
     if focus is not None:
         if (focus not in ("auto", "quote", "reply", "album", "topic") or bundle
                 or parents is not None or around is not None):
@@ -213,9 +214,10 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
     fields = fields_for(view, None)
     if focus and isinstance(link, str) and link.startswith("m1:"):
         from ..core.refs import target as resolve_ref
-        chat, target, _ = await resolve_ref(app, {"ref": link, "_allowed": allowed})
+        chat, target, owner = await resolve_ref(app, {"ref": link, "_allowed": allowed})
     else:
         chat, target = await linked_message(app, link, allowed=allowed)
+        owner = (await app.get_me()).id if with_version else None
     chat_id = target.chat.id
     people, missing = {}, []
     seen = set()
@@ -237,6 +239,9 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
 
     data = {"chat": peer(chat), "target": render(target), "parents": [], "before": [], "after": [],
             "senders": people, "unavailable": missing}
+    if with_version:
+        from ..core.views import observed_version
+        data["target"]["target_version"] = observed_version(target, owner)
     current, stop = target, False
     known = {}
     for _ in range(parents):

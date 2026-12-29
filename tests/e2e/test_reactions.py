@@ -43,6 +43,22 @@ class ReactionTests(OfflineCase):
         self.assertFalse((self.home / "streams").exists())
         self.assertFalse((self.home / "emoji-lookups").exists())
 
+    def test_guarded_reaction_catches_invisible_callback_swap(self):
+        self.start_server()
+        (self.home / "bot-menu").touch()
+        args = (*ACC, "--view", "detail", "inspect", "@example", "62", "--with-version")
+        old = self.invoke(*args)["data"]
+        version = old.pop("target_version")
+        (self.home / "swap-callback").touch()
+        new = self.invoke(*args)["data"]
+        self.assertNotEqual(version, new.pop("target_version"))
+        self.assertEqual(old, new)
+        self.assertNotIn("PRIVATE_", str(new))
+        out = self.invoke(*ACC, "react", "@example", "62", "set", "🔥", "--expect-version", version,
+                          "--dry-run", code=1)
+        self.assertEqual(out["error"]["code"], "TARGET_CHANGED")
+        self.assertFalse((self.home / "writes").exists())
+
     def test_quality_changed_reaction_target(self):
         self.start_server()
         args = (*ACC, "react", "@example", "62", "set", "🔥")

@@ -58,6 +58,20 @@ async def submit(app, effect, content):
                                   **options)
 
 
+async def _final_target_check(app, effect):
+    from ..operations.context import _fetch
+    from .views import observed_version
+    mid = int(effect.get("message_id") or effect["reply_to"])
+    msg = await _fetch(app, int(effect["chat_id"]), mid)
+    changed = observed_version(msg, int(effect["sender_id"])) != effect["expect_version"]
+    if effect["operation"] == "react":
+        from ..operations.reactions import state
+        changed = changed or state(msg)[1] != effect["before"]
+    if changed:
+        raise HarnessError("TARGET_CHANGED", "Target changed before submission. No write attempted.",
+                           "Read the message again and reconsider the action.")
+
+
 async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
@@ -69,6 +83,27 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
 
     sent = None
     review.claim(cfg, key, effect, before_claim=check_destination)
+    if "expect_version" in effect:
+        try:
+            await _final_target_check(app, effect)
+        except Exception as exc:
+            # The claim is consumed, but no upload or submission has started.
+            data["status"] = "not_applied"
+            result = error_envelope(exc, request_id=rid, operation=effect["operation"])
+            if result["error"]["code"] != "TARGET_CHANGED":
+                wait = result["error"].get("retry_after")
+                result = error_envelope(HarnessError("TARGET_UNAVAILABLE", "Final check failed. No write attempted.",
+                                                      "Check the receipt and read the original message again."),
+                                        request_id=rid, operation=effect["operation"])
+                if wait:
+                    result["meta"]["telegram_wait_seconds"] = wait
+            try:
+                review.finish(cfg, key, data)
+            except Exception:
+                data["receipt_saved"] = False
+            result["meta"].update(meta)
+            result["data"] = data
+            return result
     try:
         if effect["operation"] == "manage_folder":
             from ..operations import folders

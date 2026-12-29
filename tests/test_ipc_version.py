@@ -127,6 +127,18 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
                         self.assertEqual(received[-1], "scoped.inbox.v1." + op)
 
+                    guarded = {"with_version": True, "view": "auto"}
+                    batch = {"requests": [{"op": "identity"}, {"op": "context", "args": dict(guarded, focus="reply")}]}
+                    for op, args in [("inspect", guarded), ("history", guarded), ("mcp_read", {"op": "reactions", "inputs": guarded}),
+                                     ("batch", batch), ("mcp_batch", batch),
+                                     ("agent_write", {"operation": "react", "expect_version": "a" * 32}),
+                                     ("agent_write", {"operation": "send_media", "expect_version": "a" * 32})]:
+                        with self.assertRaises(HarnessError) as err:
+                            with patch("tgharness.core.ipc._account_binding", return_value="synthetic"):
+                                await send_ipc_command(op, args, request_id="pin", account_names=["work"])
+                        self.assertEqual(err.exception.code, "DAEMON_OUTDATED")
+                        self.assertEqual(received[-1], "scoped.guard.v1." + op)
+
                     opts = {"focus": "auto", "view": "auto"}
                     batch = {"requests": [{"op": "identity"}, {"op": "context", "args": opts}]}
                     for op, args in [("context", opts), ("mcp_read", {"op": "context", "inputs": opts}),

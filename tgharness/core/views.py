@@ -222,6 +222,19 @@ def menu_digest(msg, row):
     return digest(row["buttons"]) if row.get("buttons") else None
 
 
+def target_version(owner, chat, mid, context):
+    """A consistency check, not authority to address this peer or write to it."""
+    from .checkpoints import digest
+    if (type(owner) is not int or not 0 < owner < 2**63 or type(chat) is not int or not 0 < abs(chat) < 2**63
+            or type(mid) is not int or not 0 < mid < 2**31):
+        raise HarnessError("TARGET_MISMATCH", "Cannot bind the target.", "Verify the account and message.")
+    return digest("observed-v1", owner, chat, mid, context)
+
+
+def observed_version(msg, owner):
+    return target_version(owner, msg.chat.id, msg.id, review_context(msg))
+
+
 def review_context(msg):
     """Pin the observed target, not expiring handles, peer names or reaction counts."""
     from .checkpoints import digest

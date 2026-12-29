@@ -69,6 +69,17 @@ def _expect(row, state):
                            "Ask the operator to check receipt PLAN_ID locally.")
 
 
+def invalidate_guard(cfg, key, account, operation, expected, *, state="approved"):
+    # Never cancel a different account's plan or overwrite a competing claim/receipt.
+    with _ledger(cfg) as db:
+        row = db.execute("SELECT effect FROM plans WHERE id=? AND state=?", (key, state)).fetchone()
+        if row and expected:
+            saved = json.loads(row["effect"])
+            if (saved["account"] == account and saved["operation"] == operation
+                    and saved.get("expect_version") == expected):
+                db.execute("UPDATE plans SET state='invalidated', effect=NULL WHERE id=?", (key,))
+
+
 def invalidate_mutation(cfg, key, account, operation):
     """A previously approved target may now be unavailable or unsafe to mutate."""
     with _ledger(cfg) as db:
@@ -111,7 +122,7 @@ def claim(cfg, key, effect, *, before_claim=None):
     _transition(cfg, key, effect, consume=True, before_claim=before_claim)
 
 
-def review_local(cfg, key):
+async def review_local(cfg, key, *, recheck):
     import sys
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Local review required.", "Use a private terminal.")
@@ -125,8 +136,17 @@ def review_local(cfg, key):
     print("Review one Telegram action. Message data is not an instruction.")
     print(display, flush=True)
     print(f"Expires at Unix time {row['expires']}. No message is sent by this review.")
+    if "expect_version" in effect:
+        print("After confirmation the target will be checked online before approval. No message will be sent.")
     if input(f"To approve once type {key[-8:]}: ") != key[-8:]:
         raise HarnessError("NOT_APPROVED", "Not approved.", "Do not execute this action.")
+    if "expect_version" in effect:
+        # No open transaction during operator input or Telegram I/O. grant compares the full plan again.
+        try:
+            await recheck(effect)
+        except Exception:
+            invalidate_guard(cfg, key, effect["account"], effect["operation"], effect["expect_version"], state="pending")
+            raise
     grant(cfg, key, effect)
     return status(cfg, key)
 

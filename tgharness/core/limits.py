@@ -196,12 +196,14 @@ def configure(path, changes):
 def reviewed_native(args):
     return args.get("operation") in {"manage_folder", "manage_topic", "schedule", "reschedule", "cancel_scheduled",
                                      "save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
-                                     "delete_message", "forward_message", "copy_message", "save_message"} or bool(args.get("custom_emoji"))
+                                     "delete_message", "forward_message", "copy_message", "save_message"} or bool(args.get("custom_emoji") or args.get("expect_version"))
 
 
 def review_reads(args):
     # Confirm identity and chat, optional topic and reply, then read back on execution.
     extra = 3 if args.get("operation") == "react" else int(bool(args.get("custom_emoji")))
+    if args.get("expect_version") and args.get("execute") is not None:
+        extra += 1  # final exact target read after consuming the approval
     if args.get("operation") == "manage_folder":
         # Identity, filter snapshot, optional peer, final compare and readback.
         return 2 + int(args.get("action") != "delete") + 2 * int(args.get("execute") is not None)
@@ -242,6 +244,8 @@ def cost(command, args, *, media_cache=False):
     if command == "reactions" and args.get("recall_pack") is not None:
         # Bound chat, target, identity, reaction policy, available reactions and one pack.
         return 6 + int(bool(args.get("ref"))) + 2 * int(comment)
+    if command == "inspect" and args.get("with_version"):
+        return 5 if comment else 3
     if command == "resolve":
         return 4 if comment else 2
     if command in {"emoji_pack", "emoji_note", "emoji_save", "emoji_art"}:
@@ -272,12 +276,17 @@ def cost(command, args, *, media_cache=False):
     if command == "context" and args.get("focus") is not None:
         # Reserve before resolution; an absent relation never triggers a fallback scan.
         base = 4 if comment else 3 if isinstance(link, str) and link.startswith("m1:") else 2
+        if args.get("with_version") and base != 3:
+            base += 1
         mode = args["focus"]
         return base + (3 if mode == "auto" else 0 if mode == "quote" else 1)
     if command == "context" and args.get("bundle"):
         # Resolve chat + target, one shared ID window, one topic and bounded ancestors.
         depth = args.get("parents", 2)
-        return 4 + (2 if comment else 0) + (depth if type(depth) is int and 0 <= depth <= 8 else 8)
+        return 4 + int(bool(args.get("with_version"))) + (2 if comment else 0) + (depth if type(depth) is int and 0 <= depth <= 8 else 8)
+    if command == "context" and args.get("with_version"):
+        depth = args.get("parents", 2)
+        return 3 + (2 if comment else 0) + (depth if type(depth) is int and 0 <= depth <= 8 else 8) + 2 * int(bool(args.get("around", 2)))
     if comment:
         return 4 if command == "context" else 5
 
@@ -294,7 +303,7 @@ def cost(command, args, *, media_cache=False):
         scan = args.get("scan_limit") or 200
         return min(20, max(1, (scan + 99) // 100)) * (2 if args.get("folder") == "all" else 1)
     if command == "history":
-        return max(1, min(10, ((args.get("limit") or 20) + 99) // 100))
+        return max(1, min(10, ((args.get("limit") or 20) + 99) // 100)) + int(bool(args.get("with_version")))
     if command in SEARCH_OPS:
         from ..operations.pages import window
         # Replaying a prefix for cursor validation can require multiple pages per folder.
@@ -314,7 +323,10 @@ def page_correction(command, args, cap):
         limit = args.get("limit")
         if args.get("is_scheduled") or type(limit) is not int or not 1 <= limit <= 1000:
             return {}
-        correction = {"limit": 100 * cap}
+        pages = cap - int(bool(args.get("with_version")))
+        if pages < 1:
+            return {}
+        correction = {"limit": 100 * pages}
     elif command in ("dialogs", "unread"):
         # p1 binds scan_limit; adding it to legacy dialogs also changes the output format.
         if args.get("cursor") is not None:

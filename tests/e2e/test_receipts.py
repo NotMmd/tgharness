@@ -30,6 +30,114 @@ class ReceiptTests(OfflineCase):
             self.assertEqual(self.invoke(*args, code=1)["error"]["code"], "READ_ONLY")
         self.assertFalse((self.home / "writes").exists())
 
+    def test_guarded_preview_pins_the_read_not_just_the_plan(self):
+        a = ("--agent", "--account", "work")
+        original = self.invoke("--direct", *a, "inspect", "@example", "47", "--with-version")["data"]
+        v = original["target_version"]
+        self.assertRegex(v, "^[0-9a-f]{32}$")
+        self.start_server()
+        second = self.invoke(*a, "--view", "auto", "inspect", original["ref"], "--with-version")["data"]
+        self.assertEqual(v, second["target_version"])
+        self.assertNotIn("target_version", self.invoke(*a, "inspect", original["ref"])["data"])
+        cmd = (*a, "send", "@example", "سلام", "--topic", "7", "--expect-version", v, "--dry-run")
+        self.assertEqual(self.invoke(*cmd, code=1)["error"]["code"], "INVALID_ARGUMENT")
+        ok = self.invoke(*cmd, "--reply-to", "47")["data"]
+        self.assertEqual(ok["effect"]["expect_version"], v)
+        self.assertNotIn(original["caption"], str(ok))
+        (self.home / "edited").touch()
+        for mid in ("47", "42"):
+            failed = self.invoke(*cmd, "--reply-to", mid, code=1)
+            self.assertEqual(failed["error"]["code"], "TARGET_CHANGED")
+            self.assertNotIn("PRIVATE_EDIT", str(failed))
+            self.assertNotIn("plan_id", str(failed))
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_guarded_approval_rechecks_after_operator_input(self):
+        self.start_server()
+        trace = self.home / "trace-context"
+        trace.touch()
+        v = self.invoke("--account", "work", "inspect", "@example", "47", "--with-version")["data"]["target_version"]
+        cmd = (*("47" if x == "42" else x for x in self.send), "--expect-version", v)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        (self.home / "edited").touch()
+        self.approve(key, code=1)
+        self.assertEqual(trace.read_text().splitlines(), ["47", "topic:7", "47", "47"])
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "invalidated")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_guarded_execution_invalidates_even_if_content_is_restored(self):
+        self.start_server()
+        v = self.invoke("--account", "work", "inspect", "@example", "47", "--with-version")["data"]["target_version"]
+        cmd = (*("47" if x == "42" else x for x in self.send), "--expect-version", v)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        (self.home / "edited").touch()
+        self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "TARGET_CHANGED")
+        (self.home / "edited").unlink()
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "invalidated")
+        self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "SCOPE_CHANGED")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_guarded_last_check_after_claim_prevents_a_late_reply(self):
+        self.start_server()
+        v = self.invoke("--account", "work", "inspect", "@example", "42", "--with-version")["data"]["target_version"]
+        cmd = (*self.send, "--expect-version", v)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        (self.home / "guard-race").touch()
+        result = self.invoke(*cmd, "--execute", key, code=1)
+        self.assertEqual(result["error"]["code"], "TARGET_CHANGED")
+        self.assertNotIn("PRIVATE_LATE_EDIT", str(result))
+        receipt = self.invoke("receipt", key)["data"]
+        self.assertEqual(receipt["status"], "not_applied")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_guarded_final_read_failure_records_no_write_and_wait(self):
+        self.start_server()
+        version = self.invoke("--account", "work", "inspect", "@example", "42", "--with-version")["data"]["target_version"]
+        cmd = (*self.send, "--expect-version", version)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        (self.home / "guard-race").touch()
+        (self.home / "guard-flood").touch()
+        result = self.invoke(*cmd, "--execute", key, code=1)
+        self.assertEqual(result["error"]["code"], "TARGET_UNAVAILABLE")
+        self.assertEqual(result["meta"]["telegram_wait_seconds"], 45)
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "not_applied")
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_guarded_success_cannot_drop_the_guard_or_reuse_approval(self):
+        self.start_server()
+        v = self.invoke("--account", "work", "inspect", "@example", "42", "--with-version")["data"]["target_version"]
+        cmd = (*self.send, "--expect-version", v)
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
+        self.assertEqual(self.invoke(*self.send, "--execute", key, code=1)["error"]["code"], "SCOPE_CHANGED")
+        trace = self.home / "trace-context"
+        trace.touch()
+        self.assertEqual(self.invoke(*cmd, "--execute", key)["data"]["status"], "verified")
+        self.assertEqual(trace.read_text().splitlines(), ["topic:7", "42", "42", "101"])
+        self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "ALREADY_CLAIMED")
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
+    def test_guarded_history_and_focus_match_exact_inspection(self):
+        self.start_server()
+        a = ("--agent", "--account", "work", "--view", "auto")
+        page = self.invoke(*a, "history", "@example", "--limit", "5", "--with-version")["data"]
+        row = next(r for r in page if r["id"] == "47")
+        v = row["target_version"]
+        self.assertNotEqual(v, next(r["target_version"] for r in page if r["id"] == "48"))
+        for link in ("t.me/example/7/47", "m1:202:-1001234567890:47:7"):
+            ctx = self.invoke(*a, "context", link, "--focus", "quote", "--with-version")["data"]
+            self.assertEqual(ctx["target"]["target_version"], v)
+        self.assertEqual(self.invoke(*a, "inspect", "@example", "47", "--with-version")["data"]["target_version"], v)
+        for selector in (("--account", "home"), ("--account", "work")):
+            other = self.invoke(*selector, "inspect", "@example", "47", "--with-version")["data"]["target_version"]
+            self.assertEqual(other == v, selector[-1] == "work")
+        bad = self.invoke(*a, "history", "@example", "--with-version", "--scheduled", code=1)
+        self.assertEqual(bad["error"]["code"], "INVALID_ARGUMENT")
+        self.assertFalse((self.home / "writes").exists())
+
     def test_quality_changed_parent_blocks_reply(self):
         self.start_server()
         cmd = tuple("47" if x == "42" else x for x in self.send)

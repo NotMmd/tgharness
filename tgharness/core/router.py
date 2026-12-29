@@ -144,6 +144,8 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 try:
                     effect, content = await policy.prepare(pool.config, app, account, args)
                 except HarnessError:
+                    if writing and args.get("expect_version"):
+                        review.invalidate_guard(pool.config, args["execute"], account, args["operation"], args["expect_version"])
                     if writing and args.get("operation") in review.MUTATIONS:
                         review.invalidate_mutation(pool.config, args["execute"], account, args["operation"])
                     raise

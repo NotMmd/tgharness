@@ -298,6 +298,8 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--fields", help="Comma-separated view fields. For message bodies use id,text,caption; "
                          "text alone excludes media captions. Omit for all fields in the view.")
     history.add_argument("--max-bytes", type=int, help="compact UTF-8 data budget for a projected page")
+    for reader in (history, context):
+        reader.add_argument("--with-version", action="store_true", help="include target_version for a reviewed reply or reaction")
     history.add_argument("--refs", action="store_true", help="include portable m1 message references (not scheduled)")
     history.add_argument("--max-tokens", type=int, help="compact response tokens incl. metadata (one account; CLI requires --view)")
     history.add_argument("--tokenizer", choices=("o200k_base", "cl100k_base"),
@@ -422,6 +424,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
                    poll, close_poll, save, clear, schedule, move, cancel, bookmark, manage, folder):
+        if action in (send, media, upload, rich, send_album, react):
+            action.add_argument("--expect-version", help="target_version from the initial read; repeat on execution")
         if action not in (bookmark, folder):
             action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
@@ -483,6 +487,10 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if raw.get("expect_version") is None:
+        raw.pop("expect_version", None)
+    if not raw.get("with_version"):
+        raw.pop("with_version", None)
     if command == "watch":
         for key in ("consumer", "cursor"):
             if raw.get(key) is None:
@@ -522,7 +530,7 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
             raw.setdefault("view", "brief")
     if command == "history":
         raw["is_scheduled"] = raw.pop("scheduled")
-        if raw.get("refs"):
+        if raw.get("refs") or raw.get("with_version"):
             raw.setdefault("view", "brief")
     return command.replace("-", "_"), raw
 
@@ -593,7 +601,7 @@ async def _dispatch_with_transport(
     response = None
     if namespace.no_rate_limit:
         args = dict(args, _skip_local_limit=True)
-    if (command in {"agent_write", "wait", "watch"} or namespace.agent) and socket_info(config.ipc_socket)["state"] == "unsafe":
+    if (command in {"agent_write", "wait", "watch"} or namespace.agent or args.get("with_version")) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
@@ -847,7 +855,19 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         if namespace.command == "approve":
             if namespace.agent or not tty:
                 raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Operator review required.", "Use a private terminal.")
-            data = review.review_local(config, namespace.plan_id)
+            async def recheck(effect):
+                mid = effect.get("message_id") or effect["reply_to"]
+                args = dict(chat_id=int(effect["chat_id"]), message_id=int(mid), with_version=True)
+                result = await _dispatch_with_transport("inspect", args, namespace=namespace,
+                                                        account_names=[effect["account"]])
+                if not result.get("ok"):
+                    error = result["error"]
+                    raise HarnessError(error["code"], "Could not verify the reviewed message. Approval refused.",
+                                       "Check the original account and any cooldown before a fresh review.")
+                if result["data"].get("target_version") != effect["expect_version"]:
+                    raise HarnessError("TARGET_CHANGED", "Message changed. Approval refused.",
+                                       "Read the exact target again before any new decision.")
+            data = await review.review_local(config, namespace.plan_id, recheck=recheck)
         else:
             data = review.status(config, namespace.plan_id)
         print(dumps(envelope(data, request_id=namespace.request_id,
@@ -994,6 +1014,8 @@ def main() -> None:
         if not text.strip() or len(text) > 4096:
             parser.error("argument --text-stdin: expected 1 to 4096 non-blank characters")
         namespace.text = text
+    if getattr(namespace, "expect_version", None) is not None and not (namespace.dry_run or namespace.execute):
+        parser.error("--expect-version requires --dry-run or --execute")
     if getattr(namespace, "custom_emoji", False) and not (namespace.dry_run or namespace.execute):
         parser.error("--custom-emoji requires --dry-run or --execute")
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))

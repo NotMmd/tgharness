@@ -59,7 +59,9 @@ async def history_page(app, args, account):
     if not 2 <= budget <= 1024 * 1024:
         raise HarnessError("INVALID_ARGUMENT", "Invalid data budget.", "Use --max-bytes 262144.")
     owner = None
-    if args.get("refs"):
+    if args.get("with_version") and args.get("fields") is not None:
+        raise HarnessError("INVALID_ARGUMENT", "Message versions require a full view.", "Omit --fields.")
+    if args.get("refs") or args.get("with_version"):
         if scheduled or not view:
             raise HarnessError("INVALID_ARGUMENT", "References require projected, non-scheduled history.",
                                "Use --view brief and omit --scheduled.")
@@ -85,10 +87,19 @@ async def history_page(app, args, account):
             break
         if fields is not None:
             row = project(msg, fields)
-            if owner is not None:
+            if owner is not None or args.get("with_version"):
                 if (isinstance(chat, int) and msg.chat.id != chat) or (rows and str(msg.chat.id) != meta["chat"]["id"]):
                     raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
-                row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
+                if args.get("refs"):
+                    row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
+                if args.get("with_version"):
+                    from .views import observed_version
+                    try:
+                        row["target_version"] = observed_version(msg, owner)
+                    except HarnessError as exc:
+                        if exc.code != "UNSUPPORTED_MESSAGE":
+                            raise
+                        row["version_unavailable"] = exc.code
             used += len(json.dumps(row, ensure_ascii=False, separators=(",", ":")).encode()) + bool(rows)
             if used > budget:
                 if not rows:

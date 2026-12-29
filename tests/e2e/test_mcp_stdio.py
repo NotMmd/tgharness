@@ -744,6 +744,26 @@ class Wire(OfflineCase):
             self.assertNotIn(hidden, str(reply))
         self.assertFalse((self.home / "writes").exists())
 
+    def test_guarded_mcp_reaction_checks_menu_and_success(self):
+        self.configure()
+        self.invoke("--account", "work", "limits-set", "--burst", "12", "--read", "100")
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "reviewed", "--tools", "tg_inspect,tg_reactions,tg_react,tg_receipt")
+        target = dict(account="work", chat_id=CHAT, message_id=62)
+        v = self.tool("reactions", **target, with_version=True)["data"]["target_version"]
+        args = dict(target, mode="set", reaction="🔥", expect_version=v)
+        (self.home / "bot-menu").touch()
+        self.assertEqual(self.tool("react", **args)["error"]["code"], "TARGET_CHANGED")
+        fresh = self.tool("inspect", **target, with_version=True)["data"]
+        self.assertNotEqual(fresh["target_version"], v)
+        self.assertNotIn("PRIVATE_CALLBACK", str(fresh))
+        args["expect_version"] = fresh["target_version"]
+        key = self.tool("react", **args)["data"]["plan_id"]
+        self.assertFalse((self.home / "writes").exists())
+        self.approve(key)
+        self.assertEqual(self.tool("react", **args, execute=key)["data"]["status"], "verified")
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
     def test_focus_native_ref_and_scoped_mcp_batch(self):
         self.configure()
         self.invoke("--account", "work", "limits-set", "--read", "90", "--burst", "12")

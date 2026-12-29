@@ -19,6 +19,19 @@ class Discovery(unittest.TestCase):
         self.assertTrue(any(e["input"].get("focus") == "auto" for e in examples(self.root, "context")))
 
 
+    def test_guarded_history_contract(self):
+        inputs = schema(self.root, "history")["input_schema"]
+        self.assertIn("with_version", inputs["properties"])
+        self.assertEqual(inputs["if"]["required"], ["with_version"])
+        self.assertEqual([x["required"] for x in inputs["then"]["not"]["anyOf"]], [["fields"], ["scheduled"]])
+
+    def test_guarded_write_contract(self):
+        for key in ("send", "send-rich", "send-album", "send-media", "upload", "react"):
+            guards = schema(self.root, key)["input_schema"]
+            self.assertEqual(guards["properties"]["expect_version"]["pattern"], "^[0-9a-f]{32}$")
+            if key != "react":
+                self.assertEqual(guards["dependentRequired"]["expect_version"], ["reply_to_message_id"])
+
     def test_canonical_examples_round_trip(self):
         names = catalog()
         for name, spec in OPERATIONS.items():

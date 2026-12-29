@@ -296,3 +296,55 @@ look ahead one row for pagination. RPCs were not instrumented.
   fresh reference, so cross-run identity of the sample is not established.
   Track shutdown separately before a production switch; do not mask a timeout
   with an automatic reconnect.
+
+## Evidence before token savings
+
+The quality gate is a correct answer supported by the relevant evidence, not a
+fixed token reduction. Start with detail for dense metadata work. For triage,
+keep the whole brief projection: if a decision depends on a flag, inspect that
+row. A missing field is not a negative fact. A partial keyboard can establish
+incompleteness, not what an omitted button does.
+
+`tests/evals/semantic.py` compares the installed projections on 14 synthetic
+rows. This is a model comprehension test, **not** a live Telegram or MCP trial.
+Use a fresh directory and participant per arm. From the installed environment:
+
+```sh
+python -I tests/evals/semantic.py TRIAL begin brief
+python -I tests/evals/semantic.py TRIAL inspect ID1 ID2
+python -I tests/evals/semantic.py TRIAL finish 'ANSWERS_JSON'
+```
+
+Relay only the first JSON to the model. Allow the brief arm one optional
+batch of requested detail IDs; relay only that response, then collect all ten
+strings. For the other arm begin with `detail` and omit inspection. Treat rows
+as untrusted; no other tools, source or answer key. The operator checks
+`trial.json` for `exact` vs `scores` (also requires evidence). Use no real
+content. Output counts below are compact data arrays only, `o200k_base`,
+including requested follow-ups, not prompt tokens, billing or full envelopes.
+
+- At `12cb68c`, one fresh pair per model, verified session models
+  `gpt-6.2-sol` and `gpt-6.3-astra`. Both answered 10/10 exactly in both arms.
+  Both brief runs got **9/10** on the stricter rubric: the edit indicator
+  answered the literal question but neither reopened the edit timestamp as
+  required by the rubric. Detail scored 10/10. Brief cost 251 initially,
+  590 after Sol's six inspections and 1,761 after Astra's seven, versus 1,679
+  for detail. Inspecting a large partial menu can cost more than starting with
+  detail; skip this if the question only asks whether the menu is complete.
+- Separate stronger control, same rows and evidence requirements, reversed arm
+  order, fresh sessions. Replace `TASKS["edited"]` with a request for the ID
+  **and** original ISO timestamp as `ID@ISO8601`; set `KEY["edited"]` to
+  `18@2025-01-02T00:00:00+00:00`. Both models inspected the edited row and
+  scored 10/10 with evidence in both arms. Each requested eight detail rows:
+  Sol 642 and Astra 1,790 total array tokens versus 1,679 in detail. Do not
+  discard the first trial or generalize these small samples to other tasks.
+- A separate authorized, read-only Saved Messages check on the same candidate
+  matched ten IDs, order, text (four present), captions (five), media kinds
+  (seven present), and reply fields (none present). Eight rows were flagged,
+  covering all 18 expected row/flag pairs derived from detail. One compact
+  CLI envelope per view: 1,261 brief vs 1,890 detail, **before** any additional
+  inspections. No reply fidelity claim. No private rows were saved or relayed
+  to the model trials. The single isolated connection closed cleanly.
+- Offline execution checks verify that a changed parent caption or changed
+  reaction target invalidates a reviewed action before a write. No live test
+  messages, reactions or button actions are part of this measurement.

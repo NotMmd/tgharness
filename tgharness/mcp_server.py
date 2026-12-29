@@ -124,7 +124,8 @@ def scope_hints(tools):
         props = tool.input_schema["properties"]
         if "chat_id" in props and not {"tg_dialogs", "tg_resolve"} <= tools.keys():
             field = props["chat_id"]
-            field["description"] = field["description"].removesuffix(" Use tg_dialogs or tg_resolve.")
+            if "description" in field:
+                field["description"] = field["description"].removesuffix(" Use tg_dialogs or tg_resolve.")
         if "emoji_id" in props and "tg_reactions" not in tools:
             props["emoji_id"]["description"] = "Decimal custom emoji ID."
 

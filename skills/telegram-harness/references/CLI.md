@@ -243,6 +243,8 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 
 For an authorized `t.me/addemoji/NAME` pack, use `tgharness --agent --account work emoji-pack NAME` (no media), or `--query 'gold star'` to recall descriptions. The operator can run `tgharness --account work emoji-art NAME --unknown --allow-original` for a numbered sheet with motion samples. This transfers originals; omit that flag for stills only. An image-capable MCP agent can see, describe and later find items with a pack-only grant. Do not substitute a chat grant.
 
+For a local **message layout**, run `tgharness --json --account work media preview @example 62 --layout` or use `layout:true` instead of `emojis:true` in the scoped MCP call below. The session owner needs Linux PangoCairo (`libpangocairo-1.0.so.0`), fonts covering the message languages and the `preview` extra. Add `--allow-original --frames 3` only with permission for emoji originals and the `frames` extra. The reconstruction shows text, quote, caption, reactions and keyboard, not the attachment or a client screenshot. Check `warnings` and `meta.partial` before interpreting a cropped image. Button columns run left-to-right in wire order; the text itself uses bidirectional shaping.
+
 To **see** custom emoji and the icons on a message's bot keyboard, call `tg_media_preview` with `emojis:true` and a scoped download grant. The operator CLI saves the same numbered JPEG:
 
 ```bash

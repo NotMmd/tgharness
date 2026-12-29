@@ -53,8 +53,9 @@ def _select(doc, item, allow):
     return file_id, size, 'still' if thumb or not codec else codec
 
 
-async def _build(app, items, allow, count, budget, *, docs=None):
-    if docs is None:
+async def _build(app, items, allow, count, budget, *, docs=None, plan=None):
+    scene = plan.encode() if plan else None
+    if items and docs is None:
         docs = await emoji.documents(app, [item['emoji_id'] for item in items], allow_missing=True)
     jobs = []
     for item in items:
@@ -72,7 +73,12 @@ async def _build(app, items, allow, count, budget, *, docs=None):
         raise HarnessError('SIZE_LIMIT', 'Emoji page exceeds the total byte budget.',
                            'Request a thumbnail sheet or inspect individual IDs within the grant.')
     parts = [await _fetch_asset(app, key, size) if key else b'' for key, size, _ in jobs]
-    status, image = await _render(parts, ['emoji', [codec for _, _, codec in jobs], count])
+    codecs = [codec for _, _, codec in jobs]
+    if plan:
+        status, image = await _render([scene, *parts], ['layout', codecs, count])
+        status = plan.accept(status)
+    else:
+        status, image = await _render(parts, ['emoji', codecs, count])
     if len(status) != len(items):
         raise HarnessError('PREVIEW_FAILED', 'Incomplete emoji index.', 'Check the preview worker.')
     for item, result in zip(items, status):
@@ -94,16 +100,24 @@ async def _build(app, items, allow, count, budget, *, docs=None):
 async def render_sheet(app, args, chat, msg, owner, page, budget, allow, count):
     ref = format_ref(owner, chat.id, msg.id, topic(msg))
     await _cache_access(app, chat, owner)
-    items, total = _inventory(msg, page)
-    if not items:
-        raise emoji.missing()
+    plan = None
+    if args.get('layout'):
+        from .message_layout import prepare, snapshot
+        version = snapshot(msg)
+        plan = prepare(msg, page)
+        items, total = plan.items, len(plan.slots)
+    else:
+        items, total = _inventory(msg, page)
+        if not items:
+            raise emoji.missing()
     inline = args.get('_inline')
-    name = f'{chat.id}_{msg.id}_emojis_{page}_{count if allow else 0}.jpg'
+    kind = 'layout' if plan else 'emojis'
+    name = f'{chat.id}_{msg.id}_{kind}_{page}_{count if allow else 0}.jpg'
     with _slot():
         if not inline and os.path.lexists(config.download_dir / name):
             raise _collision()
         try:
-            size, image = await asyncio.wait_for(_build(app, items, allow, count, budget), 30)
+            size, image = await asyncio.wait_for(_build(app, items, allow, count, budget, plan=plan), 30)
         except asyncio.TimeoutError:
             raise HarnessError('PREVIEW_TIMEOUT', 'Emoji preview deadline reached.',
                                'Try a thumbnail or one emoji.') from None
@@ -111,13 +125,16 @@ async def render_sheet(app, args, chat, msg, owner, page, budget, allow, count):
         current, fresh, uid = await target(app, args, identify=True)
         await _cache_access(app, current, uid)
         if (protected(current, fresh) or ref != format_ref(uid, current.id, fresh.id, topic(fresh))
-                or emoji.occurrences(msg) != emoji.occurrences(fresh)):
+                or (snapshot(fresh) != version if plan else emoji.occurrences(msg) != emoji.occurrences(fresh))):
             raise HarnessError('MEDIA_CHANGED', 'Emoji or access changed.', 'Inspect the message again.')
         partial = any('error' in i or 'motion_error' in i or i['count'] > len(i['occurrences'])
                       or ('times_ms' in i and len(i['times_ms']) < count) for i in items)
         data = dict(ref=ref, items=items, unique_count=total, page=page,
                     mime_type='image/jpeg', size=len(image), input_bytes=size)
         meta = dict(partial=partial, has_more=page * PAGE < total)
+        if plan:
+            data.update(reconstruction=True, button_order='wire_ltr', warnings=sorted(plan.warnings))
+            meta['partial'] |= bool(plan.warnings)
         if meta['has_more']:
             meta['next_emoji_page'] = page + 1
         if inline:

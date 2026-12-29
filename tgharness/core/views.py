@@ -144,7 +144,7 @@ def _adaptive(msg, file, entities, reactions):
     if markup_for(msg) is not None:
         fields.add("buttons")
     if getattr(msg, "quote", None) or getattr(getattr(raw, "reply_to", None), "quote_text", None):
-        fields.add("quote")
+        fields.update(("quote", "entities"))  # Quote entities need not occur in the body.
     for key, value in (("entities", entities), ("reactions", reactions), ("file", file),
                        ("edited_at", getattr(msg, "edit_date", None)),
                        ("album_id", getattr(msg, "media_group_id", None)),

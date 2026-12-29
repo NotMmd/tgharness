@@ -138,7 +138,14 @@ def process(stream, output):
             or any(type(n) is not int or n < 0 for n in lengths) or sum(lengths) > 8 * 1024**2):
         return 1
     emoji = motion and motion[0] == "emoji"
-    if emoji:
+    layout = motion and motion[0] == "layout"
+    if layout or emoji:
+        if layout:
+            if lengths[0] > 128 * 1024:
+                return 1
+            scene = json.loads(stream.read(lengths.pop(0)))
+            if not isinstance(scene, list) or not 1 <= len(scene) <= 72:
+                return 1
         if len(motion) != 3 or len(lengths) > 6:
             return 1
         _, codecs, count = motion
@@ -150,7 +157,14 @@ def process(stream, output):
         parts = [stream.read(n) for n in lengths]
         if list(map(len, parts)) != lengths:
             return 1
-        image, status = emoji_sheet(parts, codecs, count)
+        if layout:
+            try:
+                from .layout_worker import render as render_layout
+                image, status = render_layout(scene, parts, codecs, count)
+            except (OSError, AttributeError):
+                image, status = None, {"error": "LAYOUT_UNAVAILABLE"}
+        else:
+            image, status = emoji_sheet(parts, codecs, count)
     elif motion:
         from .frames import decode
         if len(lengths) != 1 or motion[0] not in ("mov", "matroska", "tgs") or not 2 <= motion[1] <= 6:

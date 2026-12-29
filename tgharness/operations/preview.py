@@ -100,10 +100,12 @@ async def preview(app, command, args, account):
     eid = args.get("emoji_id")
     sheet = args.get("emojis", False)
     page = args.get("emoji_page")
-    if (type(sheet) is not bool or (sheet and (album or eid is not None))
-            or (page is not None and (not sheet or type(page) is not int or not 1 <= page <= 1024))):
+    layout = args.get("layout", False)
+    if (type(sheet) is not bool or type(layout) is not bool or (layout and sheet)
+            or ((sheet or layout) and (album or eid is not None))
+            or (page is not None and (not (sheet or layout) or type(page) is not int or not 1 <= page <= 1024))):
         raise HarnessError("INVALID_ARGUMENT", "Invalid emoji sheet selection.",
-                           "Use --emojis with an optional positive --emoji-page, without --album or --emoji-id.")
+                           "Use --emojis or --layout with an optional positive --emoji-page, without --album or --emoji-id.")
     if eid is not None and count is None:
         raise HarnessError("INVALID_ARGUMENT", "Emoji selection needs frames.", "Use emoji for a static preview.")
     if count is not None and (type(count) is not int or not 2 <= count <= 6 or album or not allow):
@@ -118,7 +120,7 @@ async def preview(app, command, args, account):
             raise failure("CODEC_UNAVAILABLE")
         raise HarnessError("PREVIEW_UNAVAILABLE", "Optional image library not installed.",
                            "Install tgharness[preview] on the session owner.")
-    if sheet:
+    if sheet or layout:
         from .emoji_sheet import render_sheet
         return await render_sheet(app, args, chat, anchor, owner, page or 1, budget, allow, count or 3)
     messages = await _members(app, anchor) if album else [anchor]

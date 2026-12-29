@@ -1250,6 +1250,8 @@ class OfflineClient:
             msg.message_thread_id = None
             msg.is_topic_message = False
             emoji_message(self, msg)
+            if Path("change-text").exists() and Path("streams").exists():
+                msg.caption += " changed"
             if Path("change-menu").exists() and Path("streams").exists():
                 msg._raw.reply_markup = None
             return msg

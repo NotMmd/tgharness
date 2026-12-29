@@ -35,6 +35,36 @@ class EmojiVision(OfflineCase):
         self.assertEqual(result['error']['code'], 'SIZE_LIMIT')
         self.assertFalse((self.home / 'streams').exists())
 
+    def test_layout_schema_and_grant(self):
+        if not wire.SDK:
+            self.skipTest('needs mcp')
+        from tgharness.mcp_server import Bridge
+        from tgharness.core.limits import cost
+        self.assertNotIn('tg_media_preview', Bridge([wire.ALLOW]).tools)
+        check = Bridge([wire.ALLOW], download_mib=1, profile='assistant').validators['tg_media_preview']
+        opts = dict(account='work', chat_id=CHAT, message_id=62, layout=True)
+        self.assertTrue(check.is_valid(opts))
+        self.assertTrue(check.is_valid(dict(opts, emoji_page=2, frames=3, allow_original=True)))
+        for opt in [dict(album=True), dict(emojis=True), dict(frames=3), dict(emoji_page=0),
+                    dict(emoji_id='91', frames=3, allow_original=True), dict(max_bytes=1048577), dict(layout=1)]:
+            self.assertFalse(check.is_valid(dict(opts, **opt)), opt)
+        self.assertEqual(cost('media_preview', opts), cost('media_preview', {'emojis': True}))
+
+    def test_layout_direct_without_assets_and_ipc_protection(self):
+        from test_message_layout import native
+        if not native():
+            self.skipTest('needs PangoCairo')
+        result = self.invoke(*ACC, '--direct', 'media', 'preview', CHAT, '42', '--layout')
+        self.assertTrue(result['data']['reconstruction'])
+        self.assertEqual(result['data']['input_bytes'], 0)
+        self.assertEqual(result['data']['items'], [])
+        self.assertEqual(Path(result['data']['path']).stat().st_mode & 0o777, 0o600)
+        self.start_server()
+        r = self.invoke(*ACC, 'media-preview', CHAT, '54', '--layout', code=1)
+        self.assertEqual(r['error']['code'], 'PROTECTED_MEDIA')
+        self.assertFalse((self.home / 'emoji-lookups').exists())
+        self.assertFalse((self.home / 'streams').exists())
+
     def test_one_call_thumbnail_deduplicates_and_never_fetches_animation(self):
         result = self.invoke(*ACC, '--direct', 'media', 'preview', CHAT, '62', '--emojis')
         data = result['data']
@@ -124,6 +154,52 @@ class EmojiVision(OfflineCase):
 
         (self.home / 'streams').unlink()  # Trigger the edit during this transfer, not at first read.
         (self.home / 'change-menu').touch()
+        changed = self.rpc('tools/call', name='tg_media_preview', arguments=opts)['result']
+        self.assertEqual(changed['structuredContent']['error']['code'], 'MEDIA_CHANGED')
+        self.assertEqual([c['type'] for c in changed['content']], ['text'])
+
+    @unittest.skipUnless(wire.SDK and TGS and VIDEO, 'install mcp and frames extras plus ffmpeg')
+    def test_layout_menu_caption_art_and_changed_text(self):
+        from PIL import Image
+        from test_message_layout import native
+        if not native():
+            self.skipTest('needs PangoCairo')
+        movie(self.home, sticker=True)
+        (self.home / 'clip').rename(self.home / 'menu.webm')
+        sticker(self.home)
+        (self.home / 'bot-menu').touch()
+        self.start_server()
+        self.invoke(*ACC, 'limits-set', '--read', '120', '--burst', '12')
+        self.open_mcp('--profile', 'assistant', '--allow', 'work:73', '--download-mib', '1')
+        opts = dict(account='work', chat_id='73', message_id=62, layout=True, allow_original=True)
+        result = self.rpc('tools/call', name='tg_media_preview', arguments=opts)['result']
+        self.assertFalse(result['isError'], str(result)[:260])
+        obj = result['structuredContent']
+        self.assertFalse(obj['meta']['partial'], obj['meta'])
+        self.assertNotIn('PRIVATE_CALLBACK', json.dumps(result))
+        self.assertNotIn('path', obj['data'])
+        self.assertTrue(obj['data']['reconstruction'])
+        self.assertEqual(obj['data']['button_order'], 'wire_ltr')
+        art = obj['data']['items']
+        self.assertEqual([o['source'] for o in art[0]['occurrences']], ['caption', 'reaction', 'inline_button'])
+        self.assertEqual(art[0]['times_ms'], [0, 67, 133])
+        self.assertEqual(art[2]['times_ms'], [0, 500, 1000])
+        self.assertEqual(art[1]['occurrences'][0]['label'], 'خرید')
+        buttons = [i['occurrences'][-1]['box'] for i in art]
+        self.assertEqual([b[0] for b in buttons], sorted({b[0] for b in buttons}))
+        self.assertEqual(len(set(b[1] for b in buttons)), 1)
+        self.assertGreater(buttons[0][1], art[0]['occurrences'][0]['box'][1])
+        jpeg = base64.b64decode(result['content'][1]['data'], validate=True)
+        with Image.open(BytesIO(jpeg)) as im:
+            self.assertEqual(im.format, 'JPEG')
+            x, y, side = buttons[1]
+            r, g, b = im.getpixel((x + side // 2, y + side // 2))
+            self.assertTrue(g > 200 and max(r, b) < 80)
+        self.assertEqual(len((self.home / 'streams').read_text().splitlines()), 3)
+        self.assertFalse((self.home / 'writes').exists())
+        self.assertFalse(list((self.home / 'downloads').iterdir()))
+        (self.home / 'streams').unlink()
+        (self.home / 'change-text').touch()
         changed = self.rpc('tools/call', name='tg_media_preview', arguments=opts)['result']
         self.assertEqual(changed['structuredContent']['error']['code'], 'MEDIA_CHANGED')
         self.assertEqual([c['type'] for c in changed['content']], ['text'])

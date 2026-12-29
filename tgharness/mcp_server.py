@@ -374,19 +374,21 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                                                     "description": "With frames: animated emoji on this message."}
                 inputs["properties"]["emojis"] = {"type": "boolean", "default": False,
                     "description": "Numbered custom emoji and button icons. With allow_original: 3 frames per animation unless frames set."}
+                inputs["properties"]["layout"] = {"type": "boolean", "default": False,
+                    "description": "Reconstruct text, caption, icons and menu in place. Not a screenshot. Wire columns left to right. No attachment."}
                 inputs["properties"]["emoji_page"] = {"type": "integer", "minimum": 1, "maximum": 1024,
-                    "description": "With emojis: page of six unique IDs, starting at 1."}
+                    "description": "With emojis or layout: page of six unique IDs, starting at 1."}
+                modes = [{"required": [flag], "properties": {flag: {"const": True}}} for flag in ("emojis", "layout")]
                 inputs["allOf"] = [
-                    {"if": {"required": ["emoji_page"]}, "then": {"required": ["emojis"],
-                        "properties": {"emojis": {"const": True}}}},
-                    {"if": {"required": ["emojis"], "properties": {"emojis": {"const": True}}},
-                     "then": {"not": {"required": ["emoji_id"]}, "properties": {"album": {"const": False}}}},
+                    {"if": {"required": ["emoji_page"]}, "then": {"oneOf": modes}},
+                    {"if": {"anyOf": modes}, "then": {"oneOf": modes, "not": {"required": ["emoji_id"]},
+                                                    "properties": {"album": {"const": False}}}},
                 ]
                 inputs["dependentRequired"] = {"emoji_id": ["frames"]}
                 inputs["if"] = {"required": ["frames"]}
                 inputs["then"] = {"required": ["allow_original"],
                                   "properties": {"allow_original": {"const": True}, "album": {"const": False}}}
-                text = "Inline JPEG: emojis=true for message and bot menu icons, or photo/album thumbnails or timed frames. Check partial. No file saved."
+                text = "Inline JPEG: layout=true to see message and menu, emojis=true for icons only, or photo/album thumbnails or timed frames. Check partial. No file saved."
             yield descriptor(key, text, inputs, "object", write=key != "media_preview")
     if writes in {"preview", "reviewed"}:
         for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),

@@ -14,7 +14,7 @@
 [![Platform: AI Agents](https://img.shields.io/badge/Agents-Hermes%20%7C%20Codex-f97316.svg?style=flat-square)](#give-this-to-your-agent)
 
 <p align="center">
-  <strong>TGHarness</strong> connects AI agents to one or more Telegram accounts over MTProto. Use the Python CLI for structured JSON or run a local Model Context Protocol (MCP) server. Choose which chats the agent can read, give it a token budget and keep approval in your terminal.
+  <strong>TGHarness</strong> connects AI agents to Telegram user accounts over MTProto and bots over MTProto or the HTTP Bot API. Use the Python CLI for structured JSON or run a local Model Context Protocol (MCP) server. Choose which chats the agent can read, give it a token budget and keep approval in your terminal.
 </p>
 
 [Install](#install) • [Telegram MCP setup](docs/mcp.md#host-configuration) • [CLI examples](#find-a-command-without-logging-in) • [Agent guide](#give-this-to-your-agent) • [Benchmarks](docs/benchmarks.md) • [Release notes](docs/releases/1.0.0.md)
@@ -171,7 +171,7 @@ The repository also exposes the skill at `.agents/skills/telegram-harness/` for 
 
 ## Setup and first account
 
-Using your own Telegram API ID and API Hash is recommended. Get them from [my.telegram.org/apps](https://my.telegram.org/apps), then run:
+For personal accounts and MTProto bots, get your own API ID and API hash from [my.telegram.org/apps](https://my.telegram.org/apps). For a token-only bot, select **Bot → HTTP Bot API** during first setup. See [bot protocols](#sender-identity-and-bot-protocols) for the differences.
 
 ```bash
 tgharness setup
@@ -321,7 +321,8 @@ printf '%s' '{"items":[{"media_type":"photo","file":"sample.png","caption":"Over
 Check every digest and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
 
 - `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Media checks the Telegram type, attachment identity and caption. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
-- `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
+- `accepted`: the HTTP Bot API returned a matching sender, chat, message ID and text. This is an API response, not an independent readback or proof of delivery.
+- `submitted_unverified`: an ID returned, but readback failed or the response could not be matched. Inspect that ID, do not resend.
 - `outcome_unknown`: a send may have happened. Check `receipt PLAN_ID` and the chat. A delayed daemon can still finish. Missing receipts never prove non-delivery.
 
 A local SQLite claim is committed **before** submitting. Concurrent attempts with the same plan cannot both submit; a crash can consume a plan without sending. This is not exactly-once delivery. `--request-id` is for tracing, not deduplication. Separate approvals authorize separate actions. Agent batch writes are rejected; preview each sender independently.
@@ -559,36 +560,36 @@ Check `mine` separately from totals and consult `policy` first. `add` preserves 
 
 In reviewed text, `--custom-emoji` expands 1–32 markers using Telegram's own fallback text and UTF-16 offsets. Without the flag markers stay literal. Check the rendered text and IDs in the plan. Both actions require separate approval and a matching readback. Never retry an uncertain submission.
 
-## Sender identity and MTProto bots
+## Sender identity and bot protocols
 
-On first setup choose `user` for a personal account or `bot` for a distinct bot
-session. Both use **MTProto** and require your own Telegram app credentials.
-For an additional bot, substitute its numeric Telegram ID and run locally:
+On first setup choose **User** for a personal account (MTProto) or **Bot**.
+Only bots get a protocol choice:
+
+- **MTProto (recommended)** uses your Telegram app credentials and a bot token to open a persistent session. Choose it for live events and the broader client interface. Telegram's bot restrictions still apply.
+- **HTTP Bot API** needs only a bot token. This adapter checks identity and numeric chats, reports capabilities and sends reviewed plain text. It does not fetch history, consume updates, send media, reply to a message or target a topic.
+
+For an existing MTProto installation, add either alias or both. Replace the example IDs with your bot ID and numeric destination. Enter the token only at the private terminal prompt.
 
 ```bash
-tgharness account add support --kind bot --expected-id 123456789 --login
-tgharness account status support --check
+tgharness account add support --kind bot --protocol mtproto --expected-id 123456789 --login
+tgharness account add support-http --kind bot --protocol botapi --expected-id 123456789 --login
+tgharness account status support-http --check
+tgharness --agent --account support-http send -1001234567890 "Hello" --dry-run
 ```
 
-The private login prompt accepts a bot token instead of a phone code. It does
-not save the entered token to YAML. Keep the session file private. A global bot
-token is no longer inherited across multiple aliases. Configure a bot as
-`kind: bot` with `expected_id` under its own `telegram.accounts` entry.
-You can also pin a personal account with `kind: user` and `expected_id`.
+Grant the routes independently. This example lets an MCP client preview writes, not execute them:
 
-`account status` and MCP `tg_accounts` describe configured routes, not proof of
-login. Check the numeric sender before selecting an alias. Reviewed bot writes
-are limited to text sends. The review and execution recheck the sender, and a
-mismatched daemon must be updated rather than bypassed. A valid but unintended
-alias cannot be inferred from the message text: confirm it in the preview.
-There is no automatic fallback to another account. HTTP Bot API is a separate
-token-only interface, not a personal session or a way to read arbitrary history.
-This build does not implement that transport.
+```bash
+tgharness mcp --allow support:-1001234567890 --allow support-http:-1001234567890 --writes preview
+```
 
-Optional proxy: use `--proxy-endpoint socks5://127.0.0.1:1080` with `account add`,
-or set `proxy: "http://127.0.0.1:8080"` on one account in the private YAML.
-Endpoints support HTTP CONNECT, SOCKS4 and SOCKS5, not MTProxy links. Do not
-put passwords on the command line. A Telegram proxy is not a Bot API endpoint.
+Check `tg_accounts` for the kind, protocol and pinned ID. Supported operations describe the transport, not additional permissions or proof of login. An agent can use both aliases concurrently for separate operations. A plan for one route cannot run on the other. A failure never switches to another protocol or a personal account. If a send is uncertain, check its receipt rather than trying the other route.
+
+Both review and execution check the sender. Pin a personal account with `kind: user` and `expected_id` too. A valid but unintended alias can still pass identity checks: confirm the sender in the preview. Bot writes through review are limited to text. If any bot is configured, even interactive `send`, `send-media` and `upload` must use the review flow instead of an immediate send. Review one sender at a time.
+
+Keep MTProto sessions private. HTTP login saves the verified token in `<workdir>/<alias>.bot-token` (owner-only, mode `0600`), not YAML. Use `account login support-http` to replace it and restart the daemon after rotation. Removing an alias keeps its local credentials unless you specify `--delete-session`. Deleting a file does not revoke the bot token.
+
+For an optional proxy, add `--proxy-endpoint http://127.0.0.1:8080` to `account add`. Both routes support HTTP CONNECT without credentials. MTProto also supports SOCKS4 and SOCKS5. A proxy is not a custom Bot API server or an MTProxy link.
 
 ## Multi-account sessions
 
@@ -619,6 +620,8 @@ tgharness account remove work
 `disable` prevents that account from being selected for Telegram operations. When `tgharness serve` is running, disabling an account also stops its live Client; enabling it starts the authorized session again. `account remove` removes the registry entry only. Add `--delete-session` only when you intentionally want the local session files deleted too.
 
 ### Run as one, several, or all enabled accounts (trusted interactive CLI)
+
+The immediate sends below are for user-only configurations. For a mixed registry use the [reviewed flow](#sender-identity-and-bot-protocols).
 
 ```bash
 # default account

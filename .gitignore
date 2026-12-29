@@ -39,6 +39,7 @@ config.local.yaml
 
 # Telegram / PyroTGFork sessions
 *.session
+*.bot-token
 *.session-journal
 *.session-shm
 *.session-wal

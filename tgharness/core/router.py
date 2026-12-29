@@ -123,7 +123,13 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
             hub = pool.event_hubs.get(account)
             if hub is None:
                 raise events.unavailable()
-        path = pool.config.account(account).session_file
+        route = pool.config.account(account)
+        if route.protocol == "botapi" and not (
+                command in {"me", "account_status", "get_chat", "profile", "agent_write", "capabilities"}
+                or (command == "mcp_read" and args.get("op") in {"identity", "chat", "profile", "capabilities"})):
+            from .bot_api import unsupported
+            raise unsupported()
+        path = route.session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
                                "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
         native_send = writing and command == "agent_write" and limits.reviewed_native(args)
@@ -352,7 +358,7 @@ async def dispatch_request(
                 enabled=args.get("enabled", True),
                 make_default=args.get("make_default", False),
                 kind=args.get("kind", "user"), expected_id=args.get("expected_id"),
-                proxy_endpoint=args.get("proxy_endpoint"),
+                protocol=args.get("protocol", "mtproto"), proxy_endpoint=args.get("proxy_endpoint"),
             )
             return envelope(
                 account_cfg.public_dict(default=account_cfg.name == pool.config.default_account),
@@ -385,6 +391,7 @@ async def dispatch_request(
                 raise ValueError("Use either an account name or an account selector, not both")
             account_names = [args["name"]]
 
+        policy.check_legacy_send(pool.config, command)
         selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
         if uses_refs(command, args) and (all_accounts or len(selected) != 1):
             raise HarnessError("INVALID_ARGUMENT", "Message references require one account.", "Select --account NAME.")

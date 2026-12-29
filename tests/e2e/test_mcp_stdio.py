@@ -245,6 +245,45 @@ class Wire(OfflineCase):
             self.assertIsNone(result["data"])
             self.assertNotIn("office", str(result))
 
+    def test_bot_api_mcp_routes(self):
+        self.configure()
+        self.config.write_text(self.config.read_text().replace('session_name: office',
+            'session_name: office, kind: bot, expected_id: 202').replace('    home: {}',
+            '    home: {}\n    service: {kind: bot, protocol: botapi, expected_id: 202}'))
+        (self.home / 'office-bot').touch()
+        (self.home / 'fake-http').touch()
+        token = self.home / 'sessions/service.bot-token'
+        token.parent.mkdir()
+        token.write_text('202:synthetic')
+        token.chmod(0o600)
+        self.invoke('--agent', '--account', 'service', 'limits-set', '--burst', '12')
+        self.start_server(expected_startup=dict(home=None, work=None, service=None))
+        self.open_mcp('--allow', ALLOW, '--allow', 'service:' + CHAT, '--writes', 'reviewed')
+        http, native = self.tool('accounts')['data']
+        self.assertEqual((http['protocol'], native['protocol']), ('botapi', 'mtproto'))
+        self.assertIn('send', http['supported_operations'])
+        caps = self.tool('capabilities', account='service', chat_id=CHAT)
+        self.assertTrue(caps['ok'], caps)
+        self.assertEqual(caps['data']['protocol'], 'botapi')
+        self.assertEqual(caps['data']['capabilities']['read']['status'], 'denied')
+        self.assertEqual(self.tool('chat', account='service', chat_id=CHAT)['data']['id'], CHAT)
+        self.assertNotIn('history', http['supported_operations'])
+        for alias in ('service', 'work'):
+            self.assertEqual(self.tool('identity', account=alias)['data']['id'], '202')
+        self.assertFalse(self.tool('send', account='service', chat_id='73', text='hello')['ok'])
+        self.assertFalse(self.tool('identity', account='home')['ok'])
+        args = dict(account='service', chat_id=CHAT, text='hello')
+        result = self.tool('send', **args)
+        self.assertTrue(result['ok'], result)
+        key = result['data']['plan_id']
+        self.approve(key)
+        self.assertFalse(self.tool('send', account='work', chat_id=CHAT, text='hello', execute=key)['ok'])
+        result = self.tool('send', **args, execute=key)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['data']['verification'], 'bot_api_response', result)
+        self.assertEqual((self.home / 'http_calls').read_text().count('sendMessage'), 1)
+        self.assertFalse((self.home / 'writes').exists())
+
     def test_sender_kind_mcp(self):
         self.configure()
         self.config.write_text(self.config.read_text().replace('session_name: office',

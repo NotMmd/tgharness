@@ -63,7 +63,14 @@ def bot_id(value):
     return int(value.split(":", 1)[0])
 
 
-def validate_sender(kind, expected_id):
+def validate_sender(kind, expected_id, protocol="mtproto", proxy=None):
+    if protocol not in ("mtproto", "botapi") or (protocol == "botapi" and kind != "bot"):
+        raise ValueError("Only bots can use the HTTP Bot API")
+    if protocol == "botapi" and proxy and (
+            set(proxy) != {"scheme", "hostname", "port"} or proxy.get("scheme") != "http"
+            or not isinstance(proxy.get("hostname"), str) or not proxy["hostname"]
+            or type(proxy.get("port")) is not int or not 0 < proxy["port"] < 65536):
+        raise ValueError("Bot API requires a direct connection or an HTTP CONNECT proxy without credentials")
     if kind not in ("user", "bot") or (kind == "bot" and expected_id is None) or (
             expected_id is not None and (type(expected_id) is not int or not 0 < expected_id < 2**63)):
         raise ValueError("Invalid account kind or expected ID; bots require a positive numeric ID")
@@ -82,6 +89,11 @@ class AccountConfig:
     sleep_threshold: int
     kind: str = "user"
     expected_id: int | None = None
+    protocol: str = "mtproto"
+
+    @property
+    def bot_file(self) -> Path:
+        return self.workdir / f"{self.name}.bot-token"
 
     def verify_sender(self, uid, is_bot):
         from .errors import HarnessError
@@ -91,7 +103,10 @@ class AccountConfig:
                                "Stop. Check account kind and numeric ID locally. Do not switch accounts.")
 
     def routing(self):
-        return {"kind": self.kind, "protocol": "mtproto",
+        return {"kind": self.kind, "protocol": self.protocol,
+                **({"supported_operations": ["identity", "chat", "profile", "capabilities", "send", "receipt"],
+                    "send_scope": "reviewed plain text, numeric chat only, no reply or topic"}
+                   if self.protocol == "botapi" else {}),
                 **({"expected_id": str(self.expected_id)} if self.expected_id else {})}
 
     @property
@@ -229,8 +244,9 @@ class Config:
         self.download_dir.mkdir(parents=True, exist_ok=True)
 
     def validate(self) -> None:
-        self.validate_credentials()
         self.account(self.default_account)
+        if any(self.account(name).protocol == "mtproto" for name in self.account_names(enabled_only=True)):
+            self.validate_credentials()
 
     def account_names(self, *, enabled_only: bool = False) -> list[str]:
         names = list(self.accounts)
@@ -259,16 +275,20 @@ class Config:
             if kind != "bot" or (expected is not None and (type(expected) is not int or expected != uid)):
                 raise ValueError("Conflicting bot identity")
             expected = uid
-        validate_sender(kind, expected)
+        protocol = raw.get("protocol", "mtproto")
+        proxy = proxy_settings(raw.get("proxy", self.proxy))
+        validate_sender(kind, expected, protocol, proxy)
+        if protocol == "botapi" and token:
+            raise ValueError("Use account login for Bot API credentials, not YAML")
         return AccountConfig(
             name=selected,
             session_name=session_name,
             enabled=enabled,
             workdir=workdir,
             bot_token=token, kind=kind, expected_id=expected,
-            proxy=proxy_settings(raw.get("proxy", self.proxy)),
+            proxy=proxy, protocol=protocol,
             in_memory=_as_bool(raw.get("in_memory"), self.in_memory),
-            no_updates=_as_bool(raw.get("no_updates"), self.no_updates),
+            no_updates=protocol == "botapi" or _as_bool(raw.get("no_updates"), self.no_updates),
             sleep_threshold=int(raw.get("sleep_threshold", self.sleep_threshold)),
         )
 
@@ -304,12 +324,13 @@ class Config:
         make_default: bool = False,
         kind: str = "user",
         expected_id: int | None = None,
+        protocol: str = "mtproto",
         proxy_endpoint: str | None = None,
     ) -> AccountConfig:
-        validate_sender(kind, expected_id)
         if proxy_endpoint is not None and not isinstance(proxy_endpoint, str):
             raise ValueError("Invalid proxy endpoint")
         proxy = proxy_settings(proxy_endpoint)
+        validate_sender(kind, expected_id, protocol, proxy or self.proxy)
         account_name = validate_account_name(name)
         if account_name in self.accounts:
             raise ValueError(f"Account '{account_name}' already exists")
@@ -332,7 +353,7 @@ class Config:
             previous = self.account(self.default_account, allow_disabled=True)
             if previous.kind == "bot":
                 raw_accounts[previous.name].update(kind="bot", expected_id=previous.expected_id)
-        raw_accounts[account_name] = {"session_name": chosen_session, "enabled": bool(enabled), "kind": kind}
+        raw_accounts[account_name] = {"session_name": chosen_session, "enabled": bool(enabled), "kind": kind, "protocol": protocol}
         if proxy:
             raw_accounts[account_name]["proxy"] = proxy
         if expected_id is not None:

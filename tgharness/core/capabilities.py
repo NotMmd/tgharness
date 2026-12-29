@@ -23,6 +23,11 @@ def fork_support():
 
 
 async def capabilities(app, command, args, account):
+    from .bot_api import BotAPI
+    if isinstance(app, BotAPI):
+        chat = await app.get_chat(args["chat_id"])
+        return dict(protocol="botapi", auth="verified", chat_id=str(chat.id), chat_type=chat.type.name.lower(),
+                    user_id=str(app.account.expected_id), runtime={}), {}
     from ..operations.permissions import capability_evidence
     data = await capability_evidence(app, args["chat_id"])
     return dict(data, auth="verified", fork=fork_support()), {}
@@ -84,17 +89,26 @@ def report(data, *, agent=True, tools=None, writes="reviewed", download_mib=0):
     """Apply the calling surface's policy last, outside any shared daemon read."""
     result = {k: data[k] for k in ("chat_id", "chat_type", "user_id", "role") if k in data}
     result["auth"] = data.get("auth", "unknown")
+    if data.get("protocol") == "botapi":
+        result["protocol"] = "botapi"
     rows = result["capabilities"] = {}
     for action in TOOLS:
         host = _host(action, agent, tools, writes, download_mib)
         fork = data.get("fork", {}).get(action, "unknown")
+        if result.get("protocol") == "botapi":
+            fork = "not_applicable"
         tg = data.get("telegram", {}).get(action, {"status": "unknown", "reason": "not_checked"})
         runtime, delay = _runtime(data, action)
         status, reason = _decision(host, fork, tg, runtime, result["auth"] == "verified")
+        if result.get("protocol") == "botapi" and host in ("enabled", "reviewed"):
+            if action != "send":
+                status, reason = "denied", "protocol_unsupported"
+            elif status == "unknown" and result["auth"] == "verified":
+                reason = "bot_send_rights_unverified"
         row = rows[action] = dict(status=status, reason=reason, host=host, fork=fork,
                                   telegram={"status": tg["status"], "reason": tg["reason"]}, runtime=runtime)
         if delay and reason == runtime:
             row["retry_after"] = delay
-    if download_mib and rows["download"]["host"] == "enabled":
+    if download_mib and rows["download"]["host"] == "enabled" and result.get("protocol") != "botapi":
         result["download_max_bytes"] = download_mib * 1024**2
     return result

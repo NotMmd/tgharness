@@ -79,7 +79,16 @@ def local_status(cfg, name):
     account = cfg.account(name, allow_disabled=True)
     configured = bool(cfg.api_id and cfg.api_hash)
     exists = inaccessible = False
-    if not account.in_memory:
+    if account.protocol == "botapi":
+        from .bot_api import private_file
+        configured = True
+        try:
+            inaccessible = not private_file(account.bot_file.lstat())
+        except FileNotFoundError:
+            configured = False
+        except OSError:
+            inaccessible = True
+    elif not account.in_memory:
         try:
             info = account.session_file.lstat()
             exists = stat.S_ISREG(info.st_mode)
@@ -102,6 +111,12 @@ def _step(status, inaccessible):
     name = status["name"]
     if status["socket"]["state"] == "unsafe":
         return "unsafe_socket", "operator", "Check daemon socket ownership and permissions locally."
+    if status["protocol"] == "botapi":
+        if not status["enabled"]:
+            return "account_disabled", "operator", f"Review disabled account {name} locally before enabling it."
+        if inaccessible or not status["configured"]:
+            return "credential_required", "user", f"tgharness account login {name}"
+        return "verify_with_permission", "agent", f"tgharness account status {name} --check"
     if not status["configured"]:
         return "setup_required", "operator", "tgharness setup"
     if not status["enabled"]:

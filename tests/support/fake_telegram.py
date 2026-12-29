@@ -1692,6 +1692,44 @@ if __name__ == "__main__":
     if "pyrogram" in sys.modules:
         raise RuntimeError("PyroTGFork loaded before offline setup")
     with ExitStack() as stack:
+        if Path('fake-http').exists():
+            import json
+            from io import BytesIO
+
+            class TelegramHTTP:
+                def __init__(self, host, **kwargs):
+                    assert host == 'api.telegram.org' and kwargs['timeout'] > 0
+
+                def request(self, method, path, body, headers):
+                    assert method == 'POST' and path.startswith('/bot202:synthetic/')
+                    op = path.split('/')[-1]
+                    with Path('http_calls').open('a') as log:
+                        print(op, file=log)
+                    args = json.loads(body)
+                    user = {'id': 203 if Path('wrong-id').exists() else 202, 'is_bot': True}
+                    if op == 'getMe':
+                        result = user
+                    else:
+                        assert args['chat_id'] == -1001234567890
+                        result = {'id': args['chat_id'], 'type': 'supergroup', 'title': 'Fixture'}
+                        if op == 'sendMessage':
+                            if Path('lost').exists():
+                                raise TimeoutError(path)
+                            assert args['link_preview_options']['is_disabled'] and 'parse_mode' not in args
+                            result = {'chat': result, 'from': user, 'message_id': 17,
+                                      'text': 'changed' if Path('changed').exists() else args['text']}
+                        else:
+                            assert op == 'getChat'
+                    self.response = BytesIO(json.dumps({'ok': True, 'result': result}).encode())
+                    self.response.status = 200
+
+                def getresponse(self):
+                    return self.response
+
+                def close(self):
+                    pass
+
+            stack.enter_context(patch('http.client.HTTPSConnection', TelegramHTTP))
         finder = OfflineFork()
         sys.meta_path.insert(0, finder)
         stack.callback(sys.meta_path.remove, finder)

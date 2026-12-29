@@ -21,8 +21,11 @@ def get_client(
     from pyrogram import Client
 
     active = cfg or config
-    active.validate_credentials()
     account_cfg = active.account(account, allow_disabled=allow_disabled)
+    if account_cfg.protocol == "botapi":
+        from .bot_api import unsupported
+        raise unsupported()
+    active.validate_credentials()
     account_cfg.workdir.mkdir(parents=True, exist_ok=True)
     kwargs: dict[str, Any] = {
         "name": account_cfg.session_name,
@@ -52,6 +55,11 @@ async def start_authorized_client(
     """Start an existing authorized session without triggering PyroTGFork's interactive start wizard."""
     active = cfg or config
     account_cfg = active.account(account, allow_disabled=allow_disabled)
+    if account_cfg.protocol == "botapi":
+        from .bot_api import BotAPI, unsupported
+        if live_events:
+            raise unsupported()
+        return BotAPI(account_cfg)
     if live_events:
         client_kwargs.update(no_updates=False, workers=1, fetch_replies=0, skip_updates=True,
                              max_message_cache_size=128)

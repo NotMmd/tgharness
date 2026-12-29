@@ -29,6 +29,7 @@ INBOX_PREFIX = "scoped.inbox.v1."
 BUNDLE_PREFIX = "scoped.bundle.v1."
 GUARD_PREFIX = "scoped.guard.v1."
 SENDER_PREFIX = "scoped.sender.v1."
+BOT_PREFIX = "scoped.botapi.v1."
 FOCUS_PREFIX = "scoped.bundle.v2."
 SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
@@ -91,6 +92,8 @@ def _account_binding(cfg, names):
         raise _mapping_error()
     parts = (account.name.encode(), os.fsencode(account.session_file), bytes([account.in_memory]),
              account.kind.encode(), str(account.expected_id).encode())
+    if account.protocol == "botapi":
+        parts += (b"botapi",)
     return hashlib.sha256(b"\0".join(parts)).hexdigest()
 
 
@@ -256,7 +259,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -277,8 +280,12 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
+            if wire.startswith(BOT_PREFIX) and command != "account_add":
+                if request.get("all_accounts") or request.get("account_binding") != _account_binding(
+                        self.client.config, request.get("account_names")):
+                    raise _mapping_error()
             if command == "agent_write" and request.get("account_names") and len(request["account_names"]) == 1:
-                if not wire.startswith(SENDER_PREFIX) or request.get("account_binding") != _account_binding(
+                if not wire.startswith((SENDER_PREFIX, BOT_PREFIX)) or request.get("account_binding") != _account_binding(
                         self.client.config, request["account_names"]):
                     raise _mapping_error()
             if wire.startswith(IDENTITY_PREFIX) or (wire.startswith((AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX)) and _identity_request(command, args)):
@@ -445,11 +452,16 @@ async def send_ipc_command(
         sender = command == "agent_write" and account_names and len(account_names) == 1
         if sender or command == "account_add":
             prefix = SENDER_PREFIX
+        bot_route = (command in SCOPED and account_names and len(account_names) == 1
+                     and account_names[0] in config.accounts
+                     and config.account(account_names[0], allow_disabled=True).protocol == "botapi")
+        if bot_route or (command == "account_add" and (args or {}).get("protocol") == "botapi"):
+            prefix = BOT_PREFIX
         wire_name = prefix + command if command in SCOPED or command == "account_add" else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
-        if identity or sender:
+        if identity or sender or bot_route:
             request["account_binding"] = _account_binding(config, account_names)
         if streaming:
             request["stream"] = True

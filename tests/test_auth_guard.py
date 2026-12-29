@@ -72,9 +72,73 @@ class AuthGuardTests(unittest.IsolatedAsyncioTestCase):
             app.sign_in_bot.assert_awaited_once_with("202:synthetic")
             self.assertNotIn("synthetic", self.path.read_text() + out.getvalue())
 
+    async def test_bot_api_login_pins_id_before_storing(self):
+        self.path.write_text('telegram: {accounts: {service: {kind: bot, protocol: botapi, expected_id: 202}}}')
+        cfg = auth.Config(self.path)
+        cfg.workdir = self.data
+        target = self.data / 'service.bot-token'
+        with patch.object(auth.sys, 'stdin', self.tty), redirect_stdout(StringIO()) as out, \
+             patch.object(auth, '_secret', side_effect=['203:synthetic', '202:synthetic', '202:synthetic']), \
+             patch('http.client.HTTPSConnection') as https:
+            response = https.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"ok":true,"result":{"id":203,"is_bot":true}}'
+            for calls in (0, 1):
+                with self.assertRaises(HarnessError) as err:
+                    await auth.login_interactive(cfg=cfg)
+                self.assertEqual(err.exception.code, 'SENDER_MISMATCH')
+                self.assertEqual(https.call_count, calls)
+                self.assertFalse(target.exists())
+            response.read.return_value = b'{"ok":true,"result":{"id":202,"is_bot":true}}'
+            self.assertEqual((await auth.login_interactive(cfg=cfg)).id, 202)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn('synthetic', self.path.read_text() + out.getvalue())
+
+    async def test_bot_api_proxy_and_no_redirect(self):
+        self.path.write_text('telegram: {accounts: {service: {kind: bot, protocol: botapi, expected_id: 202, '
+                             'proxy: "http://127.0.0.1:8888"}}}')
+        cfg = auth.Config(self.path)
+        with patch.object(auth.sys, 'stdin', self.tty), redirect_stdout(StringIO()), \
+             patch.object(auth, '_secret', return_value='202:synthetic'), \
+             patch('http.client.HTTPSConnection') as https:
+            response = https.return_value.getresponse.return_value
+            response.status = 307
+            response.read.return_value = b'{"ok":true,"result":{"id":202,"is_bot":true}}'
+            with self.assertRaises(HarnessError) as err:
+                await auth.login_interactive(cfg=cfg)
+            self.assertEqual(err.exception.code, 'BOT_API_REJECTED')
+            https.assert_called_once_with('127.0.0.1', port=8888, timeout=10)
+            https.return_value.set_tunnel.assert_called_once_with('api.telegram.org', 443)
+            https.return_value.request.assert_called_once()
+            self.assertNotIn('synthetic', str(err.exception))
+        with self.assertRaises(ValueError):
+            cfg.add_account('other', kind='bot', protocol='botapi', expected_id=202,
+                            proxy_endpoint='socks5://localhost:1080')
+
+    def test_bot_api_setup_without_app_credentials(self):
+        with patch.object(auth.sys, 'stdin', self.tty), redirect_stdout(StringIO()) as out, \
+             patch('builtins.input', side_effect=['bot', 'botapi', '202', '']), \
+             patch.object(auth, '_secret', side_effect=AssertionError):
+            cfg = auth.setup_interactive(config_path=self.path, workdir=self.data)
+        self.assertIn('MTProto (recommended)', out.getvalue())
+        self.assertIn('Bot API', out.getvalue())
+        self.assertFalse(cfg.api_id or cfg.api_hash)
+        self.assertEqual(cfg.account().routing()['protocol'], 'botapi')
+        cfg.validate()
+        self.assertEqual(cfg.account().expected_id, 202)
+        with self.assertRaises(ValueError):
+            cfg.add_account('personal', kind='user', protocol='botapi')
+        with self.assertRaises(ValueError):
+            cfg.add_account('invalid', kind='bot', expected_id=202, protocol='hybrid')
+        cfg.add_account('alternate', kind='bot', expected_id=202)
+        self.assertEqual(cfg.account('alternate').routing()['protocol'], 'mtproto')
+        with self.assertRaises(RuntimeError):
+            cfg.validate()
+        self.assertEqual(cfg.account('default').routing()['protocol'], 'botapi')
+
     def test_sender_kind_first_run_and_proxy(self):
         with patch.object(auth.sys, "stdin", self.tty), redirect_stdout(StringIO()), \
-             patch('builtins.input', side_effect=['bot', '202', 'http://127.0.0.1:8888']):
+             patch('builtins.input', side_effect=['bot', '', '202', 'http://127.0.0.1:8888']):
             cfg = auth.setup_interactive(api_id=1, api_hash='synthetic', config_path=self.path, workdir=self.data)
         acct = cfg.account()
         self.assertEqual((acct.kind, acct.expected_id), ('bot', 202))

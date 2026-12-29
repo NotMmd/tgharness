@@ -76,6 +76,8 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
+    if effect.get("sender_kind") == "bot":
+        data.update(sender_kind="bot", protocol=effect["protocol"])
     def check_destination():
         path = cfg.account(effect["account"]).session_file
         target = "folders" if effect["operation"] == "manage_folder" else effect["chat_id"]
@@ -105,7 +107,10 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
             result["data"] = data
             return result
     try:
-        if effect["operation"] == "manage_folder":
+        if effect.get("protocol") == "botapi":
+            await app.submit_text(effect, data)
+            mid = None
+        elif effect["operation"] == "manage_folder":
             from ..operations import folders
             await folders.execute(app, effect, content, data, cfg.account(effect["account"]).session_file)
             mid = None
@@ -174,11 +179,14 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
     except Exception:
         # A failed local receipt must not turn into a retryable database error.
         data["receipt_saved"] = False
-    if data["status"] == "verified":
+    if data["status"] in ("verified", "accepted"):
         return envelope(data, request_id=rid, meta=meta)
     error = unknown_outcome() if data["status"] == "outcome_unknown" else HarnessError(
         "SUBMITTED_UNVERIFIED", "Telegram returned an ID but the readback did not match.",
         "Inspect the destination and message ID. Do not send again.")
+    if effect.get("protocol") == "botapi" and data["status"] == "submitted_unverified":
+        error = HarnessError(error.code, "Bot API returned an ID but the message could not be confirmed.",
+                             "Inspect the destination and message ID. Do not send again.")
     if effect["operation"] == "manage_folder":
         error = HarnessError(error.code, "Folder change could not be verified.",
                              "Check the receipt and folders. Do not repeat automatically.")

@@ -13,7 +13,7 @@ from .core.config import Config, config
 from .core.errors import HarnessError, RECEIPT_ONLY
 from .core.gateway import envelope, error_envelope
 from .core.doctor import checked_status, diagnose, local_status, require_check, socket_info
-from .core.policy import check_command
+from .core.policy import check_command, check_legacy_send
 from .core import discovery, limits, review
 from .core.ipc import HarnessIPCServer, send_ipc_command
 from .core.operations import OPERATIONS, add_parsers
@@ -229,7 +229,8 @@ def build_parser() -> argparse.ArgumentParser:
     account_add.add_argument("--login", action="store_true", help="open the interactive Telegram login flow immediately")
     account_add.add_argument("--phone")
     account_add.add_argument("--proxy-endpoint", help="HTTP CONNECT or SOCKS4/5 URL with host:port only")
-    account_add.add_argument("--kind", choices=("user", "bot"), help="sender type (bots use MTProto)")
+    account_add.add_argument("--kind", choices=("user", "bot"), help="sender type")
+    account_add.add_argument("--protocol", choices=("mtproto", "botapi"), help="bot transport: MTProto (recommended) or HTTP Bot API")
     account_add.add_argument("--expected-id", type=int, help="pin Telegram numeric sender ID; required for bots")
 
     account_login = account_sub.add_parser("login", help="authorize one registered account interactively")
@@ -247,7 +248,7 @@ def build_parser() -> argparse.ArgumentParser:
     account_remove.add_argument(
         "--delete-session",
         action="store_true",
-        help="also delete that local .session and journal files; does not delete the Telegram account",
+        help="also delete local session files or the HTTP bot credential; does not revoke the bot token",
     )
 
     account_info = account_sub.add_parser("info", help="get live identity/profile details for an account")
@@ -665,19 +666,23 @@ async def _run_account_command(namespace: argparse.Namespace) -> int:
         if namespace.login and kind is None and namespace.phone is None:
             kind = input("Account type · user / bot [user]: ").strip().lower() or "user"
         kind = kind or "user"
+        protocol = namespace.protocol
+        if kind == "bot" and namespace.login and protocol is None:
+            from .core.auth import choose_bot_protocol
+            protocol = choose_bot_protocol()
+        protocol = protocol or "mtproto"
         if kind == "bot" and namespace.login and expected is None:
-            print("Bot · MTProto · dedicated session, app credentials and bot token. Not a personal account.")
             expected = int(input("Expected bot numeric ID: ").strip())
         if kind == "bot" and namespace.phone is not None:
             raise HarnessError("INVALID_ARGUMENT", "A bot cannot log in by phone.", "Omit --phone.")
-        validate_sender(kind, expected)
+        validate_sender(kind, expected, protocol)
         response = await _dispatch_with_transport(
             "account_add",
             {
                 "name": namespace.name,
                 "session_name": namespace.session_name,
                 "enabled": False if namespace.login else desired_enabled,
-                "kind": kind, "expected_id": expected, "proxy_endpoint": namespace.proxy_endpoint,
+                "kind": kind, "protocol": protocol, "expected_id": expected, "proxy_endpoint": namespace.proxy_endpoint,
                 "make_default": namespace.make_default and not namespace.login,
             },
             namespace=namespace,
@@ -940,7 +945,8 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             raise HarnessError("ACCOUNT_REQUIRED", "One explicit account is required.", "Specify --account NAME.")
         if args.pop("local", False):
             info = local_status(config, namespace.account)
-            data = report({"auth": info["auth"], "fork": fork_support()}, agent=namespace.agent,
+            support = {"protocol": "botapi"} if info["protocol"] == "botapi" else {"fork": fork_support()}
+            data = report({"auth": info["auth"], **support}, agent=namespace.agent,
                           tools=None if info["enabled"] else ())
             response = envelope(data, request_id=namespace.request_id,
                                 meta={"operation": command, "account": namespace.account, "transport": "local"})
@@ -951,6 +957,7 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     if args.pop("dry_run", False) or args.get("execute") is not None:
         args["operation"] = command
         command = "agent_write"
+    check_legacy_send(config, command)
     selected, all_accounts = _selected_accounts(namespace)
     response = await _dispatch_with_transport(
         command,

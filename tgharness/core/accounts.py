@@ -121,7 +121,11 @@ class AccountPool:
             await self._stop_unlocked(name)
             self.start_errors.pop(name, None)
         deleted: list[str] = []
-        if delete_session:
+        if delete_session and removed.protocol == "botapi":
+            if removed.bot_file.is_file():
+                removed.bot_file.unlink()
+                deleted.append(str(removed.bot_file))
+        elif delete_session:
             for suffix in (".session", ".session-journal", ".session-shm", ".session-wal"):
                 path = Path(str(removed.session_path) + suffix)
                 if path.exists():

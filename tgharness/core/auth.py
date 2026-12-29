@@ -78,8 +78,8 @@ def _setup_default(telegram: dict[str, Any], requested: str | None) -> str:
 
 def write_config(
     *,
-    api_id: int,
-    api_hash: str,
+    api_id: int | None,
+    api_hash: str | None,
     session_name: str = "tgharness",
     workdir: str | Path | None = None,
     config_path: str | Path | None = None,
@@ -103,7 +103,7 @@ def write_config(
         payload["telegram"] = telegram
     telegram.update(
         {
-            "api_id": int(api_id),
+            "api_id": int(api_id) if api_id is not None else None,
             "api_hash": api_hash,
             "workdir": str(data_dir),
             "bot_token": telegram.get("bot_token"),
@@ -155,6 +155,15 @@ def write_config(
     return path
 
 
+def choose_bot_protocol():
+    print("MTProto (recommended) · app credentials + bot token, persistent session, live events.")
+    print("HTTP Bot API · bot token only, identity and reviewed text to a numeric chat. No history or events.")
+    choice = _prompt("Bot protocol · mtproto / botapi", "mtproto").lower()
+    if choice not in ("mtproto", "botapi"):
+        raise ValueError("Unknown bot protocol")
+    return choice
+
+
 def setup_interactive(
     *,
     api_id: int | None = None,
@@ -174,12 +183,20 @@ def setup_interactive(
         kind = "user" if qr else _prompt("Account type · user / bot", "user").lower()
         route = {"kind": kind}
         if kind == "bot":
-            print("Bot · MTProto · dedicated session with app credentials and a bot token, not a personal account.")
+            route["protocol"] = choose_bot_protocol()
             route["expected_id"] = int(_prompt("Expected bot numeric ID"))
-        validate_sender(kind, route.get("expected_id"))
-        proxy = proxy_settings(_prompt("Proxy · http/socks4/socks5://host:port (Enter for direct)"))
+        protocol = route.get("protocol", "mtproto")
+        schemes = "http" if protocol == "botapi" else "http/socks4/socks5"
+        proxy = proxy_settings(_prompt(f"Proxy · {schemes}://host:port (Enter for direct)"))
+        validate_sender(kind, route.get("expected_id"), protocol, proxy)
         if proxy:
             route["proxy"] = proxy
+        if protocol == "botapi":
+            saved = write_config(api_id=None, api_hash=None, session_name=session_name or current.session_name,
+                                 workdir=workdir or current.workdir, config_path=path,
+                                 default_account=current.default_account, initial_route=route)
+            _ok(f"Config saved to {saved}")
+            return Config(saved)
     print("Get API credentials from https://my.telegram.org/apps")
 
     if api_id is not None:
@@ -255,6 +272,15 @@ async def login_interactive(
     if qr and (account_cfg.kind != "user" or phone is not None or not sys.stdout.isatty()):
         raise HarnessError("INVALID_ARGUMENT", "QR login is for personal accounts in a private terminal.",
                            "Check the account alias and omit --phone.")
+    if account_cfg.protocol == "botapi":
+        if phone is not None:
+            raise HarnessError("INVALID_ARGUMENT", "Bots cannot use phone login.", "Omit --phone.")
+        from .bot_api import BotAPI, store
+        token = _secret("Bot API token (saved locally, owner only)")
+        user = await BotAPI(account_cfg, token).get_me()
+        store(account_cfg, token)
+        _ok(f"Bot API · verified bot {user.id}")
+        return user
     app = get_client(cfg=active, account=account_cfg.name, allow_disabled=True)
     connected = False
     _title(f"Telegram login · {account_cfg.name}")

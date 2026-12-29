@@ -20,6 +20,15 @@ def check_command(command, *, interactive=False, agent=False):
                        "Use commands --effect reviewed_write and --dry-run for review. Do not bypass the policy.")
 
 
+def check_legacy_send(cfg, command):
+    # A legacy fan-out can submit to one sender before another alias fails.
+    # Stop the whole operation before selecting a default or starting any client.
+    if command in {"send", "send_media", "upload"} and any(
+            cfg.account(name, allow_disabled=True).kind == "bot" for name in cfg.account_names()):
+        raise HarnessError("REVIEW_REQUIRED", "Bot configurations require an explicit reviewed sender.",
+                           "Use --account NAME and --dry-run. Confirm the sender before local approval.")
+
+
 def single_account(cfg, names, all_accounts):
     if (all_accounts or not isinstance(names, list) or len(names) != 1 or not names[0]
             or not isinstance(names[0], str) or names[0] != names[0].strip()):
@@ -108,6 +117,10 @@ async def _prepare(cfg, app, name, args):
     if account.kind == "bot" and operation != "send":
         raise HarnessError("UNSUPPORTED_BOT_ACTION", "Only reviewed plain text sends are enabled for bots.",
                            "Stop. Never substitute a user account.")
+    if account.protocol == "botapi" and (type(args.get("chat_id")) is not int or args.get("topic") is not None
+            or args.get("reply_to_message_id") is not None or args.get("custom_emoji") or "expect_version" in args):
+        from .bot_api import unsupported
+        raise unsupported()
     if operation == "manage_folder":
         from ..operations import folders
         return await folders.prepare(app, name, args)
@@ -149,7 +162,8 @@ async def _prepare(cfg, app, name, args):
         transfer.validate(args)
     user = await app.get_me()
     account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
-    chat = await app.get_chat(target, force_full=False)
+    chat = (await app.chat_for_verified_sender(target) if account.protocol == "botapi"
+            else await app.get_chat(target, force_full=False))
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
     if operation == "manage_topic":
@@ -174,7 +188,7 @@ async def _prepare(cfg, app, name, args):
               "chat_id": str(chat.id), "reply_to": reply, "topic": topic,
               "silent": args.get("disable_notification", False), "parse_mode": "disabled"}
     if account.kind == "bot":
-        effect.update(sender_kind="bot", protocol="mtproto")
+        effect.update(sender_kind="bot", protocol=account.protocol)
     if reply is not None:
         from .views import review_context
         effect["reply_context"] = review_context(parent)

@@ -175,7 +175,10 @@ NOTES = {
     "edit-message": "Plain text only. A changed message invalidates approval; preview again.",
     "delete-message": "self is unavailable in channels and supergroups. Never infer remote visibility or retry.",
     "react": "set replaces all your ordinary choices. Use reactions to check current limits.",
-    "changes": "For local progress use since_last with from_now or backfill once; ACK meta.ack separately after processing. Optional recheck on a managed stream reports prior message changes in meta.updates. Otherwise save meta.next_cursor after processing.",
+    "changes": ("For monitoring, not context recovery. Use inspect for one missing or edited message, "
+                "history for a missing window. Start with from_now or backfill; save meta.next_cursor after processing. "
+                "With since_last, process data and meta.updates before separate ACK of meta.ack instead. "
+                "Optional recheck: check partial; silence says nothing beyond meta.coverage.checked."),
     "batch": 'Pipe {"requests":[{"id":"a","op":"identity"}]}. Omit account inside items. Check every item before retrying.',
     "commands": "Filter by keyword before requesting an individual schema.",
     "doctor": "Follow guidance.actor and reason. Confirm one alias; a default or session file does not prove identity.",

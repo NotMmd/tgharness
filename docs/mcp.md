@@ -66,6 +66,14 @@ tgharness mcp --profile reader --allow work:-1001234567890 --tools tg_search,tg_
 tgharness mcp --profile assistant --allow work:-1001234567890 --download-mib 1 --tools tg_reactions,tg_emoji,tg_media_preview
 ```
 
+For a recurring monitor that also needs to recover missing context, keep the tool list fixed across polls:
+
+```bash
+tgharness mcp --allow work:-1001234567890 --tools tg_changes,tg_inspect,tg_history --checkpoints
+```
+
+`--checkpoints` permits local progress and bounded rechecks, not Telegram writes. Omit it for portable cursors. If the agent still has the prior window, process new rows and any `meta.updates`. An edit notice is not the new text: use `tg_inspect` with its `ref` if needed before acknowledging. If the window is gone, read a small `tg_history` page directly. Keep the same account, chat and topic. No poll is required before either read. A stable list may help a host reuse a prompt prefix; it does not guarantee provider caching.
+
 For a message reconstruction with inline art use `tg_media_preview` with `{"account":"work","chat_id":"-1001234567890","message_id":62,"layout":true}` and a positive scoped download grant. Needs Linux PangoCairo, suitable system fonts and the preview extra on the owner. This is a noninteractive JPEG approximation: no attachments, client-specific theme, exact screen geometry, callbacks or link navigation. Use `view:auto` alongside it for link targets and edit metadata. Text follows Unicode bidirectional layout; button columns follow Telegram's wire order from left to right. An `occurrences[].box` is `[left, top, side]` in JPEG pixels, not click coordinates. Text offsets are UTF-16 units within the source; rich offsets refer to the flattened projection. Rich layouts are marked partial and spoilers are unsupported.
 
 Each `emoji_page` selects up to six unique IDs in layout order. Up to 64 occurrences are mapped. `...` marks other pages, `?` missing art. Check item errors, `warnings`, `meta.partial` and `next_emoji_page`; a clipped occurrence has no box. Motion needs approved `allow_original:true` and the frames extra. Numbered time strips correspond to item indices; inline art uses a representative sample. Do not combine layout with emojis, album or emoji_id. Edits or changed access detected on recheck suppress the image.

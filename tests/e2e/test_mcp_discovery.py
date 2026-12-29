@@ -28,6 +28,14 @@ class Discovery(OfflineCase):
         self.assertEqual(result["isError"], not obj["ok"])
         return obj
 
+    def test_read_recovery_not_advertised_without_a_direct_read(self):
+        self.open_mcp("--discovery", "--allow", wire.ALLOW, "--tools", "tg_changes")
+        match, = self.call("tg_tool_search", query="tg_changes")["data"]
+        self.assertNotIn("discover a direct read", match["description"])
+        self.assertNotIn("tg_history", str(match))
+        self.assertNotIn("tg_inspect", str(match))
+        self.assertEqual(list(self.listing()), INITIAL)
+
     def test_scoped_search_and_selection(self):
         self.open_mcp("--discovery", "--allow", wire.ALLOW, "--profile", "reader", "--writes", "preview",
                       "--tools", "tg_history,tg_inspect,tg_send,tg_members")

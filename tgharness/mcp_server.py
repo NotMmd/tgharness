@@ -339,10 +339,10 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
         props = inputs["properties"]
         props.pop("forget")
         props["limit"]["description"] = "Messages scanned before filtering; a pending replay keeps its page."
-        text = "New visible messages, oldest first. Start with from_now or backfill, then save next_cursor after processing."
+        text = "Monitor new visible messages oldest first. Start from_now or backfill; save meta.next_cursor after processing."
         if checkpoints:
-            text += " Or use since_last for local progress; ACK meta.ack separately only after processing. Deduplicate by ref."
-            text += " Optional recheck compares prior IDs in meta.updates. Check coverage and partial even with empty data."
+            text += " Or use since_last; deduplicate rows by ref. Process data and meta.updates before separate ACK of meta.ack."
+            text += " Optional recheck: check partial and meta.coverage.checked even if empty. Edit notices omit bodies."
             inputs["dependentSchemas"]["recheck"]["anyOf"].remove({"required": ["forget"]})
         else:
             inputs.pop("dependentSchemas")
@@ -488,11 +488,20 @@ class Bridge:
             raise ValueError("batch requires a granted read tool")
         self.write_mode = writes
         self.discovery = discovery
+        scope_hints(self.tools)
+        if "tg_changes" in self.tools and discovery and {"tg_inspect", "tg_history"} & self.tools.keys():
+            self.tools["tg_changes"].description += " For lost context, discover a direct read."
+        elif "tg_changes" in self.tools:
+            # Only name active recovery reads. Never expand the grant or poll on their behalf.
+            monitor = self.tools["tg_changes"]
+            if "tg_inspect" in self.tools:
+                monitor.description += " One missing or edited message: tg_inspect."
+            if "tg_history" in self.tools:
+                monitor.description += " Lost window: tg_history."
         if discovery:
             # Freeze the grant/profile/allowlist intersection. All dispatch paths
             # (including batch children and link suggestions) use only self.tools.
             self.subscriptions = InMemorySubscriptionBus()
-            scope_hints(self.tools)
             self.available = self.tools
             self.tools = {"tg_" + key: self.available["tg_" + key] for key in LOCAL}
             self.tools.update((tool.name, tool) for tool in discovery_tools())

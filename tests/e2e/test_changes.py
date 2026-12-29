@@ -110,6 +110,26 @@ class Changes(OfflineCase):
         self.assertEqual(empty["meta"]["scanned"], 2)
         self.assertEqual(self.page("--ack", empty["meta"]["ack"], "--topic", "8")["meta"]["committed"], "49")
 
+    def test_read_recovery_outside_coverage(self):
+        (self.home / "review-window").touch()
+        flags = ("--recheck", "2")
+        first = self.page(*flags, "--since-last", "--backfill", "3")
+        old = next(row for row in first["data"] if row["id"] == "47")
+        self.page(*flags, "--ack", first["meta"]["ack"])
+        self.start_server()
+        (self.home / "edited").touch()
+        quiet = self.page(*flags, "--since-last")
+        self.assertEqual(quiet["data"], [])
+        self.assertEqual(quiet["meta"]["updates"], [])
+        self.assertNotIn(old["id"], quiet["meta"]["coverage"]["checked"])
+        fresh = self.invoke("--agent", "--account", "work", "inspect", old["ref"])
+        self.assertEqual(fresh["meta"]["transport"], "ipc")
+        self.assertNotEqual(old.get("caption"), fresh["data"]["caption"])
+        self.assertEqual(fresh["data"]["caption"], "PRIVATE_EDIT")
+        guide = self.invoke("--agent", "schema", "changes")["data"]["description"]
+        for term in ("coverage.checked", "inspect", "history"):
+            self.assertIn(term, guide)
+
     def test_recheck_edits_without_new_messages_and_replay(self):
         (self.home / "review-window").touch()
         flags = ("--recheck", "3")

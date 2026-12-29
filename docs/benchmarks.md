@@ -2,6 +2,14 @@
 
 For real-account measurements see [Limited live history comparison](#limited-live-history-comparison).
 
+## Context recovery rerun
+
+After the routing-hint update on top of `7948060`, run `python -I tests/bench_recovery.py` using the installed MCP and tokens extras with prepared `o200k_base` ranks. The offline client keeps a fixed `tg_changes,tg_inspect,tg_history` selection and local checkpoints. It checks the ordered latest 20 brief rows against fresh history after initialization, two arrivals, a quiet poll, one edit, another quiet poll, loss of context and a final quiet poll. Only the extra `ref` is stripped. The edit is read by reference before ACK; after context loss, a direct history refresh replaces polling. Local pacing is disabled for the synthetic comparison only.
+
+All 21 snapshots matched over three runs. Median session totals: 11,199 tokens for seven history calls vs 5,449 for eleven adaptive calls (51.34% less), including backfill, ACKs and recovery. This measures compact structured responses, not request tokens, model accuracy, provider caching, billing or speed. It compares strategies, not two builds. Random IDs can shift counts slightly.
+
+With the updated hints, `bench_discovery.py` measured 11,201 definition tokens vs 569 + 181 search + 747 describe through first use. `bench_mcp.profiles(rounds=2, names=("minimal", "full"))` measured 2,222 vs 11,201 tokens. Earlier candidate numbers below are retained for comparison.
+
 ## Release candidate rerun
 
 For the [v1.0.0 draft](releases/1.0.0.md), the installed `0.8.0rc1` package matched the runtime sources at `8781add`. The baseline was an export of `tgharness/` from the peeled public `v0.5.2` tag (`5da5c7c`). No private builds or accounts were used. Both ran on one Linux host with affinity limited to two CPUs, Python 3.12.13, PyroTGFork 2.2.24.1 and MCP SDK 2.4.1 available. This compares application code under common dependencies, not original lockfiles.

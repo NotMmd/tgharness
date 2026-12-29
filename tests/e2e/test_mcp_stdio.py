@@ -688,6 +688,39 @@ class Wire(OfflineCase):
         self.assertEqual([x["id"] for x in page["data"]], ["50", "51"])
         self.assertFalse((self.home / "sessions" / ".tgharness-checkpoints").exists())
 
+    def test_read_recovery_on_fixed_catalog(self):
+        from tgharness.core import limits
+        self.configure()
+        (self.home / "review-window").touch()
+        limits.configure(self.home / "sessions" / "office.session", {"burst": 12})
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--checkpoints", "--tools", "tg_changes,tg_inspect,tg_history")
+        tools = self.rpc("tools/list")["result"]["tools"]
+        chat = dict(account="work", chat_id=CHAT)
+        stream = dict(**chat, consumer="monitor", recheck=3)
+        first = self.tool("changes", **stream, since_last=True, backfill=3)
+        self.assertTrue(first["ok"], first)
+        self.assertTrue(self.tool("changes", **stream, ack=first["meta"]["ack"])["ok"])
+        (self.home / "edited").touch()
+        page = self.tool("changes", **stream, since_last=True)
+        self.assertEqual(page["data"], [])
+        notice, = page["meta"]["updates"]
+        self.assertEqual(notice["type"], "edited")
+        self.assertNotIn("PRIVATE_EDIT", str(page))
+        current = self.tool("inspect", account="work", ref=notice["ref"])
+        self.assertEqual(current["data"]["caption"], "PRIVATE_EDIT")
+        self.assertTrue(self.tool("changes", **stream, ack=page["meta"]["ack"])["ok"])
+        # A consumer can lose its prior rows while the checkpoint survives.
+        quiet = self.tool("changes", **stream, since_last=True)
+        self.assertEqual((quiet["data"], quiet["meta"]["updates"]), ([], []))
+        window = self.tool("history", **chat, limit=3)
+        self.assertEqual([m["id"] for m in window["data"]], ["49", "48", "47"])
+        self.assertEqual(window["data"][-1]["caption"], current["data"]["caption"])
+        self.assertEqual(tools, self.rpc("tools/list")["result"]["tools"])
+        guide = next(t["description"] for t in tools if t["name"] == "tg_changes")
+        for term in ("coverage.checked", "tg_inspect", "tg_history"):
+            self.assertIn(term, guide)
+
     def test_recheck_mcp_opt_in_and_rate_budget(self):
         from tgharness.core import limits
         self.configure()
@@ -696,6 +729,12 @@ class Wire(OfflineCase):
         limits.configure(session, {"burst": 12})
         self.start_server()
         self.open_mcp("--allow", ALLOW, "--checkpoints", "--tools", "tg_changes")
+        tools = self.rpc("tools/list")["result"]["tools"]
+        guide = next(t["description"] for t in tools if t["name"] == "tg_changes")
+        self.assertNotIn("tg_dialogs", str(tools))
+        self.assertNotIn("tg_resolve", str(tools))
+        self.assertNotIn("tg_inspect", guide)
+        self.assertNotIn("tg_history", guide)
         params = dict(account="work", chat_id=CHAT, consumer="monitor", recheck=3)
         self.assertFalse(self.tool("changes", **params, from_now=True)["ok"])
         first = self.tool("changes", **params, since_last=True, from_now=True)

@@ -8,6 +8,8 @@ For independent reads on one verified account, group up to eight using `tg_batch
 
 For “what needs my attention?” use `inbox` / `tg_inbox`. Check `latest`, `earlier` and their evidence; a Telegram attention flag is not proof of a reply. Report gaps when `meta.partial` is true. [Inbox budgets](CLI.md#triage-unread-chats).
 
+A cursor tracks delivery, not what you still remember. For one known message, go straight to `inspect` / `tg_inspect`; for a missing window, use bounded `history` / `tg_history` in the same account, chat and topic. Do not poll first. For monitoring, keep only the evidence you need. Invalidate edited text and captions; if needed, read the notice's `ref` before ACK. An empty page cannot verify earlier messages beyond `meta.coverage.checked`. Check gaps and unavailable IDs too. If a read is unavailable, report the gap rather than reuse stale text.
+
 For recurring reads use `changes` / `tg_changes` with a stable consumer and explicit start (`from_now` or `backfill`). Process the whole page, deduplicate by `ref`, then save `meta.next_cursor`. With opt-in `since_last` send `meta.ack` separately instead, even on empty filtered pages. For earlier edits, reactions or replies use a managed `recheck` window (1–32), keep it on ACK, and process `meta.updates` even on empty pages. Check `meta.partial` and `meta.coverage`; unavailable does not mean deleted. Never ACK on partial processing. See [incremental reads](CLI.md#incremental-reads).
 
 ## Profiles and permissions

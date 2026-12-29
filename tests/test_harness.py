@@ -145,7 +145,8 @@ class SkillPackageTests(unittest.TestCase):
         text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
         frontmatter = yaml.safe_load(text.split("---\n", 2)[1])
         self.assertEqual(frontmatter["name"], "telegram-harness")
-        self.assertEqual(frontmatter["metadata"]["version"], "0.5.2")
+        from tgharness import __version__
+        self.assertEqual(frontmatter["metadata"]["version"], __version__)
         self.assertLessEqual(len(frontmatter["description"]), 60)
         self.assertTrue(frontmatter["description"].endswith("."))
         # Portable metadata must be strings. A terminal-only gate hides the skill on MCP hosts.

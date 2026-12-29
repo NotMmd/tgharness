@@ -33,7 +33,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install .
+      - run: python -m pip install uv==0.11.19
+      - name: Build the distribution and install its wheel
+        run: |
+          uv lock --check
+          uv build
+          python -m pip install ./dist/tgharness-*.whl
+          python -m pip check
+          tgharness --version
+          tgharness --agent --compact examples history
       - run: python -I -m unittest discover -s tests -v
       - run: python -m compileall -q tgharness
 

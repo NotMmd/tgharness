@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tgharness"
-version = "0.5.2"
+version = "0.8.0rc1"
 description = "Telegram MTProto harness for AI agents, powered by PyroTGFork."
 readme = "README.md"
 requires-python = ">=3.10"

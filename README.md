@@ -10,14 +10,14 @@
 [![Framework: PyroTGFork](https://img.shields.io/badge/Framework-PyroTGFork-2ca5e0.svg?style=flat-square)](https://telegramplayground.github.io/pyrogram/index.html)
 [![Protocol: Raw MTProto](https://img.shields.io/badge/Protocol-Raw%20MTProto-8b5cf6.svg?style=flat-square)](https://core.telegram.org/mtproto)
 [![Python: 3.10+](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12-3776ab.svg?style=flat-square)](https://www.python.org)
-[![Interface: CLI & JSON](https://img.shields.io/badge/Interface-CLI%20%7C%20Structured%20JSON-10b981.svg?style=flat-square)](#what-it-gives-an-agent)
+[![Interface: CLI & JSON](https://img.shields.io/badge/Interface-CLI%20%7C%20Structured%20JSON-10b981.svg?style=flat-square)](#capabilities)
 [![Platform: AI Agents](https://img.shields.io/badge/Agents-Hermes%20%7C%20Codex%20%7C%20Claude-f97316.svg?style=flat-square)](#give-this-to-your-agent)
 
 <p align="center">
   <code>tgharness</code> gives an agent a stable CLI/JSON interface to one or many Telegram accounts while keeping the full PyroTGFork surface reachable through dynamic Client calls, Raw MTProto, and a Python escape hatch.
 </p>
 
-[Features](#what-it-gives-an-agent) • [Give This To Your Agent](#give-this-to-your-agent) • [Install](#install) • [Setup & Login](#setup-and-first-account) • [Multi-Account](#multi-account-sessions) • [Common Operations](#common-telegram-operations) • [JSON Protocol](#json-protocol)
+[Features](#capabilities) • [Give This To Your Agent](#give-this-to-your-agent) • [Install](#install) • [Setup & Login](#setup-and-first-account) • [Multi-Account](#multi-account-sessions) • [Common Operations](#common-telegram-operations-trusted-interactive-cli) • [JSON Protocol](#json-protocol)
 
 ---
 
@@ -25,6 +25,12 @@
 
 > [!IMPORTANT]
 > This project uses **PyroTGFork**, installed as `pyrotgfork` and imported through the `pyrogram` Python namespace. API behavior and signatures must be checked against the [PyroTGFork documentation](https://telegramplayground.github.io/pyrogram/index.html), not upstream Pyrogram documentation.
+
+> [!NOTE]
+> **0.8.0rc1 is a local release candidate.** For a side-by-side wheel install,
+> command changes and rollback, use the [migration guide](docs/migration.md).
+> The `main` bootstrap below installs the public branch, not this candidate.
+> [Draft release notes](CHANGELOG.md) · [Verification checklist](docs/release-checklist.md)
 
 ## Capabilities
 

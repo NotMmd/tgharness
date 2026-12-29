@@ -1,5 +1,28 @@
 # Release checklist
 
+## Offline package gate
+
+- [ ] Freeze a clean revision. Confirm package, lock, installed `--version` and
+  bundled skill agree. Record the public branch and tag separately. Run the
+  [command migration check](migration.md#command-compatibility) before cutover.
+- [ ] Build in a fresh, tracked-only export: `uv lock --check` then `uv build`.
+  Build the wheel from the sdist, inspect both file lists, license and entry
+  point. Reject local state, secrets, session artifacts and developer paths.
+  Record SHA-256 checksums. No upload, release tag or bootstrap during this gate.
+- [ ] In clean environments install the actual wheel, not the checkout. Verify
+  `--version`, `--agent --compact examples history` and `python -m pip check`
+  or `uv pip check`. Use Python 3.10, 3.11 and 3.12 for the base CLI. Verify
+  isolated imports and no implicit MCP, Pillow, PyAV or tokenizer dependency.
+- [ ] Run `python -I -m unittest discover -s tests -p 'test_release_contract.py'`
+  and repeat for `test_fork_contract.py` and `test_ipc_version.py`. Install
+  the MCP extra on 3.11 and 3.12. Run `test_mcp_compat.py` without skips.
+  Run the complete suite with all extras and prepared public ranks offline.
+- [ ] Rehearse rollback without a Telegram connection. Record unsupported
+  switches, opt-in permissions and measured regressions. Check the
+  [draft release notes](../CHANGELOG.md) against the actual artifacts.
+- [ ] Obtain separate approval for publishing **and** for any migration of
+  the personal CLI or service. Passing this checklist does not authorize either.
+
 ## Limited live read gate
 
 Do not run this as part of automatic CI. A successful check is evidence for

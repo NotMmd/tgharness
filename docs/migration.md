@@ -1,0 +1,110 @@
+# Migration to 0.8.0rc1
+
+This is an unpublished, side-by-side candidate. The number distinguishes it
+from both the public 0.5.2 package and a separately maintained 0.7.3 CLI.
+It is not a tag or a recommendation to replace a working daemon.
+
+## Install into a fresh directory
+
+Use the wheel from this kit, **not** `bootstrap.sh` or an upgrade from `main`.
+Run from the extracted kit. On Linux, check the manifest with `sha256sum -c SHA256SUMS`
+(on macOS: `shasum -a 256 -c SHA256SUMS`). Obtain the kit from a trusted source;
+checksums can detect damage, not prove authorship.
+
+```sh
+umask 077
+python3.12 -m venv ./rc-env
+./rc-env/bin/python -m pip install ./tgharness-0.8.0rc1-py3-none-any.whl
+./rc-env/bin/tgharness --version
+./rc-env/bin/tgharness --agent --compact examples history
+```
+
+The wheel contains the CLI and library, not their dependencies. Installation
+requires an index or a compatible pre-populated wheelhouse. No login or session
+is needed for the two checks. For reproducible dependencies use the included
+source archive, extract it, then run `uv sync --locked --no-editable --python 3.12`
+from the directory with `uv.lock`. Use a fresh environment, not the one that
+runs your current CLI. The optional agent guide is in `skills/telegram-harness/`
+in the source archive. Review before copying it; the wheel does not update skills.
+
+- Base CLI: Python 3.10+, PyroTGFork `>=2.2.24,<3`. The test matrix targets 3.10–3.12.
+- MCP: Python 3.11+ and `mcp` extra (SDK `>=2.4.1,<2.5`). On 3.10 the dependency
+  marker skips the SDK even if requested. The CLI remains usable.
+- Optional `tokens` needs local vocabularies; `preview` needs Pillow; `frames`
+  adds PyAV and rlottie for motion. Install the selected extras on the executing
+  daemon, not just the bridge. Native wheel availability depends on the platform.
+  For example, with Python 3.12 and the kit in the current directory:
+
+```sh
+./rc-env/bin/python -m pip install './tgharness-0.8.0rc1-py3-none-any.whl[mcp,tokens,preview,frames]'
+./rc-env/bin/tgharness mcp --help
+```
+
+See [token preparation](../README.md#optional-token-budget-for-history) and
+[MCP configuration](mcp.md). Preparing the vocabularies is a separate download.
+
+## Command compatibility
+
+Counts are unique top-level argparse names including aliases, not numbers of
+MCP tools or guarantees about behavior. They exclude nested subcommands.
+
+| Source | Names | Same names in RC | RC-only vs source |
+|---|---:|---:|---:|
+| GitHub `main` `a51d992`, 0.5.2 | 27 | 27 | 62 |
+| Single-account installation 0.7.3 | 36 | 31 | 58 |
+| Candidate | 89 | 89 | 0 |
+
+The public tag `v0.5.2` (`5da5c7c`) and `main` differ in packaging, license
+and presentation, not CLI code. All public global flags remain. The public
+`setup --api-hash` flag is intentionally gone. No public account subcommand
+was removed. Use `account status NAME` for a local check. For the older
+single-account installation, the five missing names are the first five rows
+below. Use an explicit `--account NAME` **before** the command.
+
+| Old invocation | Migration and limits |
+|---|---|
+| `act` | Split into independent reads and individually authorized actions. Use `batch` for reads only. Replies use `send --reply-to`; reactions use `react`. No mixed action replay or continue-on-error switch. |
+| `member` | `members CHAT --limit 5` pages visible members. For an exact user, an authorized operator can use `call get_chat_member` with `chat_id,user_id`. A missing page entry is not absence. |
+| `read` | This **marks messages as seen**. It was not a history fetch. Use Telegram manually or an expressly authorized operator's `call read_chat_history` with `chat_id,max_id`. `history` for passive reads. |
+| `resolve-chat` | Use `dialogs --limit 20` and its cursor, match the requested title or username locally, confirm the ID with `get-chat`. Ask on ambiguity. No implicit fuzzy pick. `resolve` is for t.me message links. |
+| `typing` | This sends a chat action. Operator-only `call send_chat_action` uses `chat_id`, `action` (e.g. `{"$enum":"ChatAction.TYPING"}`) and optional `message_thread_id`. Not a read. |
+| `setup` | Enter credentials privately in the interactive wizard. Do not supply the hash on argv, send it to an agent or rerun setup on a working session. |
+| `capabilities` | For local discovery use `--agent commands`. For a specific account use `capabilities --chat CHAT --local`. Omitting `--local` can make online checks. |
+| `context` | Replace `CHAT --focus ID` with `context LINK --focus auto` using a message link or complete native ref. `quote` targets the row containing the quote. For a recent window use bounded `history`; old truncation and exclusion flags are not accepted. |
+| `batch` | Pipe a JSON object with `requests` (1–8 independent reads). See `--agent examples batch`. Check each result; no `--operations` array or mixed writes. |
+| `watch` | Requires an events-enabled owner. Use `--new`, `--edits`, `--reactions`, `--deletes` and `--limit` instead of `--types` and `--count`. Filter incoming messages downstream only when `outgoing` is explicitly false. No membership-update stream or exact `--incoming-only` parity. |
+| `send` | `--thread` becomes `--topic`; for agent replies preview with `--dry-run` and run only after independent approval. |
+| `search` | `--topic` replaces `--thread`. Use a bounded view and pagination instead of `--max-text`; no identical character cutoff. |
+| `react` | Use `set`, `add` or `remove` and the specific reaction. Inspect your current choices before removing one. No reviewed `--big` or blanket `--clear`. |
+
+`call`, `raw`, `python` and `exec` are unrestricted operator interfaces, **not**
+agent tools, permission upgrades or fallbacks after denial. Do not automate
+those substitutions. Retain a legacy workflow separately if it requires the
+exact behavior, without opening a second owner of the same session. For
+reviewed edits, deletions and transfers use the explicit `*-message` commands,
+not the similarly named unrestricted legacy CLI commands. A successful preview
+does not mean delivery. Check receipts after ambiguous outcomes; never replay.
+
+## Cutover and rollback checklist
+
+- [ ] Record old executable, interpreter, matched daemon and bridge commands,
+  skill version, grants, config and data locations. Keep the old environment.
+  Avoid putting account details, sessions or secrets in a distribution.
+- [ ] Verify the RC offline first. Audit aliases and write boundaries, test
+  scripts against the new grammar, and explicitly approve any real cutover.
+- [ ] At an authorized maintenance window, stop new requests and resolve pending
+  receipts. Stop the old owner cleanly before any new one opens the session.
+  Back up closed local state privately. Never run `setup` to fix IPC mismatch.
+- [ ] Switch CLI, `serve`, and MCP as a unit. Scoped IPC uses `scoped.v4.` plus
+  feature-specific prefixes, not a universal version handshake. `DAEMON_OUTDATED`
+  means stop and match versions, not retry with a weaker request. No fallback to
+  direct execution to evade ownership. Reauthorize events and write scopes separately.
+- [ ] Verify local `doctor` and `account status NAME` before a separately allowed
+  read-only identity check. Verify the expected account, peer and matching IPC.
+  Restart watches with a fresh cursor and backfill gaps; do not reuse approvals.
+- [ ] To roll back, quiesce the new owner, reconcile receipts and stop it.
+  Restore the previous executables, matching daemon, bridge, guide and settings.
+  Do not overwrite newer session files or replay uncertain writes. If local state
+  is incompatible, isolate it for operator review before reopening any account.
+  If only evaluating offline, discard the isolated environment; no live changes
+  need undoing.

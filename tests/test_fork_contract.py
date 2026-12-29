@@ -19,6 +19,8 @@ class ForkContractTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("send_video_note", result.stdout)
         self.assertIn("get_chat_history", result.stdout)
+        for method in ("get_chat_member", "read_chat_history", "send_chat_action"):
+            self.assertIn(method, result.stdout.splitlines())
 
 
 if __name__ == "__main__":
@@ -30,7 +32,8 @@ if __name__ == "__main__":
 
     sys.addaudithook(deny_network)
     from pyrogram import Client
-    from tgharness.core.gateway import dispatch_convenience
+    from tgharness.cli import _command_args, build_parser
+    from tgharness.core.gateway import call_client_method, dispatch_convenience
 
     class SignatureProbe:
         # Bind the arguments the gateway actually emits. Never instantiate a Client.
@@ -50,6 +53,17 @@ if __name__ == "__main__":
 
     async def check_gateway():
         probe = SignatureProbe()
+        # Parse migration recipes and bind the decoded arguments, never a real client.
+        parser = build_parser()
+        for method, params in (
+            ("get_chat_member", '{"chat_id":100,"user_id":42}'),
+            ("read_chat_history", '{"chat_id":100,"max_id":42}'),
+            ("send_chat_action", '{"chat_id":100,"action":{"$enum":"ChatAction.TYPING"},"message_thread_id":7}'),
+        ):
+            ns = parser.parse_args(["--account", "work", "call", method, "--params", params])
+            command, args = _command_args(ns)
+            assert command == "call"
+            await call_client_method(probe, args["method"], args["params"])
         inspect.signature(Client.get_dialogs).bind(None, limit=21, pinned_only=True, chat_list=1)
         inspect.signature(Client.get_dialogs_count).bind(None, chat_list=1)
         for op in ("me", "history", "get_messages", "send", "upload",

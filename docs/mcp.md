@@ -8,6 +8,19 @@ Prefer the scoped bridge when available. Do not fall back to CLI after denial. R
 
 For an already verified account and a known link, go straight to `tg_inspect` (`ref`) or `tg_context` (`link`). For new work use `tg_accounts` to choose an alias and `tg_identity` with permission to verify it. If that tool is unavailable and verification is required, stop. On `SESSION_CHANGED` or `DAEMON_OUTDATED`, ask the operator to check the daemon mapping and version. Do not open a second session.
 
+## Candidate compatibility
+
+Use matching CLI, daemon and bridge builds. On Python 3.10 install only the base
+CLI; for MCP use Python 3.11+ with SDK `>=2.4.1,<2.5`. The stdio tests cover
+`2026-07-28` and legacy `2025-11-25`, not arbitrary clients or a network service.
+These are MCP protocol revisions, **not** the daemon protocol. Scoped IPC uses
+`scoped.v4.` plus feature-specific request names such as `scoped.guard.v1.` and
+`scoped.bundle.v2.`. A newer client must not silently drop a constraint for an
+older daemon. On `DAEMON_OUTDATED` stop, check ownership and follow the
+[migration checklist](migration.md). A profile never grants a chat or write.
+Approval stays in the operator's local terminal. No arbitrary Client calls,
+raw MTProto, Python execution or login are delegated through MCP.
+
 ## Install from this checkout
 
 Python 3.11+ is required for the optional SDK, not for the base CLI. Use a separate environment for development. With uv:

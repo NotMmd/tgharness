@@ -1,4 +1,4 @@
-# Migration to 0.8.0rc1
+# Migration to 1.0.0
 
 This is an unpublished, side-by-side candidate. The number distinguishes it
 from both the public 0.5.2 package and a separately maintained 0.7.3 CLI.
@@ -14,10 +14,18 @@ checksums can detect damage, not prove authorship.
 ```sh
 umask 077
 python3.12 -m venv ./rc-env
-./rc-env/bin/python -m pip install ./tgharness-0.8.0rc1-py3-none-any.whl
+./rc-env/bin/python -m pip install ./tgharness-1.0.0-py3-none-any.whl
 ./rc-env/bin/tgharness --version
+./rc-env/bin/tgharness help account login
 ./rc-env/bin/tgharness --agent --compact examples history
 ```
+
+If `account` is an invalid command, check `type -a tgharness` and compare
+`--version` with the explicit path above. Starting a new shell does not
+upgrade the executable. For personal QR login, install `qrencode`, then use
+`./rc-env/bin/tgharness account login work --qr` for an existing alias or
+`./rc-env/bin/tgharness account add work --login --qr` for a new one.
+Use a private terminal and do not share the QR code.
 
 The wheel contains the CLI and library, not their dependencies. Installation
 requires an index or a compatible pre-populated wheelhouse. No login or session
@@ -36,7 +44,7 @@ in the source archive. Review before copying it; the wheel does not update skill
   For example, with Python 3.12 and the kit in the current directory:
 
 ```sh
-./rc-env/bin/python -m pip install './tgharness-0.8.0rc1-py3-none-any.whl[mcp,tokens,preview,frames]'
+./rc-env/bin/python -m pip install './tgharness-1.0.0-py3-none-any.whl[mcp,tokens,preview,frames]'
 ./rc-env/bin/tgharness mcp --help
 ```
 

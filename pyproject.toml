@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tgharness"
-version = "0.8.0rc1"
-description = "Telegram CLI and local MCP server for AI agents. Search chats, follow replies and preview media across accounts. Review messages before sending via MTProto."
+version = "1.0.0"
+description = "Telegram CLI and local MCP server for AI agents. Manage user accounts and bots via MTProto or the HTTP Bot API. Search chats and review messages before sending."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "LicenseRef-MITNC-1.0"
@@ -23,10 +23,10 @@ keywords = [
     "agent-harness",
     "ai-agent",
     "mtproto",
+    "telegram-bot-api",
     "pyrotgfork"
 ]
 classifiers = [
-    "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",

@@ -1810,7 +1810,7 @@ wheels = [
 
 [[package]]
 name = "tgharness"
-version = "0.8.0rc1"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyrotgfork" },

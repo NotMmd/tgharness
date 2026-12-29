@@ -29,6 +29,10 @@ class ReleaseContract(unittest.TestCase):
         for name in ("pyproject.toml", "uv.lock"):
             data = (root / name).read_text(encoding="utf-8")
             self.assertIn(f'name = "tgharness"\nversion = "{version}"', data)
+        skill = (root / "skills/telegram-harness/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn(f'version: "{version}"', skill)
+        migration = (root / "docs/migration.md").read_text(encoding="utf-8")
+        self.assertIn(f"./tgharness-{version}-py3-none-any.whl", migration)
         result = [e for e in metadata.distribution("tgharness").entry_points if e.name == "tgharness"]
         self.assertEqual([e.value for e in result], ["tgharness.cli:main"])
 
@@ -43,7 +47,8 @@ class ReleaseContract(unittest.TestCase):
         doc = guide.read_text(encoding="utf-8")
         for name in missing | {"watch", "react", "batch", "context", "setup", "search", "send"}:
             self.assertIn(f"| `{name}` |", doc)
-        for argv in ("dialogs --limit 20", "members @example --limit 5", "history @example --limit 5",
+        for argv in ("help account login", "account login test --qr", "account add test --login --qr",
+                     "dialogs --limit 20", "members @example --limit 5", "history @example --limit 5",
                      "watch --chat @example --new --limit 3", "context t.me/example/7/42 --focus quote",
                      "search @example plan --topic 7", "send @example text --topic 7 --dry-run",
                      "react @example 42 remove 👋 --dry-run", "examples batch"):

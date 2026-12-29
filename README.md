@@ -27,9 +27,12 @@
 > This project uses **PyroTGFork**, installed as `pyrotgfork` and imported through the `pyrogram` Python namespace. API behavior and signatures must be checked against the [PyroTGFork documentation](https://telegramplayground.github.io/pyrogram/index.html), not upstream Pyrogram documentation.
 
 > [!NOTE]
-> **0.8.0rc1 is a local release candidate.** For a side-by-side wheel install,
+> **Testing 1.0.0 alongside another install?** Run `tgharness --version` and
+> `tgharness help account login` with the same executable. If `account` is
+> missing, check `type -a tgharness` and use the new environment's full path.
+> For a side-by-side wheel install,
 > command changes and rollback, use the [migration guide](docs/migration.md).
-> The `main` bootstrap below installs the public branch, not this candidate.
+> The `main` bootstrap below installs the public branch, not a pinned version.
 > [What changes in v1.0.0](docs/releases/1.0.0.md) · [Changelog](CHANGELOG.md) · [Verification checklist](docs/release-checklist.md)
 
 ## Capabilities

@@ -21,7 +21,7 @@ from .core import (
     to_jsonable,
 )
 
-__version__ = "0.8.0rc1"
+__version__ = "1.0.0"
 __all__ = [
     "AccountConfig",
     "AccountPool",

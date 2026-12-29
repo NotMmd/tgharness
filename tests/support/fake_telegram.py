@@ -908,6 +908,15 @@ class OfflineClient:
             self.dispatcher.updates_queue.put_nowait((wire(update), users, chats))
 
     async def connect(self):
+        if Path('qr-fixture').exists():
+            self.api_id, self.api_hash = 1, 'synthetic'
+            self.exports = 0
+            async def save_id(uid):
+                self.uid = uid
+            async def save_bot(flag):
+                Path('qr-result').write_text(f'{self.name}:{self.uid}:{flag}')
+            self.storage = SimpleNamespace(user_id=save_id, is_bot=save_bot)
+            return False
         if self.name == "office" and Path("locked-office").exists():
             import sqlite3
             raise sqlite3.OperationalError("database is locked PRIVATE_LOCK_DETAIL")
@@ -1128,7 +1137,28 @@ class OfflineClient:
                 users={202: decode(r.User(id=202, first_name="Sender"))}, chats={chat.id: decode(chat)}, replies=0))
         return result
 
+    async def disconnect(self):
+        pass
+
+    async def handle_updates(self, update):
+        pass
+
     async def invoke(self, query, *, sleep_threshold, retries):
+        if Path('qr-fixture').exists():
+            from pyrogram import raw
+            import time
+            assert isinstance(query, raw.functions.auth.ExportLoginToken)
+            assert query.except_ids == [] and query.api_id == 1
+            self.exports += 1
+            if self.exports == 1:
+                event = raw.types.UpdateShort(update=raw.types.UpdateLoginToken(), date=int(time.time()))
+                asyncio.get_running_loop().call_soon(lambda: asyncio.create_task(self.handle_updates(event)))
+                return raw.types.auth.LoginToken(token=b'fixture-secret', expires=int(time.time()) + 30)
+            user = raw.types.User(id=202, first_name='Test', bot=False)
+            from io import BytesIO
+            from pyrogram.raw.core import TLObject
+            result = raw.types.auth.LoginTokenSuccess(authorization=raw.types.auth.Authorization(user=user))
+            return TLObject.read(BytesIO(result.write()))
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw

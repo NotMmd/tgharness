@@ -44,7 +44,7 @@ The installed package is `pyrotgfork`; the Python import namespace remains `pyro
 
 ## Credentials
 
-Do not ask the user to paste API hashes, confirmation codes, 2FA passwords, session strings, or session files into chat. Have the user run authorization locally:
+Do not ask the user to paste login QR codes, login links, API hashes, confirmation codes, 2FA passwords, session strings, or session files into chat. Have the user run authorization locally:
 
 ```bash
 tgharness setup

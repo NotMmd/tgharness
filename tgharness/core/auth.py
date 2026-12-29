@@ -162,6 +162,7 @@ def setup_interactive(
     session_name: str | None = None,
     workdir: str | Path | None = None,
     config_path: str | Path | None = None,
+    qr: bool = False,
 ) -> Config:
     _require_terminal()
     path = Path(config_path).expanduser() if config_path else DEFAULT_CONFIG_PATH
@@ -170,7 +171,7 @@ def setup_interactive(
     route = None
     if not path.exists():
         from .config import proxy_settings, validate_sender
-        kind = _prompt("Account type · user / bot", "user").lower()
+        kind = "user" if qr else _prompt("Account type · user / bot", "user").lower()
         route = {"kind": kind}
         if kind == "bot":
             print("Bot · MTProto · dedicated session with app credentials and a bot token, not a personal account.")
@@ -241,6 +242,7 @@ async def login_interactive(
     *,
     cfg: Config | None = None,
     phone: str | None = None,
+    qr: bool = False,
     account: str | None = None,
 ) -> Any:
     _require_terminal()
@@ -250,6 +252,9 @@ async def login_interactive(
         raise HarnessError("ACCOUNT_REQUIRED", "One explicit account is required.",
                            "Run tgharness account login NAME in a local terminal.")
     account_cfg = active.account(account, allow_disabled=True)
+    if qr and (account_cfg.kind != "user" or phone is not None or not sys.stdout.isatty()):
+        raise HarnessError("INVALID_ARGUMENT", "QR login is for personal accounts in a private terminal.",
+                           "Check the account alias and omit --phone.")
     app = get_client(cfg=active, account=account_cfg.name, allow_disabled=True)
     connected = False
     _title(f"Telegram login · {account_cfg.name}")
@@ -278,19 +283,28 @@ async def login_interactive(
             _ok(f"Logged in as bot · {_verified_identity(user)}")
             return user
 
-        chosen_phone = phone or _prompt("Phone", "+")
-        sent = await app.send_code(chosen_phone)
-        delivery = _sent_code_label(sent)
-        timeout = getattr(sent, "timeout", None)
-        timeout_text = f" · resend in {timeout}s" if timeout else ""
-        print(f"Code sent: {delivery}{timeout_text}")
-        code = getpass.getpass("Login code: ").strip().replace(" ", "").replace("-", "")
-        if not code:
-            raise ValueError("Login code is required")
-
         from pyrogram.errors import SessionPasswordNeeded
+        if phone is None and not qr and sys.stdout.isatty():
+            method = _prompt("Sign in · phone / qr", "phone").lower()
+            if method not in ("phone", "qr"):
+                raise HarnessError("INVALID_ARGUMENT", "Unknown login method.", "Choose phone or qr.")
+            qr = method == "qr"
         try:
-            user = await app.sign_in(chosen_phone, sent.phone_code_hash, code)
+            if qr:
+                from .qr_login import authorize
+                user = await authorize(app, account_cfg)
+            else:
+                chosen_phone = phone or _prompt("Phone", "+")
+                sent = await app.send_code(chosen_phone)
+                delivery = _sent_code_label(sent)
+                timeout = getattr(sent, "timeout", None)
+                timeout_text = f" · resend in {timeout}s" if timeout else ""
+                print(f"Code sent: {delivery}{timeout_text}")
+                code = getpass.getpass("Login code: ").strip().replace(" ", "").replace("-", "")
+                if not code:
+                    raise ValueError("Login code is required")
+
+                user = await app.sign_in(chosen_phone, sent.phone_code_hash, code)
         except SessionPasswordNeeded:
             print(_style("Two-Step Verification required", "1;33"))
             password = getpass.getpass("2FA password: ")

@@ -235,6 +235,8 @@ def build_parser() -> argparse.ArgumentParser:
     account_login = account_sub.add_parser("login", help="authorize one registered account interactively")
     account_login.add_argument("name", nargs="?", help="exact alias; required with multiple accounts")
     account_login.add_argument("--phone")
+    for entry in (account_login, login, account_add, setup):
+        entry.add_argument("--qr", action="store_true", help="link a user from Telegram Devices (private terminal, qrencode)")
 
     for action in ("enable", "disable", "default"):
         p = account_sub.add_parser(action, help=f"{action} a configured account")
@@ -659,7 +661,7 @@ async def _run_account_command(namespace: argparse.Namespace) -> int:
         # When immediate login is requested, keep the new account disabled until authorization is complete.
         desired_enabled = not namespace.disabled
         from .core.config import validate_sender
-        kind, expected = namespace.kind, namespace.expected_id
+        kind, expected = ("user" if namespace.qr else namespace.kind), namespace.expected_id
         if namespace.login and kind is None and namespace.phone is None:
             kind = input("Account type · user / bot [user]: ").strip().lower() or "user"
         kind = kind or "user"
@@ -686,7 +688,7 @@ async def _run_account_command(namespace: argparse.Namespace) -> int:
 
         if namespace.login:
             refreshed = Config()
-            await login_interactive(cfg=refreshed, phone=namespace.phone, account=namespace.name)
+            await login_interactive(cfg=refreshed, phone=namespace.phone, qr=namespace.qr, account=namespace.name)
             if desired_enabled:
                 response = await _dispatch_with_transport(
                     "account_enable",
@@ -820,6 +822,8 @@ def _login_target(namespace):
         # Registered disabled; the daemon won't open it until login succeeds.
         return target
     account = config.account(target, allow_disabled=True)
+    if getattr(namespace, "qr", False) and account.kind != "user":
+        raise HarnessError("INVALID_ARGUMENT", "A bot cannot sign in with a QR code.", "Omit --qr.")
     state = socket_info(config.ipc_socket)["state"]
     if state == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check daemon ownership locally.")
@@ -871,6 +875,10 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     interactive = (namespace.command in {"setup", "login"} or getattr(namespace, "account_command", None) == "login"
                    or getattr(namespace, "login", False))
     tty = sys.stdin.isatty() and sys.stdout.isatty() and not namespace.json
+    if getattr(namespace, "qr", False) and (not interactive or namespace.phone is not None
+            or getattr(namespace, "no_login", False) or getattr(namespace, "kind", None) == "bot"):
+        raise HarnessError("INVALID_ARGUMENT", "QR login requires a user account and no phone argument.",
+                           "Use account login NAME --qr in a private terminal.")
     if interactive and (namespace.agent or not tty):
         raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive authorization requires a terminal.",
                            "Run the command locally in a private terminal without --json. Never share codes or passwords.")
@@ -901,16 +909,17 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     if interactive:
         chosen = _login_target(namespace)
         if namespace.command == "login" or getattr(namespace, "account_command", None) == "login":
-            await login_interactive(cfg=config, phone=namespace.phone, account=chosen)
+            await login_interactive(cfg=config, phone=namespace.phone, qr=namespace.qr, account=chosen)
             return 0
     if namespace.command == "setup":
         cfg = setup_interactive(
             api_id=namespace.api_id,
             session_name=namespace.session_name,
             workdir=namespace.workdir,
+            qr=namespace.qr,
         )
         if not namespace.no_login:
-            await login_interactive(cfg=cfg, phone=namespace.phone, account=chosen)
+            await login_interactive(cfg=cfg, phone=namespace.phone, qr=namespace.qr, account=chosen)
         return 0
 
     action = getattr(namespace, "account_command", None)

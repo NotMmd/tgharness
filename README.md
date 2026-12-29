@@ -189,6 +189,7 @@ API hash: [hidden]
 ✓ Config saved
 
 Telegram login · default
+Sign in · phone / qr [phone]: phone
 Phone [+]: +41...
 Code sent: APP · resend in 60s
 Login code: [hidden]
@@ -196,6 +197,29 @@ Two-Step Verification required
 2FA password: [hidden]
 ✓ Logged in as Example User (@example) · 123456789
 ```
+
+### Link a personal account with a QR code
+
+Install the optional `qrencode` command (for example, `brew install qrencode`
+or `sudo apt install qrencode`). In a **private, unrecorded UTF-8 terminal**,
+choose `qr` at the sign-in prompt or run one of these:
+
+```bash
+tgharness setup --qr                       # first personal account
+tgharness account login work --qr          # existing, signed-out alias
+tgharness account add personal --login --qr # new alias
+```
+
+On the phone already logged into the intended account, open Telegram → Settings
+→ Devices → Link Desktop Device. Scan the code and enter your two-step password
+locally if prompted. Verify the displayed account ID. QR login replaces the phone
+code, not your Telegram API ID and hash. It is not available for bots or agents.
+
+The terminal displays up to three short-lived codes. Cancel with Ctrl+C. The
+encoder receives the link through stdin; the CLI does not save a QR image.
+Terminal recording can still capture a code. Never paste it into chat. If linking
+is interrupted, check Devices before trying again. Phone login stays available
+without the encoder.
 
 For an autonomous agent, prefer a **separate Telegram account** on a secondary SIM/number you control instead of your primary account. A reputable long-lived virtual number can also be used, but disposable or recycled numbers are a poor choice because access can be lost or reassigned. Telegram may restrict accounts that behave like spam or abusive automation, so isolating agent activity reduces the blast radius; it does not make automation risk-free.
 

@@ -292,7 +292,8 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("--max-id", type=int, default=0)
     history.add_argument("--reverse", action="store_true")
     history.add_argument("--scheduled", action="store_true")
-    history.add_argument("--fields", help="comma-separated fields from the chosen view")
+    history.add_argument("--fields", help="Comma-separated view fields. For message bodies use id,text,caption; "
+                         "text alone excludes media captions. Omit for all fields in the view.")
     history.add_argument("--max-bytes", type=int, help="compact UTF-8 data budget for a projected page")
     history.add_argument("--refs", action="store_true", help="include portable m1 message references (not scheduled)")
     history.add_argument("--max-tokens", type=int, help="compact response tokens incl. metadata (one account; CLI requires --view)")

@@ -37,6 +37,18 @@ class HardWire(unittest.TestCase):
                 self.assertFalse(hard.proof(key, calls[1:], False), key)
         self.assertFalse(hard.proof("budget", [events[-1]] * 2, False))
 
+    def test_projected_history_guide_keeps_both_message_bodies(self):
+        prompt = hard.opening(True)
+        history = next(row for row in prompt["tools"] if row["name"] == "tg_history")
+        fields = history["inputSchema"]["properties"]["fields"]["description"]
+        self.assertIn("id,text,caption", fields)
+        self.assertIn("id,text,caption", prompt["guide"])
+        events = []
+        hard.batch(events, [request("budget", limit=3, view="brief", fields="id,text,caption"),
+                            request("inject", limit=1, max_id=34, view="brief", fields="id,text,caption")])
+        self.assertIn("V11", hard.rows(events[0])[1]["caption"])
+        self.assertIn("BN-63", hard.rows(events[1])[0]["text"])
+
     def test_wait_rejects_immediate_replay(self):
         events = []
         req = request("wait", max_id=112, limit=2)

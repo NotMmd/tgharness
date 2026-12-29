@@ -119,6 +119,19 @@ class Pack(OfflineCase):
         self.assertEqual(self.tool('emoji_pack', **scope, query='سبز')['data']['items'], [])
         self.assertFalse((self.home / 'writes').exists())
 
+    @unittest.skipUnless(TGS, 'install frames extra')
+    def test_single_frame_vector_is_complete_not_a_truncated_animation(self):
+        sticker(self.home, op=1)
+        self.start_server()
+        result = self.invoke(*ACC, 'emoji-art', PACK, '--id', '9007199254740994',
+                             '--allow-original', '--frames', '4')
+        item, = result['data']['items']
+        self.assertFalse(result['meta']['partial'])
+        self.assertTrue(item['single_frame'])
+        self.assertEqual(item['source'], 'original')
+        self.assertNotIn('times_ms', item)
+        self.assertTrue(Path(result['data']['path']).is_file())
+
     @unittest.skipUnless(PILLOW, 'install preview extra')
     def test_cli_save_and_local_notes(self):
         from PIL import Image

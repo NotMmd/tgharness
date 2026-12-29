@@ -93,7 +93,7 @@ def emoji_sheet(parts, codecs, count):
     status = [result for _, result in items]
     if not any(images for images, _ in items):
         return None, status
-    motion = any(times for images, times in items if images)
+    motion = any(len(images) > 1 for images, _ in items)
     if motion:
         columns, rows = max(len(images) for images, _ in items), len(parts)
     else:
@@ -109,7 +109,7 @@ def emoji_sheet(parts, codecs, count):
             draw.text((x + 72, y + 88), "?", font_size=30, anchor="mm", fill="white")
             continue
         for j, icon in enumerate(icons(images)):
-            if times:
+            if len(images) > 1:
                 draw.text((x + 40, y + 2), f"{times[j] / 1000:.3f} s", font_size=16, fill="white")
             draw.rectangle((x + 8, y + 24, x + 135, y + 151), fill="#767676")
             sheet.paste(icon, (x + 72 - icon.width // 2, y + 88 - icon.height // 2), icon)

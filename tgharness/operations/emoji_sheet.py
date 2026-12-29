@@ -78,6 +78,9 @@ async def _build(app, items, allow, count, budget, *, docs=None):
     for item, result in zip(items, status):
         if isinstance(result, str):
             item.setdefault('error', result)
+        elif result == [0]:
+            # A complete one-frame original can be a vector, not just a WebP.
+            item['single_frame'] = True
         elif result:
             item['times_ms'] = result
     if not image:

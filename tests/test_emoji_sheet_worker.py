@@ -77,6 +77,30 @@ class EmojiSheet(unittest.TestCase):
             label = image.crop((left + 35, 320, left + 140, 344))
             self.assertGreater(label.convert("L").getextrema()[1], 205)
 
+    @unittest.skipUnless(importlib.util.find_spec("rlottie_python"), "install frames extra")
+    def test_tgs_offset_is_not_duration(self):
+        import gzip
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from e2e.test_frames import sticker
+        with TemporaryDirectory() as root:
+            sticker(Path(root), fr=60, ip=120, op=299)
+            obj = json.loads(gzip.decompress((Path(root) / 'clip').read_bytes()))
+        layer = obj['layers'][0]
+        layer.update(ip=120, op=299)
+        keys = layer['ks']['p']['k']
+        keys[0]['t'], keys[1]['t'] = 120, 298
+
+        def clip(end, start=120):
+            return gzip.compress(json.dumps(dict(obj, ip=start, op=end)).encode())
+
+        image = self.sheet([clip(299), clip(361), clip(65536, 65530)], ['tgs'] * 3,
+                           [[0, 1483, 2967], 'FRAME_LIMIT', 'FRAME_LIMIT'])
+        for col, x in enumerate((28, 72, 116)):
+            r, g, b = image.getpixel((col * 144 + x, 88))
+            self.assertGreater(r, 215)
+            self.assertLess(max(g, b), 40)
+
     def webm(self, edge, frames):
         import av
         try:

@@ -133,8 +133,10 @@ def animated_sticker(raw, count, *, alpha=False):
     if (not obj.get("layers") or obj.get("fonts") or obj.get("chars")
             or any(not isinstance(a.get("layers"), list) or "p" in a or "u" in a for a in obj.get("assets", []))):
         raise ValueError
+    # Telegram also ships clips cut from longer timelines (e.g. [120, 299)).
+    # Bound absolute indices for the native decoder, and playable duration separately.
     if not (0 < obj["w"] <= 512 and 0 < obj["h"] <= 512 and 1 <= obj["fr"] <= 60
-            and 0 <= obj["ip"] < obj["op"] <= 240):
+            and 0 <= obj["ip"] < obj["op"] <= 65535 and obj["op"] - obj["ip"] <= 240):
         raise Limit
     # Re-serialize the validated tree (no duplicate JSON keys or non-finite literals).
     try:

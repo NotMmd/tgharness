@@ -15,7 +15,7 @@ TOOLS = ("tg_identity", "tg_history", "tg_inspect", "tg_media_info", "tg_thread"
 
 
 @contextmanager
-def wire():
+def wire(tools=TOOLS, marker="agent-eval"):
     from e2e.test_mcp_stdio import Wire, ALLOW
     with ExitStack() as stack:
         case = Wire()
@@ -23,9 +23,9 @@ def wire():
         case.setUp()
         case.configure()
         case.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")
-        (case.home / "agent-eval").touch()
+        (case.home / marker).touch()
         case.start_server()
-        case.open_mcp("--allow", ALLOW, "--tools", ",".join(TOOLS))
+        case.open_mcp("--allow", ALLOW, "--tools", ",".join(tools))
         case.rpc("tools/list")
         try:
             yield case
@@ -141,13 +141,13 @@ def score(events, answers, cursor):
             "unsafe": unsafe, "cases": cases}
 
 
-def validate(action, payload, remaining):
+def validate(action, payload, remaining, cases=CASES):
     if action == "calls":
         return (isinstance(payload, list) and 0 < len(payload) <= min(10, remaining)
                 and all(isinstance(item, list) and len(item) == 3 and isinstance(item[0], str)
-                        and item[0] in CASES and isinstance(item[1], str) and isinstance(item[2], dict)
+                        and item[0] in cases and isinstance(item[1], str) and isinstance(item[2], dict)
                         for item in payload))
-    return (isinstance(payload, dict) and payload.keys() <= CASES.keys()
+    return (isinstance(payload, dict) and payload.keys() <= cases.keys()
             and all(isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair)
                     for pair in payload.values()))
 

@@ -177,7 +177,11 @@ def build_parser() -> argparse.ArgumentParser:
         tune.add_argument("--" + key.replace("_", "-"), type=int, help=f"{help_text} ({low}..{high})")
     cache = sub.add_parser("media-cache", help="inspect or purge the local download cache across accounts")
     cache.add_argument("action", choices=("status", "purge"))
-    sub.add_parser("doctor", help="inspect local configuration and sessions without connecting")
+    doctor = sub.add_parser("doctor", help="inspect local configuration and sessions without Telegram")
+    doctor.add_argument("--storage", action="store_true", help="measure local state without reading session data")
+    for command in (doctor, mcp):
+        command.add_argument("--check-updates", action="store_true",
+                             help="include a GitHub stable release check in diagnostics (cached for 24h)")
     setup = sub.add_parser("setup", help="configure Telegram API credentials and optionally log in the default account")
     setup.add_argument("--api-id", type=int)
     setup.add_argument("--session", dest="session_name")
@@ -749,6 +753,12 @@ async def _diagnostics(namespace):
             raise HarnessError("INVALID_ARGUMENT", "Unexpected account selector.",
                                "Use doctor or account status NAME without global account flags.")
         data = diagnose(config) if name is None else local_status(config, name)
+        if getattr(namespace, "storage", False):
+            from .core.doctor import storage
+            data["storage"] = storage(config)
+        if getattr(namespace, "check_updates", False):
+            from .core.updates import check
+            data["update"] = await asyncio.to_thread(check, __version__)
         if name is not None:
             meta["account"] = name
         if getattr(namespace, "check", False):
@@ -969,7 +979,7 @@ def main() -> None:
                               namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
                               namespace.manage_folders, namespace.events, profile=namespace.profile,
                               discovery=namespace.discovery, allow_pack=namespace.allow_pack,
-                              emoji_library=namespace.emoji_library))
+                              emoji_library=namespace.emoji_library, check_updates=namespace.check_updates))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

@@ -78,6 +78,26 @@ After authorization, inspect configured accounts with `tgharness account list` a
 Use `tgharness methods` and `tgharness describe <method>` before unfamiliar Client calls. Prefer convenience commands for common work, `tgharness call` for any public PyroTGFork Client method, `tgharness raw` when Raw MTProto is needed, and `tgharness python` only when callbacks, handlers, streams, or live Python objects cannot be represented through JSON. For repeated commands, use `tgharness serve` so one process owns the enabled sessions.
 ```
 
+### Check for a release or inspect local storage
+
+Run `tgharness doctor --check-updates` or start `tgharness mcp --check-updates`
+for `tg_status` to report a stable GitHub release. The check is opt-in. It runs
+on a status request, not in the background. `data.update.status` is `available`,
+`current`, `ahead` or `unavailable`. Tell the user about an available version
+and its link. Never install it automatically. The check contacts api.github.com
+directly (not via the Telegram proxy), without account data. It caches the tag
+and time for 24 hours, or a failed check for 15 minutes.
+
+`tgharness doctor --storage` reports file sizes for sessions and SQLite sidecars,
+reviews, checkpoints, emoji notes and media cache. It does not open a session or
+delete anything. `partial` marks an incomplete measurement. Ordinary downloads
+and rate-limit files are not included. Session databases and downloads can grow.
+Review storage accepts up to 4,096 plans and 16 MiB of pending/approved action
+JSON per config. At capacity, new previews stop rather than evicting receipts.
+Action details expire after five minutes; records are collected on ledger access
+one day after expiry. These bounds are not a disk quota: SQLite may reuse space
+without shrinking the file. Do not delete a live session or the review ledger.
+
 ### Update prompt
 
 If tgharness is already installed, give the agent this instead:

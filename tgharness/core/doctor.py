@@ -6,6 +6,61 @@ from .config import validate_account_name
 from .errors import HarnessError, SessionMissing
 
 
+def storage(cfg):
+    """Report logical sizes, not disk allocation. Never open databases or prune files."""
+    from . import emoji_library, review
+    from .media_cache import Cache
+
+    cache = Cache(cfg)
+    data = dict(partial=False, media_limit_bytes=cache.cap, review_max_plans=review.MAX_PLANS,
+                review_max_effect_bytes=review.MAX_EFFECT_BYTES, receipt_retention_seconds=review.RETENTION)
+
+    def size(path):
+        try:
+            if path.parent.resolve() == path.parent:
+                info = path.lstat()
+                if stat.S_ISREG(info.st_mode):
+                    return info.st_size
+        except FileNotFoundError:
+            return 0
+        except (OSError, RuntimeError):
+            pass
+        data['partial'] = True
+        return 0
+
+    def database(path):
+        return sum(size(path.with_name(path.name + suffix)) for suffix in ('', '-wal', '-shm', '-journal'))
+
+    files = {cfg.account(name, allow_disabled=True).session_file for name in cfg.account_names()}
+    data['sessions_bytes'] = sum(map(database, files))
+    data['reviews_bytes'] = database(review.directory(cfg) / 'plans.db')
+    data['checkpoints_bytes'] = sum(size(p / '.tgharness-checkpoints' / 'streams.json')
+                                    for p in {file.parent for file in files})
+    data['emoji_bytes'] = 0
+    try:
+        root = emoji_library.owner_root(cfg.workdir)
+        data['emoji_bytes'] = size(root / '.tgharness-emoji-library' / 'notes.json')
+    except HarnessError:
+        data['partial'] = True
+    data['media_bytes'] = 0
+    try:
+        fd = os.open(cache.root, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+        try:
+            with os.scandir(fd) as entries:
+                for index, entry in enumerate(entries):
+                    if index >= 1024 or not entry.is_file(follow_symlinks=False):
+                        data['partial'] = True
+                        break
+                    data['media_bytes'] += entry.stat(follow_symlinks=False).st_size
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        data['partial'] = True
+    return data
+
+
 def socket_info(path):
     try:
         info = path.lstat()

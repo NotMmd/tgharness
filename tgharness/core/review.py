@@ -9,13 +9,20 @@ import uuid
 from .errors import HarnessError
 
 TTL = 300
+MAX_PLANS = 4096
+MAX_EFFECT_BYTES = 16 * 1024**2
+RETENTION = 86400
 MUTATIONS = ("manage_folder", "manage_topic", "schedule", "reschedule", "cancel_scheduled",
              "save_draft", "clear_draft", "close_poll", "edit_message", "delete_message", "forward_message", "copy_message", "save_message")
 
 
+def directory(cfg):
+    return cfg.config_path.parent / ("." + cfg.config_path.name + ".reviews")
+
+
 @contextmanager
 def _ledger(cfg):
-    folder = cfg.config_path.parent / ("." + cfg.config_path.name + ".reviews")
+    folder = directory(cfg)
     folder.mkdir(mode=0o700, exist_ok=True)
     info = folder.lstat()
     path = folder / "plans.db"
@@ -29,7 +36,7 @@ def _ledger(cfg):
                    "effect TEXT, state TEXT, receipt TEXT)")
         db.execute("BEGIN IMMEDIATE")
         now = int(time.time())
-        db.execute("DELETE FROM plans WHERE expires <= ?", (now - 86400,))
+        db.execute("DELETE FROM plans WHERE expires <= ?", (now - RETENTION,))
         db.execute("UPDATE plans SET state='expired', effect=NULL WHERE expires <= ? AND effect IS NOT NULL", (now,))
         yield db
 
@@ -38,7 +45,15 @@ def preview(cfg, effect):
     key = uuid.uuid4().hex
     expires = int(time.time()) + TTL
     with _ledger(cfg) as db:
-        db.execute("INSERT INTO plans VALUES (?, ?, ?, 'pending', NULL)", (key, expires, json.dumps(effect)))
+        # The same IMMEDIATE transaction expires old data and reserves space. Never
+        # evict an approval or an unknown-outcome receipt to make room for a preview.
+        payload = json.dumps(effect)
+        count, used = db.execute("SELECT COUNT(*), COALESCE(SUM(length(CAST(effect AS BLOB))),0) FROM plans").fetchone()
+        if count >= MAX_PLANS or used + len(payload) > MAX_EFFECT_BYTES:
+            db.commit()  # Keep expiry cleanup even if this preview does not fit.
+            raise HarnessError("REVIEW_CAPACITY", "Local review queue is full.",
+                               "Wait for expiry. Keep existing receipts and do not repeat a send.")
+        db.execute("INSERT INTO plans VALUES (?, ?, ?, 'pending', NULL)", (key, expires, payload))
     return {"status": "pending", "plan_id": key, "expires_at": expires, "effect": effect,
             "next_action": "Ask the operator to review locally with tgharness approve " + key}
 

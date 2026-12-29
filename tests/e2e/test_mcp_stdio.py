@@ -245,11 +245,21 @@ class Wire(OfflineCase):
             self.assertIsNone(result["data"])
             self.assertNotIn("office", str(result))
 
+    def test_release_check_status(self):
+        import time
+        path = self.home / 'data/tgharness/release.json'
+        path.parent.mkdir(parents=True, mode=0o700)
+        path.write_text(json.dumps({'tag': 'v99.0.1', 'checked': int(time.time())}))
+        self.open_mcp('--check-updates')
+        self.assertEqual(self.tool('status')['data']['update']['status'], 'available')
+        self.assertEqual(self.tool('accounts')['data'], [])
+
     def test_modern_no_login(self):
         self.open_mcp()
         listing = self.rpc("tools/list")["result"]["tools"]
         self.assertEqual({r["name"] for r in listing}, {"tg_status", "tg_accounts"})
         self.assertEqual(self.tool("accounts")["data"], [])
+        self.assertNotIn("update", self.tool("status")["data"])
         self.assertEqual(self.tool("status")["data"]["socket"], "absent")
         self.assertEqual(self.rpc("tools/call", name="tg_raw", arguments={})["error"]["code"], -32602)
         self.assertFalse(self.config.exists())

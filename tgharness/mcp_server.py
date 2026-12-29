@@ -459,9 +459,10 @@ def failure(code, message, action):
 class Bridge:
     def __init__(self, allowed, writes="off", download_mib=0, tools=None, manage_limits=False, checkpoints=False,
                  drafts=False, manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                 allow_pack=(), emoji_library="off"):
+                 allow_pack=(), emoji_library="off", check_updates=False):
         if writes not in ("off", "preview", "reviewed") or not 0 <= download_mib <= 64:
             raise ValueError("invalid grant options")
+        self.check_updates = check_updates
         self.scope = grants(allowed)
         self.packs = pack_grants(allow_pack, emoji_library)
         self.library = emoji_library
@@ -612,6 +613,9 @@ class Bridge:
             count = len(await asyncio.to_thread(active_aliases, self.scope.keys() | self.packs.keys()))
             data = {"socket": state, "writes": self.writes, "accounts": count, "auth": "unknown",
                     "profile": self.profile, "guidance": status_guidance(state, count, self.tools)}
+            if self.check_updates:
+                from .core.updates import check
+                data["update"] = await asyncio.to_thread(check, __version__)
         elif op == "tool_search":
             data = search_tools(self.available.values(), **args)
         elif op == "tool_describe":
@@ -883,12 +887,12 @@ class Bridge:
 
 async def serve(allowed, writes, download_mib, tools, manage_limits=False, checkpoints=False, drafts=False,
                 manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                allow_pack=(), emoji_library="off"):
+                allow_pack=(), emoji_library="off", check_updates=False):
     # SDK diagnostics may include untrusted request values. Never log raw frames.
     logging.disable(logging.CRITICAL)
     bridge = Bridge(allowed, writes, download_mib, tools, manage_limits, checkpoints, drafts, manage_topics,
                     manage_folders, events, profile=profile, discovery=discovery,
-                    allow_pack=allow_pack, emoji_library=emoji_library)
+                    allow_pack=allow_pack, emoji_library=emoji_library, check_updates=check_updates)
     server = Server("tgharness", version=__version__, on_list_tools=bridge.listing_handler, on_call_tool=bridge.call,
                     on_list_resources=bridge.list_resources, on_list_resource_templates=bridge.list_resource_templates,
                     on_read_resource=bridge.read_resource,

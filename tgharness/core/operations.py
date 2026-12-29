@@ -16,6 +16,7 @@ from ..operations.emoji import download as download_emoji
 from ..operations.reactions import inspect_reactions
 from ..operations.media import media_operation
 from ..operations.preview import preview
+from ..operations.gallery import gallery
 from ..operations.threads import browse_thread, probe_message
 from ..operations.search import FILTERS, search_messages
 
@@ -42,6 +43,17 @@ DIALOGS = PAGE + (
     ("--scan-limit", dict(type=int, help="maximum candidates per folder (1-2000, default 200)")),
 )
 
+PACK = (("pack", dict(help="Emoji pack short name or https://t.me/addemoji/NAME")),
+        ("--pack-version", dict(help="version from the first page; required to continue or edit")))
+PACK_ITEM = (("pack", dict(help="Emoji pack short name or addemoji link")),
+             ("--pack-version", dict(required=True, help="version from emoji-pack")),
+             ("--id", dict(dest="emoji_id", required=True, help="decimal ID from this pack")))
+PACK_PAGE = PACK + (
+    ("--id", dict(dest="emoji_id", help="focus on one decimal document ID")),
+    ("--after", dict(type=int, help="continue after this pack position using --pack-version")),
+    ("--query", dict(help="match saved descriptions and tags locally")),
+    ("--unknown", dict(action="store_true", help="only emoji without a saved note")),
+)
 CHAT = (("chat_id", {}),)
 TOPIC = (("--topic", dict(type=int, help="forum topic ID")),)
 
@@ -121,6 +133,27 @@ OPERATIONS = {
                        ADDRESS, "message[]", "--view detail album @example 42"),
     "reactions": Operation("inspect reaction totals, my selection, policy and custom emoji IDs in text, rich blocks, captions, buttons and reactions",
                            inspect_reactions, ADDRESS, "reaction_state", "reactions @example 42", views=False),
+    "emoji_art": Operation("save one numbered JPEG of up to six pack members", gallery,
+                           PACK_PAGE + (("--limit", dict(type=int, default=6)),
+                                        ("--allow-original", dict(action="store_true", help="permit original for motion")),
+                                        ("--frames", dict(type=int, help="2–6 timed samples with --allow-original")),
+                                        ("--max-bytes", dict(type=int, default=6291456))),
+                           "pack_sheet", "emoji-art AgentArt --limit 3", effect="local_write", views=False),
+    "emoji_note": Operation("create, correct or delete a local pack annotation, not a Telegram edit", gallery,
+                            PACK_ITEM + (("--description", dict(help="observed visual description, up to 512 characters")),
+                                         ("--tag", dict(dest="tags", action="append", help="repeat to replace tags")),
+                                         ("--clear-tags", dict(action="store_true")),
+                                         ("--revision", dict(help="expected note revision for update or delete")),
+                                         ("--delete", dict(action="store_true"))),
+                            "local_note", "emoji-note AgentArt --id ID --pack-version VERSION --description 'gold star'",
+                            effect="local_write", views=False),
+    "emoji_save": Operation("save one pack original without overwriting", gallery,
+                            PACK_ITEM + (("--max-bytes", dict(type=int, default=1048576)),),
+                            "file_receipt", "emoji-save AgentArt --id ID --pack-version VERSION",
+                            effect="local_write", views=False),
+    "emoji_pack": Operation("browse an emoji pack or search saved descriptions without transferring media", gallery,
+                            PACK_PAGE + (("--limit", dict(type=int, default=24, help="items per page (1–48)")),),
+                            "pack_page", "emoji-pack AgentArt", views=False),
     "emoji": Operation("save one custom emoji preview or original from a visible message", download_emoji,
                        ADDRESS + (("--id", dict(dest="emoji_id", required=True, help="ID from reactions")),
                                   ("--original", dict(action="store_true", help="original instead of static preview")),

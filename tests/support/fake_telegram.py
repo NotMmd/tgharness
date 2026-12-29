@@ -503,6 +503,30 @@ def deny_network(event, args):
         raise PermissionError("DNS is disabled in offline tests")
 
 
+def pack_rpc(query):
+    from pyrogram import raw
+    from pyrogram.raw.core import TLObject
+    from io import BytesIO
+    r = raw.types
+    req = TLObject.read(BytesIO(query.write()))
+    assert req.hash == 0 and req.stickerset.short_name.lower() == 'agentart'
+    Path('pack-lookup').touch()
+    docs = []
+    for i in range(8):
+        attr = r.DocumentAttributeCustomEmoji(alt='👋', stickerset=r.InputStickerSetID(id=701, access_hash=777))
+        asset = Path('clip') if i == 1 else Path('emoji.webp')
+        mime = 'application/x-tgsticker' if i == 1 else 'image/webp'
+        docs.append(r.Document(id=9007199254740993+i, access_hash=2, file_reference=b'PRIVATE_PACK', date=1,
+                               mime_type=mime, dc_id=2, size=asset.stat().st_size if asset.exists() else 90,
+                               attributes=[attr]))
+    if Path('pack-changed').exists():
+        docs.reverse()
+    info = r.StickerSet(id=701, access_hash=777, title='آزمایش', short_name='AgentArt', count=len(docs),
+                        hash=19, emojis=True)
+    result = r.messages.StickerSet(set=info, packs=[], keywords=[], documents=docs)
+    return TLObject.read(BytesIO(result.write()))
+
+
 def emoji_rpc(query):
     import gzip
     from io import BytesIO
@@ -1073,6 +1097,8 @@ class OfflineClient:
                               raw.functions.messages.EditMessage, raw.functions.messages.DeleteMessages,
                               raw.functions.channels.DeleteMessages)):
             return mutation_rpc(query)
+        if isinstance(query, raw.functions.messages.GetStickerSet):
+            return pack_rpc(query)
         if isinstance(query, (raw.functions.messages.SendReaction, raw.functions.messages.GetCustomEmojiDocuments)):
             return emoji_rpc(query)
         if isinstance(query, (raw.functions.messages.UploadMedia, raw.functions.messages.SendMultiMedia)):
@@ -1275,6 +1301,12 @@ class OfflineClient:
         if isinstance(message, str):
             from pyrogram.file_id import FileId, FileType
             obj = FileId.decode(message)
+            if Path('pack-lookup').exists() and 9007199254740993 <= obj.media_id <= 9007199254741000:
+                assert obj.file_type == FileType.STICKER
+                with Path('streams').open('a') as log:
+                    print(obj.media_id, file=log)
+                yield Path('clip' if obj.media_id == 9007199254740994 else 'emoji.webp').read_bytes()
+                return
             if Path("original.jpg").exists():
                 if obj.media_id == 58:
                     assert obj.file_type == FileType.THUMBNAIL and obj.thumbnail_size == "m"

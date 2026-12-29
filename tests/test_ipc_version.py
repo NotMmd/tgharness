@@ -29,7 +29,8 @@ class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
             server = await asyncio.start_unix_server(old_daemon, str(path))
             async with server:
                 with patch.object(config, "ipc_socket", path):
-                    for command in ("download", "search", "dialogs", "history", "agent_write"):
+                    for command in ("download", "search", "dialogs", "history", "agent_write",
+                                    "emoji_pack", "emoji_art", "emoji_note", "emoji_save"):
                         with self.assertRaises(HarnessError) as raised:
                             await send_ipc_command(command, {"view": "brief"}, request_id="one")
                         self.assertEqual(raised.exception.code, "DAEMON_OUTDATED")

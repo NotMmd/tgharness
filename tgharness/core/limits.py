@@ -241,6 +241,11 @@ def cost(command, args, *, media_cache=False):
         return 2 * (3 + int(private) + int(command == "download_album") + 2 * int(comment))
     if command == "resolve":
         return 4 if comment else 2
+    if command in {"emoji_pack", "emoji_note", "emoji_save", "emoji_art"}:
+        # Identity + fresh set metadata, then at most six original/thumbnail streams.
+        if command == "emoji_art":
+            return 3 if args.get("emoji_id") else 8
+        return 3 if command == "emoji_save" else 2
     if command == "media_preview":
         if args.get("emojis"):
             # Two scoped source checks, one document batch and up to six streams.

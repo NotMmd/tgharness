@@ -138,6 +138,10 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
     mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--allow-pack", action="append", default=[], metavar="ACCOUNT:NAME",
+                     help="repeat for exact emoji pack names; does not grant chat access")
+    mcp.add_argument("--emoji-library", choices=("off", "read", "edit"), default="off",
+                     help="opt in to local descriptions for allowed packs (edit allows updates and deletion)")
     mcp.add_argument("--events", action="store_true", help="enable tg_wait and tg_watch for granted chats on an opted-in daemon")
     mcp.add_argument("--manage-folders", action="store_true", help="enable custom folder reads for NAME:*; edits also require --writes")
     mcp.add_argument("--manage-topics", action="store_true", help="opt in to forum administration with --writes")
@@ -936,11 +940,12 @@ def main() -> None:
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
                               namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
                               namespace.manage_folders, namespace.events, profile=namespace.profile,
-                              discovery=namespace.discovery))
+                              discovery=namespace.discovery, allow_pack=namespace.allow_pack,
+                              emoji_library=namespace.emoji_library))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):
-            print("Check --allow ACCOUNT:CHAT_ID, enabled --tools and the tgharness[mcp] extra.", file=sys.stderr)
+            print("Check --allow ACCOUNT:CHAT_ID or --allow-pack ACCOUNT:NAME, enabled --tools and the tgharness[mcp] extra.", file=sys.stderr)
             raise SystemExit(2) from None
         except Exception:
             print("MCP stopped. Check the stdio transport and SDK installation.", file=sys.stderr)

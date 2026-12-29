@@ -384,10 +384,15 @@ def schema(root, name):
     props, required = {}, []
     for action, position in _arguments(root, name):
         props[action.dest] = _field(action, position, name)
-        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait", "watch", "capabilities")) and action.dest == "account"):
+        if action.required or ((name in WRITES or name in LIMIT_COMMANDS or name in ("draft", "saved", "folders", "wait", "watch", "capabilities", "emoji-pack")) and action.dest == "account"):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "emoji-pack":
+        props["limit"].update(maximum=48)
+        props["after"].update(minimum=1)
+        props["query"].update(minLength=1, maxLength=128)
+        inputs["dependentRequired"] = {"after": ["pack_version"]}
     if name in ("wait", "watch"):
         props["timeout"].update(minimum=1, maximum=300)
     if name == "watch":

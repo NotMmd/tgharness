@@ -241,6 +241,8 @@ tgharness --agent --json --account work delete-message -77 71 --scope self --dry
 
 ## Custom emoji and reactions
 
+For an authorized `t.me/addemoji/NAME` pack, use `tgharness --agent --account work emoji-pack NAME` (no media), or `--query 'gold star'` to recall descriptions. The operator can run `tgharness --account work emoji-art NAME --unknown --allow-original` for a numbered sheet with motion samples. This transfers originals; omit that flag for stills only. An image-capable MCP agent can see, describe and later find items with a pack-only grant. Do not substitute a chat grant.
+
 To **see** custom emoji and the icons on a message's bot keyboard, call `tg_media_preview` with `emojis:true` and a scoped download grant. The operator CLI saves the same numbered JPEG:
 
 ```bash
@@ -531,3 +533,17 @@ Dates are `YYYY-MM-DD` at UTC midnight or explicit ISO timestamps with an offset
 ## Chat identifiers
 
 A CLI chat argument that consists only of digits (optionally prefixed by `-`) is converted to an integer. Other values remain strings, allowing usernames, phone numbers where supported, `me`/`self`, or invite links where the specific PyroTGFork method accepts them.
+## Emoji pack library
+
+Use a single account and a name or addemoji link. `emoji-pack` is a read; only operator CLI may save files and change notes. Example shell placeholders below refer to values returned by the first read, not row numbers.
+
+```sh
+tgharness --agent --json --account work emoji-pack AgentArt --unknown
+tgharness --account work emoji-art AgentArt --id ID --allow-original --frames 5
+tgharness --account work emoji-note AgentArt --id ID --pack-version VERSION --description 'Yellow star, smiling' --tag gold --tag happy
+tgharness --agent --json --account work emoji-pack AgentArt --query happy
+tgharness --account work emoji-note AgentArt --id ID --pack-version VERSION --revision REV --clear-tags
+tgharness --account work emoji-save AgentArt --id ID --pack-version VERSION
+```
+
+`--delete --revision REV` in place of a note update deletes only the annotation. Re-read for a new revision after edits. `--after POSITION --pack-version VERSION` continues a list or sheet. Use `--limit` to page. For image-capable agents use scoped MCP, not an operator fallback.

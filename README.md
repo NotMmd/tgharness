@@ -460,6 +460,8 @@ Local saves are not available under `--agent`. For a vision agent use `tg_media_
 
 ## Custom emoji and reactions
 
+For an authorized `t.me/addemoji/NAME` pack, use `tgharness --agent --account work emoji-pack NAME` (no media), or `--query 'gold star'` to recall descriptions. The operator can run `tgharness --account work emoji-art NAME --unknown --allow-original` for a numbered sheet with motion samples. This transfers originals; omit that flag for stills only. An image-capable MCP agent can see, describe and later find items with a pack-only grant. Do not substitute a chat grant.
+
 To **see** custom emoji and the icons on a message's bot keyboard, call `tg_media_preview` with `emojis:true` and a scoped download grant. The operator CLI saves the same numbered JPEG:
 
 ```bash

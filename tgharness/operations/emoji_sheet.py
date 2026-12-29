@@ -53,8 +53,9 @@ def _select(doc, item, allow):
     return file_id, size, 'still' if thumb or not codec else codec
 
 
-async def _build(app, items, allow, count, budget):
-    docs = await emoji.documents(app, [item['emoji_id'] for item in items], allow_missing=True)
+async def _build(app, items, allow, count, budget, *, docs=None):
+    if docs is None:
+        docs = await emoji.documents(app, [item['emoji_id'] for item in items], allow_missing=True)
     jobs = []
     for item in items:
         if item['emoji_id'] not in docs:

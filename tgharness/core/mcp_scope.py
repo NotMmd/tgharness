@@ -13,6 +13,7 @@ MINIMAL = frozenset({"resolve", "inspect", "context", "history"})
 READER = MINIMAL | {"capabilities", "identity", "dialogs", "search", "search_global", "topics", "thread", "replies",
                     "pinned", "reactions", "media_info", "album", "batch"}
 ASSISTANT = READER | {"limits", "inbox", "mentions", "changes", "saved", "draft", "wait", "watch",
+                       "emoji_pack", "emoji_art", "emoji_note", "emoji_save",
                        "download", "emoji", "media_preview", "send", "react", "save_draft", "receipt"}
 PROFILES = {"minimal": MINIMAL, "reader": READER, "assistant": ASSISTANT, "full": None}
 

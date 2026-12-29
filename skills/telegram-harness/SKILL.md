@@ -37,6 +37,7 @@ Use the listed MCP schema, not CLI flag names. For a chat search, `tg_search` ta
 - One message: `tg_inspect(ref)` / `inspect LINK`. Reply chain: `tg_context(link)` / `context LINK`. Destination only: `tg_resolve` / `resolve`. Keep private links inside the harness. Reuse returned `ref` on the same account; a bare message ID needs its chat. A ref grants nothing.
 - Scan `history` in brief; inspect detail for entities and rich blocks. Use `inbox` for triage. `search` sends the query to Telegram; `--local` / `local:true` filters a bounded fetch without sending the term. Add `--near ID` / `near` for neighbors. If network access is forbidden, use only supplied data. For repeated checks use `changes`; for the next event use `wait`, not polling.
 - To see premium emoji or bot menu icons, use `tg_media_preview(account, ref, emojis:true)` with download permission. Match numbered art to `items[].occurrences`; never click buttons. For motion add `allow_original:true` only with consent. For IDs only use `reactions`; for one still use `tg_emoji`. Fallback text is not artwork.
+- Pack (`t.me/addemoji/`): use `tg_emoji_pack` with account, pack and optional query before fetching art. With grants, inspect unknown items via `tg_emoji_art`, record what you see via `tg_emoji_note` and export only on request. See [pack workflow](references/TASKS.md#emoji-packs).
 
 ## Procedure
 

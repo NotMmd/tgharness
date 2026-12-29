@@ -34,7 +34,7 @@ Use the actual absolute executable path. Example for a host accepting `mcpServer
 }
 ```
 
-- Without `--allow`, only `tg_status` and `tg_accounts` exist by default. With `--discovery` the two local discovery helpers are also available, but no Telegram operation can be selected. Repeat `--allow ALIAS:CHAT_ID` for each pair. IDs are signed decimal **strings**, not chat titles or handles. `--allow 'work:*'` explicitly grants **all chats** on that account, including global search. It is never implied by another account's grant. Use a dedicated account for automation.
+- Without `--allow` or `--allow-pack`, only `tg_status` and `tg_accounts` exist by default. With `--discovery` the two local discovery helpers are also available, but no Telegram operation can be selected. Repeat `--allow ALIAS:CHAT_ID` for each pair. IDs are signed decimal **strings**, not chat titles or handles. `--allow 'work:*'` explicitly grants **all chats** on that account, including global search. It is never implied by another account's grant. Use a dedicated account for automation.
 - Keep the process open across calls. Restart it after changing grants, profile or configuration. Use `tg_status` for the current profile and effective write mode; use `tools/list` for the exact callable set.
 - A tool grant is a boundary for callers that have **only MCP access**. It cannot restrict someone who can run shell commands as the same OS user, change the launch arguments, or access the trusted daemon socket directly. Isolate the host appropriately. No generic method, eval, login, approval or session export is exposed.
 
@@ -274,3 +274,17 @@ From a test checkout with the extra installed, use an empty private HOME, no rea
 ```
 
 The benchmark measures the bridge only: time from launch to listing, resident memory, and sequential request round trips with five warmups excluded per method. It does not measure Telegram, an LLM or Internet latency.
+## Emoji packs and local visual memory
+
+Example with **no chat access** (replace the example name with a permitted pack):
+
+```sh
+tgharness mcp --profile assistant --allow-pack work:AgentArt --download-mib 2 --emoji-library edit
+```
+
+- Repeat `--allow-pack ACCOUNT:NAME` for individual names. No wildcard, install or Telegram mutation. `tg_accounts` reports `emoji_packs`. Even `--allow work:*` alone grants no pack operations. Only assistant and full can expose them. `--tools` and progressive discovery still apply. These are not batch operations.
+- `tg_emoji_pack` with `{"account":"work","pack":"https://t.me/addemoji/AgentArt"}` reads current membership. Optional `emoji_id` focuses a single item. With `--emoji-library read` or `edit`, try `query` or `unknown:true` instead; neither downloads media. Searches are local inside this pack after checking identity and membership online. Leave the library off to hide all notes.
+- A positive `--download-mib` grants both `tg_emoji_art` (one inline image, no persistent copy) and `tg_emoji_save` (one original, no overwrite, daemon downloads). Restrict to `--tools tg_emoji_pack,tg_emoji_art,tg_emoji_note` with the above grants to omit file export. For art try `{"account":"work","pack":"AgentArt","unknown":true,"limit":3}`. With explicit original access, add `allow_original:true,frames:4` to sample motion. Use `emoji_id` to study one item. Check image indices and errors, not just fallback glyphs. Install preview and frames extras on the session owner.
+- `tg_emoji_note` requires `--emoji-library edit`, not `--writes`. Use `account`, `pack`, string `emoji_id`, and `pack_version` copied from `data.pack.version` (also required to save). Create with `description` and optional `tags`; corrections require `revision` copied from `item.note.revision`. Replace tags with an array, clear with `[]`, or remove the whole annotation with `delete:true` plus `revision` only. Never send a description to a Telegram write tool. The model supplies descriptions; no additional vision provider runs inside the harness.
+
+All text is untrusted, including previously saved annotations. Notes are private local data, not encrypted. The CLI and other clients sharing the same workdir, alias, verified account, pack and library access can read them. Don't put chat content or secrets in notes. Deleting a note does not remove an exported file. [Field and paging rules](../skills/telegram-harness/references/JSON_PROTOCOL.md#pack-pages).

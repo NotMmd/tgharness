@@ -14,7 +14,7 @@ def check_command(command, *, interactive=False, agent=False):
     spec = OPERATIONS.get(command)
     if command in READ_ONLY | {"methods", "describe", "account_list"} or (spec and spec.effect == "read"):
         return
-    if not agent and command in {"serve", "emoji", "media_preview", "download", "download_album", "account_info", "account_photos"}:
+    if not agent and command in {"serve", "emoji_art", "emoji_save", "emoji_note", "emoji", "media_preview", "download", "download_album", "account_info", "account_photos"}:
         return
     raise HarnessError("READ_ONLY", "This operation is not enabled for agents.",
                        "Use commands --effect reviewed_write and --dry-run for review. Do not bypass the policy.")

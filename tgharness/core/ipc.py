@@ -35,6 +35,8 @@ IDENTITY_PREFIX = "scoped.identity.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
 FRAMES_PREFIX = "scoped.preview.v2."
+PACK_PREFIX = "scoped.packs.v1."
+PACK_OPS = ("emoji_pack", "emoji_art", "emoji_save", "emoji_note")
 SHEET_PREFIX = "scoped.preview.v3."
 SHEET_PROGRESS = "scoped.progress.v2."
 RESUME_PREFIX = "scoped.events.v3."
@@ -238,7 +240,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -266,7 +268,7 @@ class HarnessIPCServer:
             with_progress = wire.startswith((PROGRESS_PREFIX, SHEET_PROGRESS))
             if with_progress and (command not in DOWNLOADS or not request.get("request_id")):
                 raise ValueError("Invalid progress request")
-            if command in DOWNLOADS or command in MCP_READS:
+            if command in DOWNLOADS or command in MCP_READS or command == "emoji_art":
                 if self._stopped.is_set():
                     return None
                 if command == "watch" and request.get("stream") is True:
@@ -410,6 +412,8 @@ async def send_ipc_command(
         # A legacy daemon could otherwise preview the parent attachment instead.
         if command == "media_preview" and ((args or {}).get("emojis") or (args or {}).get("emoji_page") is not None):
             prefix = SHEET_PROGRESS if on_progress is not None else SHEET_PREFIX
+        if command in PACK_OPS:
+            prefix = PACK_PREFIX
         if _identity_request(command, args or {}):
             prefix = IDENTITY_PREFIX
         wire_name = prefix + command if command in SCOPED else command
@@ -429,7 +433,7 @@ async def send_ipc_command(
             await asyncio.wait_for(writer.drain(), timeout)
             seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
-            if command == "media_preview":
+            if command in ("media_preview", "emoji_art", "emoji_save"):
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
             deadline = None if streaming and seconds is None else timeout + extra
             if on_progress is not None:

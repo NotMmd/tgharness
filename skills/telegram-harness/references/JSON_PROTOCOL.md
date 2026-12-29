@@ -297,6 +297,10 @@ A `verified` receipt with `verification: native_rich_blocks` requires an identif
 - Local rows always include `match`. For server results request `--explain`. `match.kind` is `literal` or `normalized` with a `field` such as `caption`. Only comparison keys fold case, map Arabic ي/ك to Persian ی/ک and drop ZWNJ. No offsets are inferred. `telegram` means no visible substring was verified; an optional `filter` names a requested Telegram filter, not a textual match.
 - `--refs` adds `ref` and binds continuation to the selected identity. A token cut keeps whole rows and metadata only for returned chats and senders. Continue with `meta.next_cursor` and the same scope; changing the token ceiling is allowed. A changed ordered prefix or filters can invalidate the cursor. Restart and deduplicate by `(chat_id, id)` within that account.
 
+## Focused context
+
+`context --focus MODE` / `tg_context` with `focus` reports `meta.focus`. The target includes any embedded quote and attachment metadata even in brief. `before` and `after` are empty, `sequence_ids` is absent, and `parents` holds at most one same-chat, same-topic direct reply. `album` and `topic` appear only for selected, applicable relations. A parent also in the album is rendered once; join using `album.message_ids`. A missing relation is not an error. For an inaccessible relation check `unavailable`, not just the empty array. An album read checks at most 19 IDs including the anchor; this is not proof of completeness. `view` controls projection independently.
+
 ## Conversation bundle
 
 `context --bundle` or `tg_context` with `bundle: true` keeps `target` first among message rows. Use `target.file` for attachment metadata even in brief. `quote.text` is quoted content, not a verified copy of the current parent. Its optional `position_utf16` and detail-view entity offsets use UTF-16 units. A `reply_kind` of `topic` is a routing header; `external` is not followed. `topic` contains a string `topic_id` and the name if available.

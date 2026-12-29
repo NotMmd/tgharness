@@ -150,6 +150,8 @@ For `tg_context`:
 {"account":"work","link":"https://t.me/example/7/42","around":1,"parents":2,"view":"brief"}
 ```
 
+To skip history, call `tg_context` with `{"account":"work","link":"https://t.me/example/7/42","focus":"auto","view":"auto"}`. Use `focus:"quote"` for the embedded text alone with the target, `reply` for just its direct parent, `album` for verified visible group members, or `topic` for forum metadata. `auto` follows those relationships only when indicated. Do not combine with `bundle:true`, `parents` or `around`. `link` also accepts a complete `m1:` reference with focus; it grants no access. The same fields work inside a batch. No download grant is needed. Budget: up to 2 read units for a simple link plus 0 for quote, 1 for a single relation or 3 for auto. Add 1 for a native reference instead of a simple link or 2 for a comment. Check `meta.partial` and `data.unavailable`.
+
 Add `"bundle":true` to `tg_context` for a same-sender run, quote, topic and visible album metadata. The same arguments work inside `tg_batch` as `{"id":"story","op":"context","args":{"link":"https://t.me/example/7/42","bundle":true}}` when both tools are enabled. The numeric chat grant still applies. External replies are not followed. No files are downloaded. `sequence_ids` records adjacency, not replies. Check `data.unavailable` for gaps. The bundle reserves `4 + parents` read units, plus two for a comment link.
 
 For `tg_search` with local Persian matching:

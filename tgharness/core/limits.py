@@ -269,6 +269,11 @@ def cost(command, args, *, media_cache=False):
     if command == "members":
         from ..operations.pages import window
         return 2 + math.ceil(window(args) / 200)  # chat, visibility, bounded participant pages
+    if command == "context" and args.get("focus") is not None:
+        # Reserve before resolution; an absent relation never triggers a fallback scan.
+        base = 4 if comment else 3 if isinstance(link, str) and link.startswith("m1:") else 2
+        mode = args["focus"]
+        return base + (3 if mode == "auto" else 0 if mode == "quote" else 1)
     if command == "context" and args.get("bundle"):
         # Resolve chat + target, one shared ID window, one topic and bounded ancestors.
         depth = args.get("parents", 2)

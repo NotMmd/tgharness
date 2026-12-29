@@ -279,11 +279,13 @@ def build_parser() -> argparse.ArgumentParser:
     resolve = sub.add_parser("resolve", help="verify a t.me message link using the selected account")
     resolve.add_argument("link", help="public or private t.me message, topic or comment link; returns read suggestions only")
     context = sub.add_parser("context", help="read a message, its parents and chronological neighbors")
-    context.add_argument("link")
+    context.add_argument("link", help="t.me message link; with --focus also accepts a complete m1 reference")
+    context.add_argument("--focus", choices=("auto", "quote", "reply", "album", "topic"),
+                         help="no neighbors: auto follows one reply, album and forum metadata if present; quote reads only the target")
     context.add_argument("--bundle", action="store_true",
                          help="include quotes, topic, visible album and consecutive same-sender messages, not downloads")
-    context.add_argument("--parents", type=int, default=2, help="reply depth (0-8)")
-    context.add_argument("--around", type=int, default=2, help="messages to inspect per side (0-10)")
+    context.add_argument("--parents", type=int, help="reply depth (0-8, default 2; omit with --focus)")
+    context.add_argument("--around", type=int, help="messages per side (0-10, default 2; omit with --focus)")
 
     sub.add_parser("batch", help="pipe JSON {requests:[...]} for 1-8 independent reads on --account NAME")
     history = sub.add_parser("history", help="read chat history")
@@ -487,8 +489,12 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
                 raw.pop(key, None)
     if command == "send" and not raw.get("custom_emoji"):
         raw.pop("custom_emoji", None)
-    if command == "context" and not raw.get("bundle"):
-        raw.pop("bundle", None)  # Keep plain context compatible with older daemons.
+    if command == "context":
+        for key in ("focus", "parents", "around"):
+            if raw.get(key) is None:
+                raw.pop(key, None)
+        if not raw.get("bundle"):
+            raw.pop("bundle", None)  # Keep plain context compatible with older daemons.
     if not raw.get("view"):
         raw.pop("view", None)
     if command == "methods":

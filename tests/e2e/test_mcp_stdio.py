@@ -744,6 +744,31 @@ class Wire(OfflineCase):
             self.assertNotIn(hidden, str(reply))
         self.assertFalse((self.home / "writes").exists())
 
+    def test_focus_native_ref_and_scoped_mcp_batch(self):
+        self.configure()
+        self.invoke("--account", "work", "limits-set", "--read", "90", "--burst", "12")
+        (self.home / "bundle").touch()
+        trace = self.home / "trace-context"
+        trace.touch()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--tools", "tg_context,tg_batch")
+        args = dict(link=f"m1:202:{CHAT}:42:7", focus="auto", view="auto")
+        single = self.tool("context", account="work", **args)
+        self.assertTrue(single["ok"], single.get("error"))
+        self.assertEqual(single["data"]["target"]["id"], "42")
+        self.assertEqual(single["data"]["album"]["message_ids"], ["42", "43", "45"])
+        result = self.tool("batch", account="work", requests=[dict(id="x", op="context", args=args)])
+        self.assertEqual(result["data"][0]["data"], single["data"])
+        self.assertEqual(trace.read_text().splitlines(), ["42", "38", "window:18", "topic:7"] * 2)
+        trace.write_text("")
+        for link, error in [("m1:202:73:42", "ACCESS_DENIED"), (f"m1:101:{CHAT}:42:7", "REF_ACCOUNT_MISMATCH"),
+                            ("t.me/channel/66?comment=42", "ACCESS_DENIED"), (f"m1:202:{CHAT}:42:8", "TOPIC_MISMATCH")]:
+            failed = self.tool("context", account="work", focus="auto", link=link)
+            self.assertEqual(failed["error"]["code"], error)
+            self.assertIsNone(failed["data"])
+        self.assertEqual(trace.read_text().splitlines(), ["42"])
+        self.assertFalse((self.home / "streams").exists())
+
     def test_bundle_grants_and_batch(self):
         self.configure()
         (self.home / "bundle").touch()

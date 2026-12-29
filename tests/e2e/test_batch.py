@@ -89,6 +89,16 @@ class BatchCLI(OfflineCase):
             self.pipe([WHO], flags=flags, code=2)
         self.assertFalse(self.home.joinpath("sessions", ".tgharness-limits").exists())
 
+    def test_focus_with_identity_keeps_bound_account(self):
+        self.start_server()
+        (self.home / "bundle").touch()
+        args = dict(link=f"m1:202:{CHAT}:42:7", focus="quote")
+        reply = self.pipe([WHO, dict(id="quote", op="context", args=args)])
+        self.assertTrue(all(row["ok"] for row in reply["data"]), reply)
+        self.assertEqual(reply["data"][1]["data"]["target"]["quote"]["text"], "نقل 👋")
+        self.assertEqual(limits.status(self.session)["remaining"]["read"], 26)
+        self.assertFalse((self.home / "bundle-window").exists())
+
     def test_bundle_batch_quota_and_scope(self):
         self.start_server()
         (self.home / "bundle").touch()

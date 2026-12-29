@@ -473,6 +473,14 @@ tgharness context MESSAGE_LINK [--parents 0..8] [--around 0..10] [--bundle]
 tgharness get-messages MESSAGE_IDS [--chat CHAT] [--replies N]
 ```
 
+For a single question, use `tgharness --agent --account work --view auto context https://t.me/example/7/42 --focus auto`. Here `--view` chooses fields and `--focus` chooses related messages. Focus accepts a t.me link or a complete `m1:` reference on the same account. It never reads chronological history or downloads media.
+
+- `quote`: read the embedded quote on the target only. It may differ from the current parent.
+- `reply`: follow at most one direct parent in the same chat and topic. Never follow external replies or treat forum routing as a reply.
+- `album`: only if grouped, check IDs within nine of the target in one lookup. Return verified visible members, not unrelated neighbors.
+- `topic`: get the forum topic name if applicable, not its message history.
+- `auto`: combine these checks when indicated by the target. Absent relationships do not trigger a wider search. Check `meta.partial` and `data.unavailable` for failures. Omit `--bundle`, `--parents` and `--around` with focus.
+
 Use `--bundle` for adjacent messages from one sender and [album and quote evidence](JSON_PROTOCOL.md#conversation-bundle). `--around 0` disables the run expansion, not the album. Omit `--bundle` and set both depths to zero for the target alone. A bundle reserves four read units plus the chosen parent depth, plus two for a comment link.
 
 Pass a quoted message URL as one argument, for example `tgharness --agent --json --account work inspect 't.me/channel/66?comment=43'`. Use `resolve` for [destination and suggested reads](JSON_PROTOCOL.md#message-links) only. It costs two local read units, four for a comment. Do not use message URLs as send or upload destinations.

@@ -12,6 +12,13 @@ class Discovery(unittest.TestCase):
     def setUp(self):
         self.root = build_parser()
 
+    def test_focus_schema_forbids_implicit_widening(self):
+        doc = schema(self.root, "context")["input_schema"]
+        self.assertEqual(set(doc["properties"]["focus"]["enum"]), {"auto", "quote", "reply", "album", "topic"})
+        self.assertIn("focus", doc.get("not", {}).get("required", []))
+        self.assertTrue(any(e["input"].get("focus") == "auto" for e in examples(self.root, "context")))
+
+
     def test_canonical_examples_round_trip(self):
         names = catalog()
         for name, spec in OPERATIONS.items():

@@ -49,6 +49,102 @@ class ContextTests(OfflineCase):
         for arg in ("--parents", "--around"):
             self.assertEqual(self.invoke("context", url, arg, "200", code=1)["error"]["code"], "INVALID_ARGUMENT")
 
+    def test_focus_quote_only_reads_the_target(self):
+        (self.home / "bundle").touch()
+        trace = self.home / "trace-context"
+        trace.touch()
+        args = ("--agent", "--account", "work", "context", "https://t.me/example/7/42", "--focus", "quote")
+        direct = self.invoke("--direct", *args)
+        self.assertEqual(direct["data"]["target"]["quote"]["position_utf16"], 3)
+        self.assertEqual(direct["data"]["target"]["quote"]["text"], "نقل 👋")
+        self.assertEqual(direct["meta"]["focus"], "quote")
+        self.assertEqual(direct["data"]["parents"], [])
+        self.assertNotIn("album", direct["data"])
+        self.assertNotIn("topic", direct["data"])
+        self.assertEqual(trace.read_text().splitlines(), ["42"])
+
+    def test_focus_selects_only_linked_evidence(self):
+        (self.home / "bundle").touch()
+        trace = self.home / "trace-context"
+        self.start_server()
+        for mode, reads in [("reply", ["38"]), ("topic", ["topic:7"]), ("album", ["window:19"]),
+                            ("auto", ["38", "window:18", "topic:7"])]:
+            with self.subTest(mode=mode):
+                trace.write_text("")
+                obj = self.invoke("--agent", "--account", "work", "--view", "auto", "context",
+                                  "https://t.me/example/7/42", "--focus", mode)
+                data = obj["data"]
+                self.assertEqual(obj["meta"]["transport"], "ipc")
+                self.assertEqual(obj["meta"]["focus"], mode)
+                self.assertFalse(obj["meta"]["partial"])
+                self.assertEqual(trace.read_text().splitlines(), ["42", *reads])
+                self.assertEqual(data["before"] + data["after"], [])
+                self.assertNotIn("sequence_ids", data)
+                self.assertEqual(data["target"]["quote"]["text"], "نقل 👋")
+                self.assertEqual([p["id"] for p in data["parents"]], ["38"] if "38" in reads else [])
+                self.assertEqual(data.get("topic", {}).get("name"), "پروژه" if "topic:7" in reads else None)
+                if mode in {"album", "auto"}:
+                    self.assertEqual(data["album"]["message_ids"], ["42", "43", "45"])
+                    self.assertEqual([r["id"] for r in data["album"]["members"]], ["43", "45"])
+                else:
+                    self.assertNotIn("album", data)
+                self.assertNotIn("PRIVATE_OTHER", str(data))
+        self.assertFalse((self.home / "streams").exists())
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_focus_guardrails_and_cost(self):
+        from tgharness.core.limits import cost
+        url = "https://t.me/example/7/42"
+        trace = self.home / "trace-context"
+        trace.touch()
+        self.start_server()
+        for extra in [("--around", "1"), ("--bundle",), ("--parents", "2")]:
+            failure = self.invoke("context", url, "--focus", "quote", *extra, code=1)
+            self.assertEqual(failure["error"]["code"], "INVALID_ARGUMENT")
+        self.assertEqual(trace.read_text(), "")
+        for mode, ceiling in [("quote", 2), ("reply", 3), ("album", 3), ("topic", 3), ("auto", 5)]:
+            for link, extra in [(url, 0), ("t.me/channel/66?comment=42", 2), ("m1:202:73:42", 1)]:
+                args = dict(link=link, focus=mode)
+                self.assertEqual(cost("context", args), ceiling + extra)
+                self.assertEqual(cost("mcp_read", dict(op="context", inputs=args)), ceiling + extra)
+
+    def test_focus_never_substitutes_an_unrelated_neighbor(self):
+        (self.home / "bundle").touch()
+        self.invoke("--account", "work", "limits-set", "--read", "90", "--burst", "12")
+        self.start_server()
+        trace = self.home / "trace-context"
+        for mid, mode, reads, gaps in [(46, "auto", ["46", "topic:7"], []), (47, "auto", ["47", "topic:7"], ["EXTERNAL_REPLY"]),
+                                       (48, "reply", ["48", "40"], ["TOPIC_MISMATCH"]), (38, "album", ["38"], []),
+                                       (38, "quote", ["38"], []), (38, "reply", ["38"], [])]:
+            trace.write_text("")
+            obj = self.invoke("--account", "work", "context", f"t.me/example/7/{mid}", "--focus", mode)
+            d = obj["data"]
+            self.assertEqual(trace.read_text().splitlines(), reads)
+            self.assertEqual(d["parents"] + d["before"] + d["after"], [])
+            self.assertEqual([i["code"] for i in d["unavailable"]], gaps)
+            self.assertEqual(obj["meta"]["partial"], bool(gaps))
+            self.assertNotIn("PRIVATE_OTHER", str(obj))
+            if mid in (46, 47):
+                self.assertNotIn("reply_to", d["target"])
+
+    def test_focus_missing_parent_and_cooldown_keep_target(self):
+        (self.home / "context-gap").touch()
+        trace = self.home / "trace-context"
+        trace.touch()
+        self.start_server()
+        args = ("context", "t.me/example/7/41", "--focus", "auto")
+        gap = self.invoke(*args)
+        self.assertEqual(trace.read_text().splitlines(), ["41", "40", "window:18", "topic:7"])
+        self.assertEqual(gap["data"]["unavailable"], [{"role": "parent", "id": "40", "code": "NOT_FOUND"}])
+        trace.write_text("")
+        (self.home / "bundle-flood").touch()
+        obj = self.invoke(*args)
+        self.assertEqual(obj["meta"]["telegram_wait_seconds"], 45)
+        self.assertEqual(trace.read_text().splitlines(), ["41", "40", "window:18"])
+        self.assertEqual(obj["data"]["target"], gap["data"]["target"])
+        self.assertIn({"role": "topic", "code": "SKIPPED"}, obj["data"]["unavailable"])
+
+
     def test_bundle_scoped_sequence_and_album(self):
         (self.home / "bundle").touch()
         args = ("--agent", "--account", "work", "context", "https://t.me/example/7/42", "--bundle", "--around", "4")

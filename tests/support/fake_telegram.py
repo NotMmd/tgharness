@@ -1244,6 +1244,9 @@ class OfflineClient:
         return chat
 
     async def get_messages(self, chat_id, message_ids, *, replies):
+        if Path("trace-context").exists():
+            with Path("trace-context").open("a") as log:
+                print(str(message_ids) if isinstance(message_ids, int) else "window:" + str(len(message_ids)), file=log)
         if chat_id == 73 and Path("bot-menu").exists():
             msg = rich_message(message_ids)
             msg.chat = await self.get_chat(chat_id)
@@ -1456,6 +1459,9 @@ class OfflineClient:
                 print(kind, "stopped", file=log)
 
     async def get_forum_topic(self, chat_id, message_thread_ids):
+        if Path("trace-context").exists():
+            with Path("trace-context").open("a") as log:
+                print("topic:" + str(message_thread_ids), file=log)
         if message_thread_ids == 7:
             from pyrogram.types import ForumTopic
             return ForumTopic(message_thread_id=7, name="پروژه", icon_color=0, unread_count=2, last_message=rich_message(44))
@@ -1555,6 +1561,9 @@ class OfflineClient:
             await self.dispatcher.stop()
 
     async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+        if Path("trace-context").exists():
+            with Path("trace-context").open("a") as log:
+                print("history", file=log)
         if Path("agent-hard").exists():
             if Path("hard-wait").exists():
                 raise type("FloodWait", (Exception,), {"value": 3})()

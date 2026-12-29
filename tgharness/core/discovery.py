@@ -29,7 +29,7 @@ READS = {
     "account list": "List configured accounts and runtime state, not proof of authorization.",
     "history": "Read a chronological or newest-first page from one chat.",
     "resolve": "Verify a public or private t.me message, topic or comment link and suggest read actions.",
-    "context": "Read one linked message with its reply chain and neighbors.",
+    "context": "Read a message and selected context. Use focus to avoid chronological neighbors.",
     "get-messages": "Fetch exact message IDs; prefer context for a link.",
     "get-chat": "Read chat metadata without loading history.",
     "methods": "Find names in the installed Client API; not a list of agent permissions.",
@@ -100,7 +100,8 @@ SAMPLES = {
     "resolve": ("resolve https://t.me/example/42", "resolve t.me/c/1234567890/7/42",
                 "resolve 'https://t.me/channel/66?comment=43'"),
     "context": ("--view detail context https://t.me/example/7/42 --parents 2 --around 1",
-                "--view brief context https://t.me/example/7/42 --bundle"),
+                "--view brief context https://t.me/example/7/42 --bundle",
+                "--view auto context https://t.me/example/7/42 --focus auto"),
     "get-messages": ("get-messages 42 --chat -1001234567890 --replies 0",), "get-chat": ("get-chat @example",),
     "methods": ("methods history",), "describe": ("describe get_chat_history",),
     "send": ("send @example hello --dry-run", "send @example --text-stdin --reply-to 42 --topic 7 --dry-run"),
@@ -193,7 +194,7 @@ NOTES = {
     "replies": "A channel discussion can have a different chat and root ID. Inspect meta.root.",
     "thread": "For comments on a post, use replies instead of guessing a forum topic.",
     "history": "Use brief for scanning, detail for formatting. Optional max_tokens covers the compact JSON envelope. Keep account, chat and filters fixed.",
-    "context": "With bundle, sequence_ids are adjacent same-sender messages, not replies. Check meta.partial and data.unavailable.",
+    "context": "Use focus alone for quote, direct reply, album, topic or auto. Bundle sequence_ids are not replies. Check meta.partial and data.unavailable.",
     "resolve": "For a known read use inspect or context directly. Never send private links to web search or switch accounts on denial.",
     "account status": "Only --check contacts Telegram; ask permission first. Compare identity.id, not the alias. Never switch on failure.",
     "receipt": "A timeout is not proof of failure. Check the original plan and destination instead of retrying.",
@@ -391,6 +392,10 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "context":
+        inputs["not"] = {"required": ["focus"], "anyOf": [
+            {"required": ["parents"]}, {"required": ["around"]},
+            {"required": ["bundle"], "properties": {"bundle": {"const": True}}}]}
     if name == "emoji-pack":
         props["limit"].update(maximum=48)
         props["after"].update(minimum=1)

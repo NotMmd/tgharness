@@ -146,15 +146,17 @@ def _sequence(target, window, around, data, seen, render):
     data["sequence_ids"] = [str(i) for i in sorted(sequence)]
 
 
-async def _expand_bundle(app, target, around, data, seen, render, unavailable, stop):
+async def _expand_bundle(app, target, around, data, seen, render, unavailable, stop, *, focus, known):
     from .media import album_members, album_window
     from .threads import checked_topic
 
     mid, chat_id, tid = target.id, target.chat.id, topic(target)
-    group = getattr(target, "media_group_id", None)
+    group = getattr(target, "media_group_id", None) if focus in (None, "album", "auto") else None
     wanted = set(range(max(1, mid - around), min(2**31, mid + around + 1))) - {mid}
     if group:
         wanted.update(album_window(target))
+        # Keep the album anchor recheck, but never look up a parent twice.
+        wanted.difference_update(known)
     window = None
     if wanted and stop:
         data["unavailable"].append({"role": "window", "code": "SKIPPED"})
@@ -164,9 +166,11 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
             rows = await app.get_messages(chat_id, message_ids=sorted(wanted), replies=0)
             window = {m.id: m for m in rows if m and not m.empty and m.chat and m.chat.id == chat_id
                       and m.id in wanted and _same_source(target, m)}
+            window.update({i: m for i, m in known.items() if m and _same_source(target, m)})
         except Exception as exc:
             stop = unavailable("window", exc)
-    _sequence(target, window or {}, around, data, seen, render)
+    if not focus:
+        _sequence(target, window or {}, around, data, seen, render)
 
     if group:
         album = data["album"] = {"album_id": sid(group), "message_ids": [str(mid)], "members": [],
@@ -181,7 +185,7 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
             except Exception as exc:
                 stop = unavailable("album", exc)
 
-    if tid is not None:
+    if tid is not None and focus in (None, "topic", "auto"):
         data["topic"] = {"topic_id": sid(tid)}
         if stop:
             data["unavailable"].append({"role": "topic", "code": "SKIPPED"})
@@ -193,12 +197,25 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
                 unavailable("topic", exc)
 
 
-async def message_context(app, link, parents=2, around=2, view="brief", *, allowed=None, bundle=False):
+async def message_context(app, link, parents=None, around=None, view="brief", *, allowed=None, bundle=False, focus=None):
+    if focus is not None:
+        if (focus not in ("auto", "quote", "reply", "album", "topic") or bundle
+                or parents is not None or around is not None):
+            raise HarnessError("INVALID_ARGUMENT", "Incompatible context options.",
+                               "Choose one focus without bundle, parents or around.")
+        parents, around = int(focus in ("reply", "auto")), 0
+    else:
+        parents = 2 if parents is None else parents
+        around = 2 if around is None else around
     if not 0 <= parents <= 8 or not 0 <= around <= 10:
         raise HarnessError("INVALID_ARGUMENT", "Context depth out of range.",
                            "Use --parents 0..8 and --around 0..10.")
     fields = fields_for(view, None)
-    chat, target = await linked_message(app, link, allowed=allowed)
+    if focus and isinstance(link, str) and link.startswith("m1:"):
+        from ..core.refs import target as resolve_ref
+        chat, target, _ = await resolve_ref(app, {"ref": link, "_allowed": allowed})
+    else:
+        chat, target = await linked_message(app, link, allowed=allowed)
     chat_id = target.chat.id
     people, missing = {}, []
     seen = set()
@@ -208,8 +225,8 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
         author = sender(msg)
         if author.get("id"):
             people[author["id"]] = author
-        row = _bundle_row(msg, fields) if bundle else project(msg, fields)
-        if bundle and row.get("rich_partial"):
+        row = _bundle_row(msg, fields) if bundle or focus else project(msg, fields)
+        if (bundle or focus) and row.get("rich_partial"):
             missing.append({"role": "rich_message", "id": sid(msg.id), "code": "RICH_PARTIAL"})
         return row
 
@@ -221,9 +238,10 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
     data = {"chat": peer(chat), "target": render(target), "parents": [], "before": [], "after": [],
             "senders": people, "unavailable": missing}
     current, stop = target, False
+    known = {}
     for _ in range(parents):
         parent = getattr(current, "reply_to_message_id", None)
-        kind = _reply_kind(current) if bundle else None
+        kind = _reply_kind(current) if bundle or focus else None
         if kind == "topic":
             break
         if kind == "external" or getattr(current, "external_reply", None):
@@ -234,18 +252,22 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
         if parent in seen:
             missing.append({"role": "parent", "id": str(parent), "code": "REPLY_CYCLE"})
             break
+        if focus:
+            known[parent] = None
         try:
             current = await _fetch(app, chat_id, parent)
         except Exception as exc:
             stop = unavailable("parent", exc, parent)
             break
-        if bundle and topic(current) != topic(target):
+        if (bundle or focus) and topic(current) != topic(target):
             missing.append({"role": "parent", "id": str(parent), "code": "TOPIC_MISMATCH"})
             break
+        if focus:
+            known[parent] = current
         data["parents"].append(render(current))
 
-    if bundle:
-        await _expand_bundle(app, target, around, data, seen, render, unavailable, stop)
+    if bundle or focus in ("auto", "album", "topic"):
+        await _expand_bundle(app, target, around, data, seen, render, unavailable, stop, focus=focus, known=known)
     sides = ("before", "after") if around and not bundle else ()
     for side in sides:
         if stop:
@@ -265,6 +287,8 @@ async def message_context(app, link, parents=2, around=2, view="brief", *, allow
         if not newer:
             data[side].reverse()
     meta = {"view": view, "partial": bool(missing)}
+    if focus:
+        meta["focus"] = focus
     for gap in missing:
         if gap["code"] in {"FLOOD_WAIT", "FLOOD_PREMIUM_WAIT"} and gap.get("retry_after"):
             meta["telegram_wait_seconds"] = gap["retry_after"]

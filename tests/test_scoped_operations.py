@@ -20,11 +20,16 @@ class Boundaries(unittest.IsolatedAsyncioTestCase):
         for name, spec in OPERATIONS.items():
             with self.subTest(command=name):
                 parsed = parser.parse_args(shlex.split(spec.example))
-                self.assertEqual(_command_args(parsed)[0], name)
-                # A local save is privileged even if its name does not start with download.
-                saves_file = name in {"download", "download_album", "emoji", "media_preview"}
-                self.assertEqual(spec.effect, "local_write" if saves_file else "read")
-                if saves_file:
+                command, args = _command_args(parsed)
+                self.assertEqual(command, name)
+                if name in {"emoji_note", "emoji_save"}:
+                    self.assertRegex(args["emoji_id"], r"^[1-9][0-9]{0,18}$")
+                    self.assertRegex(args["pack_version"], r"^[0-9a-f]{32}$")
+                # The local note store is privileged just like an exported file.
+                local_write = name in {"download", "download_album", "emoji", "media_preview",
+                                       "emoji_art", "emoji_note", "emoji_save"}
+                self.assertEqual(spec.effect, "local_write" if local_write else "read")
+                if local_write:
                     with self.assertRaises(HarnessError) as denied:
                         check_command(name, agent=True)
                     self.assertEqual(denied.exception.code, "READ_ONLY")

@@ -14,7 +14,7 @@ class BoundedReads(unittest.IsolatedAsyncioTestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "work.session"
-        cfg = Obj(account=lambda _, **kwargs: Obj(name="work", session_file=self.path), ipc_timeout=5)
+        cfg = Obj(account=lambda _, **kwargs: Obj(name="work", protocol="mtproto", session_file=self.path), ipc_timeout=5)
         self.app = Obj(get_me=AsyncMock(return_value=Obj(id=202, username="test")))
         self.pool = Obj(config=cfg, persistent=True, get=AsyncMock(return_value=self.app))
 

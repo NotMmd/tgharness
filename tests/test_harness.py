@@ -425,7 +425,7 @@ class RouterTests(unittest.IsolatedAsyncioTestCase):
                 selected = name or "main"
                 if selected not in {"main", "alt"}:
                     raise KeyError(selected)
-                return pytypes.SimpleNamespace(name=selected, enabled=True,
+                return pytypes.SimpleNamespace(name=selected, enabled=True, protocol="mtproto",
                                                session_file=Path(tmp.name) / (selected + ".session"))
 
         class RoutedApp(FakeApp):
@@ -462,6 +462,7 @@ class AccountInspectionRouterTests(unittest.IsolatedAsyncioTestCase):
                 self.name = name
                 self.enabled = True
                 self.workdir = root
+                self.protocol = "mtproto"
                 self.session_file = root / (name + ".session")
 
             def public_dict(self, default=False):

@@ -128,7 +128,7 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "test.session"
-        self.pool = Obj(config=Obj(account=lambda name: Obj(session_file=self.path)), persistent=True)
+        self.pool = Obj(config=Obj(account=lambda name: Obj(protocol="mtproto", session_file=self.path)), persistent=True)
 
     async def test_identical_inflight_only(self):
         import asyncio

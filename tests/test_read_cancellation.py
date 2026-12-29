@@ -14,7 +14,7 @@ class ReadCancellation(unittest.IsolatedAsyncioTestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.path = Path(temp.name) / "work.session"
-        cfg = Obj(account=lambda name: Obj(name=name, session_file=self.path), ipc_timeout=10)
+        cfg = Obj(account=lambda name: Obj(name=name, protocol="mtproto", session_file=self.path), ipc_timeout=10)
         self.app = Obj(get_me=AsyncMock(return_value=Obj(id=202, username="test")))
         self.pool = Obj(config=cfg, persistent=True, get=AsyncMock(return_value=self.app))
 

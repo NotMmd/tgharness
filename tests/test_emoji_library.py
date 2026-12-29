@@ -21,6 +21,38 @@ class EmojiLibraryTest(unittest.TestCase):
         self.scope = self.root, "local_demo", 12345, "23456"
         self.emoji = "9007199254740993"
 
+    def test_interpretation_is_optional_and_not_reverified_by_tag_edits(self):
+        args = *self.scope, self.emoji
+        legacy = library.edit(*args, description="صورت زرد")
+        self.assertNotIn("pack_version", legacy)
+        self.reject("INVALID_ARGUMENT", library.edit, *args, revision=legacy["revision"],
+                    interpretation="طنز", pack_version="a" * 32)
+        first = library.edit(*args, revision=legacy["revision"], description="چشمک می‌زند",
+                             interpretation="شاید شوخي", pack_version="a" * 32)
+        self.assertTrue(library.matches(first, "شوخی چشمک"))
+        updated = library.edit(*args, revision=first["revision"], tags=["صورت"], pack_version="b" * 32)
+        self.assertEqual(updated["pack_version"], "a" * 32)
+        self.assertEqual(updated["interpretation"], "شاید شوخي")
+        self.reject("NOTE_CONFLICT", library.edit, *args, revision=updated["revision"],
+                    interpretation="تعجب", pack_version="b" * 32)
+        for invalid in (" ", 1, "\x00", "a" * 257):
+            self.reject("INVALID_ARGUMENT", library.edit, *args, revision=updated["revision"],
+                        interpretation=invalid, pack_version="a" * 32)
+        current = library.edit(*args, revision=updated["revision"], description="لبخند", pack_version="b" * 32)
+        self.assertNotIn("interpretation", current)
+        self.assertEqual(current["pack_version"], "b" * 32)
+        self.assertEqual(library.notes(*self.scope)[self.emoji], current)
+
+    def test_private_root_rejects_unsafe_override_without_fallback(self):
+        link = self.root / "symlink"
+        link.symlink_to(self.root)
+        shared = self.root / "shared"
+        shared.mkdir()
+        shared.chmod(0o755)
+        for value in ("", "relative", str(shared), str(link), str(self.root / "missing")):
+            with patch.dict(os.environ, {"TGHARNESS_EMOJI_LIBRARY_ROOT": value}):
+                self.reject("INVALID_ARGUMENT", library.owner_root, self.root)
+
     def test_private_scoped_round_trip(self):
         self.assertEqual(library.notes(*self.scope), {})
         self.assertFalse(list(self.root.iterdir()))

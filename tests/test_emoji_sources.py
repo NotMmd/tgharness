@@ -23,6 +23,12 @@ async def parse(message="", **fields):
 
 
 class EmojiSources(unittest.IsolatedAsyncioTestCase):
+    async def test_quoted_custom_emoji_has_its_own_utf16_offsets(self):
+        quote = r.MessageReplyHeader(reply_to_msg_id=3, quote_text='🌱 👋', quote_offset=11,
+                                     quote_entities=[r.MessageEntityCustomEmoji(offset=3, length=2, document_id=EID)])
+        msg = await parse('رد شد', reply_to=quote)
+        self.assertEqual(occurrences(msg), [dict(id=str(EID), source='quote', offset=3, length=2, fallback='👋')])
+
     async def test_inline_bot_menu_preserves_positions_not_actions(self):
         icon = r.KeyboardButtonStyle(icon=EID)
         markup = r.ReplyInlineMarkup(rows=[

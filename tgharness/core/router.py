@@ -315,6 +315,7 @@ async def dispatch_request(
             return await _perform(pool, name, command, args, request_id=rid, emit=emit)
         if (command in {"emoji_pack", "emoji_note", "emoji_art", "emoji_save",
                         "changes", "emoji", "media_preview", "draft", "saved", "folders", "capabilities"}
+                or (command == "reactions" and args.get("recall_pack") is not None)
                 or (command == "mcp_read" and args.get("op") == "capabilities")):
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)

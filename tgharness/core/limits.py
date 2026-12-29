@@ -239,6 +239,9 @@ def cost(command, args, *, media_cache=False):
         peer = args.get("chat_id")
         private = not (type(peer) is int and peer < 0)  # references and names may resolve to a user
         return 2 * (3 + int(private) + int(command == "download_album") + 2 * int(comment))
+    if command == "reactions" and args.get("recall_pack") is not None:
+        # Bound chat, target, identity, reaction policy, available reactions and one pack.
+        return 6 + int(bool(args.get("ref"))) + 2 * int(comment)
     if command == "resolve":
         return 4 if comment else 2
     if command in {"emoji_pack", "emoji_note", "emoji_save", "emoji_art"}:

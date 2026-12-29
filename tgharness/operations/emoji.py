@@ -40,6 +40,12 @@ def _bodies(msg, wire):
     from pyrogram.raw import types as raw
 
     # MTProto has a single entity vector; PyroTGFork splits it by media type.
+    header = getattr(wire, "reply_to", None)
+    quote = getattr(msg, "quote", None)
+    if getattr(header, "quote_text", None) and getattr(header, "quote_entities", None):
+        yield "quote", header.quote_text, header.quote_entities
+    elif getattr(quote, "text", None):
+        yield "quote", quote.text, getattr(quote, "entities", None)
     if isinstance(wire, raw.Message) and wire.entities:
         caption = wire.media is not None and not isinstance(wire.media, raw.MessageMediaWebPage)
         yield "caption" if caption else "text", wire.message, wire.entities

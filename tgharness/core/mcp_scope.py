@@ -35,6 +35,10 @@ async def scoped_read(app, request, account):
     args, allowed = request["inputs"], request["allowed"]
     if not allowed or (op not in READS and op != "capabilities"):
         raise denied()
+    if op == "reactions" and "recall_pack" in args:
+        from ..operations.emoji_pack import normalize
+        if normalize(args["recall_pack"]) != request.get("recall_grant"):
+            raise denied()
     if op == "capabilities" and type(args.get("chat_id")) is not int:
         raise denied()
     if op == "resolve":

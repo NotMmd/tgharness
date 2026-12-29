@@ -79,7 +79,7 @@ def contracts():
         name = {"identity": "me", "messages": "get-messages", "chat": "get-chat"}.get(op, op.replace("_", "-"))
         spec = schema(root, name)["input_schema"]
         fields = spec["properties"]
-        for key in ("account", "no_rate_limit", "max_bytes", "max_tokens", "tokenizer", "replies"):
+        for key in ("recall_pack", "account", "no_rate_limit", "max_bytes", "max_tokens", "tokenizer", "replies"):
             fields.pop(key, None)
         if op == "messages":
             fields["view"] = {"type": "string", "enum": list(VIEWS)}

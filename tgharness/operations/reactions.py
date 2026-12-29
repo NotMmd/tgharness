@@ -60,8 +60,17 @@ async def policy(app, chat_id, user):
 async def inspect_reactions(app, command, args, account):
     chat, msg, _ = await target(app, args)
     counts, mine = state(msg)
-    return dict(reference(chat.id, msg.id), counts=counts, mine=mine, custom_emoji=emoji.occurrences(msg),
-                protected=emoji.protected(chat, msg), policy=await policy(app, chat.id, await app.get_me())), {}
+    selected = args.get("recall_pack")
+    restricted = emoji.protected(chat, msg)
+    if selected is not None and restricted:
+        raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral message.", "Do not recall notes here.")
+    me = await app.get_me()
+    data = dict(reference(chat.id, msg.id), counts=counts, mine=mine, custom_emoji=emoji.occurrences(msg),
+                protected=restricted, policy=await policy(app, chat.id, me))
+    if selected is not None:
+        from .gallery import recall
+        data["recall"] = await recall(app, account, me.id, selected, data["custom_emoji"])
+    return data, {}
 
 
 def change(mode, value, counts, mine, rules):

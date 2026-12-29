@@ -36,7 +36,8 @@ AUTO_PREFIX = "scoped.auto.v1."
 SCHEDULE_PREFIX = "scoped.schedule.v1."
 PREVIEW_PREFIX = "scoped.preview.v1."
 FRAMES_PREFIX = "scoped.preview.v2."
-PACK_PREFIX = "scoped.packs.v1."
+PACK_PREFIX = "scoped.packs.v2."
+LEGACY_PACK_PREFIX = "scoped.packs.v1."
 PACK_OPS = ("emoji_pack", "emoji_art", "emoji_save", "emoji_note")
 LAYOUT_PREFIX = "scoped.preview.v4."
 LAYOUT_PROGRESS = "scoped.progress.v3."
@@ -97,6 +98,8 @@ def _read_prefix(command, args, default):
         reads = [(args.get("op"), args.get("inputs", {}))]
     else:
         reads = [(command, args)]
+    if any(op == "reactions" and isinstance(opts, dict) and opts.get("recall_pack") is not None for op, opts in reads):
+        return PACK_PREFIX
     if any(isinstance(opts, dict) and opts.get("view") == "auto" for _, opts in reads):
         return AUTO_PREFIX
     prefix = default
@@ -245,7 +248,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,

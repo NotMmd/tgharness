@@ -51,7 +51,7 @@ PACK_ITEM = (("pack", dict(help="Emoji pack short name or addemoji link")),
 PACK_PAGE = PACK + (
     ("--id", dict(dest="emoji_id", help="focus on one decimal document ID")),
     ("--after", dict(type=int, help="continue after this pack position using --pack-version")),
-    ("--query", dict(help="match saved descriptions and tags locally")),
+    ("--query", dict(help="match local descriptions, interpretations and tags")),
     ("--unknown", dict(action="store_true", help="only emoji without a saved note")),
 )
 CHAT = (("chat_id", {}),)
@@ -131,8 +131,10 @@ OPERATIONS = {
                          ADDRESS, "message", "inspect https://t.me/example/7/42"),
     "album": Operation("inspect visible album members without downloading", media_operation,
                        ADDRESS, "message[]", "--view detail album @example 42"),
-    "reactions": Operation("inspect reaction totals, my selection, policy and custom emoji IDs in text, rich blocks, captions, buttons and reactions",
-                           inspect_reactions, ADDRESS, "reaction_state", "reactions @example 42", views=False),
+    "reactions": Operation("inspect reaction totals, my selection, policy and custom emoji IDs in text, quotes, rich blocks, captions, buttons and reactions",
+                           inspect_reactions, ADDRESS + (("--recall-pack", dict(
+                               help="Recall versioned notes for IDs in this message from one granted pack, no media.")),),
+                           "reaction_state", "reactions @example 42", views=False),
     "emoji_art": Operation("save one numbered JPEG of up to six pack members", gallery,
                            PACK_PAGE + (("--limit", dict(type=int, default=6)),
                                         ("--allow-original", dict(action="store_true", help="permit original for motion")),
@@ -141,6 +143,8 @@ OPERATIONS = {
                            "pack_sheet", "emoji-art AgentArt --limit 3", effect="local_write", views=False),
     "emoji_note": Operation("create, correct or delete a local pack annotation, not a Telegram edit", gallery,
                             PACK_ITEM + (("--description", dict(help="observed visual description, up to 512 characters")),
+                                         ("--interpretation", dict(help="possible meaning, not visual evidence (1–256)")),
+                                         ("--clear-interpretation", dict(action="store_true")),
                                          ("--tag", dict(dest="tags", action="append", help="repeat to replace tags")),
                                          ("--clear-tags", dict(action="store_true")),
                                          ("--revision", dict(help="expected note revision for update or delete")),

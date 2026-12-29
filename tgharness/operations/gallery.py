@@ -15,7 +15,15 @@ def invalid():
                         "Use the pack name and either one ID, a text filter or unknown. Continue with after and pack_version.")
 
 
-def select(docs, notes, args, limit):
+def note_state(note, version):
+    if not note:
+        return "unknown"
+    if "pack_version" not in note:
+        return "unversioned"
+    return "current" if note["pack_version"] == version else "stale"
+
+
+def select(docs, notes, args, limit, version=None):
     from ..core.emoji_library import matches
     query = args.get("query")
     unknown = args.get("unknown", False)
@@ -40,8 +48,31 @@ def select(docs, notes, args, limit):
                     format=emoji.FORMATS.get(doc.mime_type, "unknown"))
         if note:
             item["note"] = note
+            item["note_state"] = note_state(note, version)
         items.append(item)
     return items, dict(has_more=False)
+
+
+async def recall(app, account, owner, name, occurrences):
+    """Join fresh pack membership to message IDs, never to Unicode fallback text."""
+    from ..core import emoji_library
+    from .emoji_pack import fetch
+    ids = dict.fromkeys(row["id"] for row in occurrences if emoji.valid(row["id"]))
+    if len(ids) > 48:
+        raise HarnessError("SIZE_LIMIT", "Too many distinct emoji for recall.",
+                           "Read reactions without recall_pack and look up specific IDs in the granted pack.")
+    info, docs = await fetch(app, name)
+    root = emoji_library.owner_root(config.workdir)
+    notes = await asyncio.to_thread(emoji_library.notes, root, account, owner, info["id"])
+    items = []
+    for eid in ids:
+        note = notes.get(eid) if eid in docs else None
+        state = note_state(note, info["version"]) if eid in docs else "not_member"
+        item = dict(emoji_id=eid, state=state)
+        if state == "current":
+            item["note"] = note
+        items.append(item)
+    return dict(pack=info, items=items)
 
 
 async def gallery(app, command, args, account):
@@ -64,7 +95,8 @@ async def gallery(app, command, args, account):
         raise HarnessError("PACK_CHANGED", "The emoji pack changed.", "Read the first page again before continuing.")
     if eid is not None and eid not in docs:
         raise emoji.missing()
-    scope = (config.workdir, account, owner, info["id"])
+    root = emoji_library.owner_root(config.workdir) if library != "off" and command != "emoji_save" else None
+    scope = (root, account, owner, info["id"])
     if command in ("emoji_note", "emoji_save"):
         if not version or not eid:
             raise invalid()
@@ -79,14 +111,16 @@ async def gallery(app, command, args, account):
             from ..core.mcp_scope import denied
             raise denied()
         note = await asyncio.to_thread(emoji_library.edit, *scope, eid, description=args.get("description"),
-                                       tags=tags, revision=args.get("revision"), delete=args.get("delete", False))
+                                       tags=tags, revision=args.get("revision"), delete=args.get("delete", False),
+                                       pack_version=version, interpretation=args.get("interpretation"),
+                                       clear_interpretation=args.get("clear_interpretation", False))
         return dict(pack=info, emoji_id=eid, note=note, deleted=note is None, local=True), {}
     notes = {} if library == "off" else await asyncio.to_thread(emoji_library.notes, *scope)
     cap = 6 if command == "emoji_art" else 48
     limit = args.get("limit", min(24, cap))
     if type(limit) is not int or not 1 <= limit <= cap:
         raise invalid()
-    items, meta = select(docs, notes, args, limit)
+    items, meta = select(docs, notes, args, limit, info["version"])
     data = dict(pack=info, items=items)
     if library != "off":
         data["described"] = len(docs.keys() & notes.keys())

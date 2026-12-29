@@ -27,9 +27,9 @@ def _normalize(text):
 
 
 def matches(note: dict, query: str) -> bool:
-    """Match every nonempty term across description and tags, never metadata."""
+    """Match every nonempty term across visual descriptions, interpretations and tags, never metadata."""
     terms = _normalize(query).split()
-    content = _normalize(" ".join([note.get("description", ""), *note.get("tags", [])]))
+    content = _normalize(" ".join([note.get("description", ""), note.get("interpretation", ""), *note.get("tags", [])]))
     return bool(terms) and all(term in content for term in terms)
 
 
@@ -49,6 +49,10 @@ def _text(value, limit):
     return (isinstance(value, str) and 0 < len(value) <= limit
             and value.replace("\u200c", "").replace("\u200d", "").strip()
             and all(c in "\u200c\u200d" or unicodedata.category(c) not in {"Cc", "Cs", "Cf"} for c in value))
+
+
+def _version(value):
+    return isinstance(value, str) and re.fullmatch("[a-f0-9]{32}", value) is not None
 
 
 def _tags(values):
@@ -89,9 +93,12 @@ def _read(fd):
             raise ValueError
         for key, note in pack.items():
             if (not _valid_id(key) or not isinstance(note, dict)
-                    or note.keys() != {"description", "tags", "revision"}
+                    or note.keys() - {"description", "tags", "revision", "pack_version", "interpretation"}
+                    or not {"description", "tags", "revision"} <= note.keys()
+                    or ("pack_version" in note and not _version(note["pack_version"]))
+                    or ("interpretation" in note and ("pack_version" not in note or not _text(note["interpretation"], 256)))
                     or not _text(note["description"], 512) or not _tags(note["tags"])
-                    or not isinstance(note["revision"], str) or not re.fullmatch("[a-f0-9]{32}", note["revision"])):
+                    or not _version(note["revision"])):
                 raise ValueError
     return records
 
@@ -152,6 +159,23 @@ def _store(root, *, write=False):
                            "Check storage, permissions and note integrity.") from None
 
 
+def owner_root(default: Path) -> Path:
+    """Only the local operator or session owner may choose a different library."""
+    path = os.environ.get("TGHARNESS_EMOJI_LIBRARY_ROOT")
+    if path is None:
+        return default
+    root = Path(path)
+    try:
+        info = root.lstat()
+        if (not root.is_absolute() or not stat.S_ISDIR(info.st_mode) or root.resolve() != root
+                or info.st_uid != os.getuid() or info.st_mode & 0o077):
+            raise PermissionError
+    except (OSError, RuntimeError):
+        raise HarnessError("INVALID_ARGUMENT", "Unsafe emoji library root.",
+                           "Use an existing absolute private directory owned by the session owner.") from None
+    return root
+
+
 def notes(root: Path, account: str, owner: int, pack_id: str) -> dict:
     scope = _scope(account, owner, pack_id)
     with _store(root) as records:
@@ -160,13 +184,19 @@ def notes(root: Path, account: str, owner: int, pack_id: str) -> dict:
 
 def edit(root: Path, account: str, owner: int, pack_id: str, emoji_id: str, *,
          description: str | None = None, tags: list[str] | None = None,
-         revision: str | None = None, delete: bool = False) -> dict | None:
+         revision: str | None = None, delete: bool = False, pack_version: str | None = None,
+         interpretation: str | None = None, clear_interpretation: bool = False) -> dict | None:
     """Create without a revision; replace supplied fields or delete at an exact revision."""
     scope = _scope(account, owner, pack_id)
     if isinstance(tags, list):
         tags = tags[:MAX_TAGS + 1]  # Snapshot caller-owned data before validation and locking.
-    has_content = description is not None or tags is not None
+    change_meaning = interpretation is not None or clear_interpretation
+    has_content = description is not None or tags is not None or change_meaning
     if (not _valid_id(emoji_id) or type(delete) is not bool or delete == has_content
+            or (pack_version is not None and not _version(pack_version))
+            or type(clear_interpretation) is not bool
+            or (clear_interpretation and (not revision or interpretation is not None))
+            or (interpretation is not None and (not _text(interpretation, 256) or not pack_version))
             or (description is not None and not _text(description, 512))
             or (tags is not None and not _tags(tags))
             or (revision is not None and (not isinstance(revision, str) or not revision))):
@@ -190,5 +220,19 @@ def edit(root: Path, account: str, owner: int, pack_id: str, emoji_id: str, *,
         else:
             note = dict(description=old["description"] if description is None else description,
                         tags=old.get("tags", []) if tags is None else tags, revision=secrets.token_hex(16))
+            # Tags or guesses alone never certify a new visual observation.
+            recorded = old.get("pack_version") if description is None else pack_version
+            if recorded:
+                note["pack_version"] = recorded
+            if interpretation is not None:
+                if not recorded:
+                    raise HarnessError("INVALID_ARGUMENT", "Unversioned observation.", "Review the art and supply description.")
+                if recorded != pack_version:
+                    raise HarnessError("NOTE_CONFLICT", "Observation is from another pack version.",
+                                       "Recheck the art and supply a fresh description.")
+                note["interpretation"] = interpretation
+            elif (not clear_interpretation and "interpretation" in old and recorded == old.get("pack_version")
+                  and note["description"] == old["description"]):
+                note["interpretation"] = old["interpretation"]
             pack[emoji_id] = note
     return note

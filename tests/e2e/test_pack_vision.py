@@ -26,6 +26,120 @@ class Pack(OfflineCase):
         super().setUp()
         self.configure()
 
+    @unittest.skipUnless(wire.SDK, 'install mcp extra')
+    def test_semantic_memory_no_media_for_caption_and_reaction(self):
+        from .test_preview import CHAT
+        self.start_server()
+        self.invoke(*ACC, 'limits-set', '--read', '120', '--burst', '12')
+        self.open_mcp(*GRANT, '--allow', wire.ALLOW, '--profile', 'assistant', '--emoji-library', 'edit')
+        scope = dict(account='work', pack=PACK, emoji_id=ID)
+        info = self.tool('emoji_pack', **scope)['data']['pack']
+        key = dict(scope, pack_version=info['version'])
+        saved = self.tool('emoji_note', **key, description='تکان دادن دست', interpretation='شاید خداحافظی')
+        self.assertTrue(saved['ok'], saved)
+        note = saved['data']['note']
+        self.assertEqual(note['pack_version'], info['version'])
+        hit = self.invoke(*ACC, '--agent', 'emoji-pack', PACK, '--query', 'خداحافظي')['data']['items']
+        self.assertEqual(hit[0]['note_state'], 'current')
+        self.assertEqual(hit[0]['note'], note)
+        target = dict(account='work', chat_id=CHAT, message_id=62)
+        self.assertNotIn('recall', self.tool('reactions', **target)['data'])
+        args = dict(target, recall_pack='AgentArt')
+        got = self.tool('reactions', **args)
+        self.assertTrue(got['ok'], got)
+        self.assertEqual([r['source'] for r in got['data']['custom_emoji']], ['caption', 'reaction'])
+        recalled = got['data']['recall']
+        self.assertEqual(recalled['pack'], info)
+        self.assertEqual(recalled['items'], [dict(emoji_id=ID, state='current', note=note)])
+        cli = self.invoke('--agent', *ACC, 'reactions', CHAT, '62', '--recall-pack', PACK)
+        self.assertEqual(cli['data']['recall'], recalled)
+        clear = self.tool('emoji_note', **key, clear_interpretation=True, revision=note['revision'])
+        self.assertTrue(clear['ok'], clear)
+        new = clear['data']['note']
+        self.assertNotIn('interpretation', new)
+        self.assertNotEqual(new['revision'], note['revision'])
+        self.assertEqual(self.tool('reactions', **args)['data']['recall']['items'][0]['note'], new)
+        (self.home / 'pack-changed').touch()
+        stale = self.tool('reactions', **args)['data']['recall']
+        self.assertEqual(stale['items'], [dict(emoji_id=ID, state='stale')])
+        review = self.tool('emoji_pack', **scope)['data']['items'][0]
+        self.assertEqual(review['note_state'], 'stale')
+        self.assertEqual(review['note']['revision'], new['revision'])
+        self.assertFalse((self.home / 'streams').exists())
+        self.assertFalse((self.home / 'writes').exists())
+        self.assertFalse((self.home / 'emoji-lookups').exists())
+
+    @unittest.skipUnless(wire.SDK, 'install mcp extra')
+    def test_recall_grant_intersection_and_batch(self):
+        from tgharness.mcp_server import Bridge
+        from .test_preview import CHAT
+        from tgharness.core.limits import cost
+        args = dict(chat_id=CHAT, message_id=62, recall_pack='AgentArt')
+        flags = dict(allow_pack=['work:AgentArt'], emoji_library='read')
+        for options in ({}, dict(flags, emoji_library='off'), dict(flags, profile='reader'),
+                        dict(flags, tools='tg_reactions,tg_batch')):
+            bridge = Bridge([wire.ALLOW], **options)
+            self.assertNotIn('recall_pack', bridge.tools['tg_reactions'].input_schema['properties'])
+        self.assertEqual(cost('mcp_read', dict(op='reactions', inputs=args)), 6)
+        self.start_server()
+        self.open_mcp('--allow', wire.ALLOW, *GRANT, '--emoji-library', 'read')
+        for bad in [dict(recall_pack='NotAllowed'), dict(chat_id='73'), dict(account='other')]:
+            obj = self.tool('reactions', **(dict(args, account='work') | bad))
+            self.assertEqual(obj['error']['code'], 'ACCESS_DENIED')
+        row = dict(id='test', op='reactions', args=args)
+        reply = self.tool('batch', account='work', requests=[row])
+        self.assertFalse(reply['data'][0]['ok'], reply)
+        self.assertFalse((self.home / 'pack-lookup').exists())
+        self.assertFalse((self.home / 'streams').exists())
+
+    @unittest.skipUnless(wire.SDK, 'install mcp extra')
+    def test_recall_read_only_bot_menu_same_fallback_and_owner_switch(self):
+        from .test_preview import CHAT
+        self.invoke(*ACC, 'limits-set', '--read', '120', '--burst', '12')
+        info = self.invoke(*ACC, '--direct', 'emoji-pack', PACK)['data']['pack']
+        saved = self.invoke(*ACC, '--direct', 'emoji-note', PACK, '--pack-version', info['version'],
+                            '--id', str(int(ID) + 1), '--description', 'آیکن خرید', '--interpretation', 'فروشگاه')
+        self.assertEqual(saved['data']['note']['interpretation'], 'فروشگاه')
+        (self.home / 'bot-menu').touch()
+        got = self.invoke('--agent', *ACC, '--direct', 'reactions', CHAT, '62', '--recall-pack', 'AgentArt')
+        rows = got['data']['recall']['items']
+        self.assertEqual([i['state'] for i in rows], ['unknown', 'current', 'unknown'])
+        self.assertEqual(rows[1]['note'], saved['data']['note'])
+        self.start_server()
+        self.open_mcp('--allow', wire.ALLOW, *GRANT, '--emoji-library', 'read')
+        args = dict(account='work', ref='m1:202:' + CHAT + ':62:7', recall_pack='AgentArt')
+        obj = self.tool('reactions', **args)
+        self.assertTrue(obj['ok'], obj)
+        self.assertEqual(obj['data']['recall']['items'], rows)
+        self.assertNotIn('PRIVATE_CALLBACK', json.dumps(obj))
+        (self.home / 'switched').touch()
+        obj = self.tool('reactions', account='work', chat_id=CHAT, message_id=62, recall_pack=PACK)
+        self.assertTrue(obj['ok'], obj)
+        self.assertTrue(all(i['state'] == 'unknown' and 'note' not in i for i in obj['data']['recall']['items']))
+        self.assertFalse((self.home / 'streams').exists())
+        self.assertFalse((self.home / 'writes').exists())
+
+    def test_isolated_owner_library_and_legacy_observation(self):
+        from .test_preview import CHAT
+        from tgharness.core import emoji_library
+        separate = self.home / 'private-notes'
+        separate.mkdir(mode=0o700)
+        self.options['env']['TGHARNESS_EMOJI_LIBRARY_ROOT'] = str(separate)
+        legacy = emoji_library.edit(separate, 'work', 202, '701', ID, description='قدیمی')
+        self.start_server()
+        self.options['env'].pop('TGHARNESS_EMOJI_LIBRARY_ROOT')  # IPC reader cannot choose the root.
+        self.invoke(*ACC, 'limits-set', '--read', '120', '--burst', '12')
+        args = (*ACC, 'reactions', CHAT, '62', '--recall-pack', PACK)
+        before = self.invoke(*args)['data']['recall']
+        self.assertEqual(before['items'], [dict(emoji_id=ID, state='unversioned')])
+        key = (*ACC, 'emoji-note', PACK, '--id', ID, '--pack-version', before['pack']['version'])
+        updated = self.invoke(*key, '--description', 'بازبینی', '--revision', legacy['revision'])['data']['note']
+        self.assertEqual(emoji_library.notes(separate, 'work', 202, '701')[ID], updated)
+        self.assertEqual(self.invoke(*args)['data']['recall']['items'][0]['note'], updated)
+        self.invoke(*key, '--revision', updated['revision'], '--delete')
+        self.assertEqual(self.invoke(*args)['data']['recall']['items'][0]['state'], 'unknown')
+        self.assertFalse((self.home / 'sessions' / '.tgharness-emoji-library').exists())
+
     def test_all_pages_without_media(self):
         result = self.invoke('--agent', *ACC, '--direct', 'emoji-pack', PACK, '--limit', '6')
         self.assertEqual(result['meta']['transport'], 'direct')

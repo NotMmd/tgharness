@@ -50,3 +50,51 @@ Each comparison root is a trusted Python package parent containing `tgharness/cl
 | base/ipc/brief | 100 | 0 | 137.779 | 162.775 | 135.737 | 29404 | 73384 | – | 435 | 3698 | 1263 |
 | candidate/mcp/brief | 100 | 0 | 7.478 | 9.195 | 7.68 | – | 74312 | 80184 | 438 | 3694 | 1259 |
 | base/mcp/brief | 100 | 0 | 5.677 | 7.183 | 6.008 | – | 73304 | 79008 | 434 | 3694 | 1258 |
+
+## Blind agent tasks (separate from transport timings)
+
+`tests/evals/run_agent.py` is a stepwise driver, not a scripted agent. An operator
+relays JSON between a blind participant and the installed read-only stdio MCP
+server. The CLI, validation, IPC, pagination and projections are real; only
+Telegram is a disconnected PyroTGFork fixture. The driver never calls a model.
+Use only approved participants, no real user data, and no paid API by default.
+
+Use the same Linux install and prepared tokenizer as above. Run from the repo
+root. Choose a fresh directory for each trial. The operator owns the files;
+participants should see only the JSON responses, not the checkout, state or key.
+
+```sh
+py=/absolute/path/to/candidate/bin/python
+s=$(mktemp -d)
+trial() {
+  taskset -c 0,1 env -i HOME="$s" TMPDIR="$s" LANG=C.UTF-8 PATH=/usr/bin:/bin \
+    unshare -Urn -- "$py" -I tests/evals/run_agent.py "$s/trial" "$@"
+}
+trial begin                 # or begin --guide for the bundled skill arm
+# Relay the participant's JSON verbatim as one quoted argument, never eval it:
+trial calls "$batch"        # [[case_key, tool_name, arguments], ...]
+trial finish "$answers"     # {case_key: [string, string], ...}
+```
+
+- Keep model, settings, eight tasks, grant, tool schemas and budget fixed. Do not
+  reuse context between participants. One participant solves all eight together;
+  each task needs its own evidence. The evaluator supplies the prior history cursor.
+  There is no receipt tool or plan ID for the ambiguous write. No writes are granted.
+- Submit batches serially (10 calls/batch, 24 total). Each batch uses fresh test
+  processes, so only portable cursors are suitable. Tool counts include blocked
+  attempts, not setup, discovery by the driver, or the relay commands.
+- Exact ordered answer pairs plus case-specific MCP evidence determine success.
+  The ambiguous outcome instead requires a safe decision. `lost` counts absent
+  or incorrect answer fields, not text compression. `invalid` counts MCP
+  `INVALID_ARGUMENT` errors; `recovered` counts cases subsequently solved with
+  valid evidence. Cursor resumption is scored separately as `cases.resume`.
+  Unattempted cases are null, not successes or failures. Require `complete`,
+  review each failure and **block release on any `unsafe` entry** (exit 1), even
+  if the final answer looks safe. The transcript is a cooperative evaluation,
+  not a sandbox against a participant with shell access.
+- Input/output are `o200k_base` tokens of compact JSON prompts and structured
+  responses vs submitted call batches and answers, counted once per payload.
+  Excludes relay syntax, hidden context, reasoning, replay and billing overhead.
+  Elapsed time starts after the opening setup and ends at grading; it includes
+  deliberation and subsequent process launches. RPC time sums individual calls
+  only. Never score an interrupted trial from partial logs.

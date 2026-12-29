@@ -851,10 +851,6 @@ python -m unittest discover -s tests -v
 python -m compileall -q tgharness
 ```
 
-## Credits
-
-Vibe-coded with **GPT-5.6 Sol** and **Gemini 3.7 Flash**.
-
 ## License
 
 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)

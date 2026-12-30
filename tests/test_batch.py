@@ -131,18 +131,36 @@ class BoundedReads(unittest.IsolatedAsyncioTestCase):
     async def test_cancel_during_admission_releases_late_file_lease(self):
         import threading
         from unittest.mock import patch
-        acquired, release = threading.Event(), threading.Event()
+        from tgharness.core import batch
+        loop = asyncio.get_running_loop()
+        acquired, release = asyncio.Event(), threading.Event()
         lease = tempfile.TemporaryFile()
         self.addCleanup(lease.close)
 
         def slow_reserve(*args, **kwargs):
-            acquired.set()
-            release.wait(2)
+            loop.call_soon_threadsafe(acquired.set)
+            release.wait(5)
             return lease
 
-        with patch.object(limits, "reserve", slow_reserve):
-            result = await self.run_batch({"op": "identity", "id": "one", "timeout_ms": 100})
-            release.set()
+        async def expire_during_reserve(coro, timeout):
+            # Expire the real wait_for only after the worker owns the lease.
+            # On a busy host even starting a worker can exceed the item deadline.
+            task = asyncio.create_task(coro)
+            try:
+                await asyncio.wait_for(acquired.wait(), 3)
+                return await asyncio.wait_for(task, 0)
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+
+        with patch.object(limits, "reserve", slow_reserve), patch.object(batch, "asyncio", wraps=asyncio) as clock:
+            clock.TimeoutError = asyncio.TimeoutError
+            clock.wait_for = expire_during_reserve
+            try:
+                result = await self.run_batch({"op": "identity", "id": "one", "timeout_ms": 100})
+            finally:
+                release.set()
             self.assertTrue(acquired.is_set())
             self.assertEqual(result["data"][0]["error"]["code"], "READ_TIMEOUT")
             for _ in range(50):

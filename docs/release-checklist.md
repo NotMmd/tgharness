@@ -17,6 +17,12 @@
   and repeat for `test_fork_contract.py` and `test_ipc_version.py`. Install
   the MCP extra on 3.11 and 3.12. Run `test_mcp_compat.py` without skips.
   Run the complete suite with all extras and prepared public ranks offline.
+- [ ] Check the bundled skill's offline CLI/MCP examples and the installer against
+  isolated agent homes. Verify custom files and hidden files survive in a private
+  backup, failure restores the previous skill and linked destinations are refused.
+- [ ] Verify `tgharness/core/money.cjs` in both artifacts and `tests/ton_connect.cjs`
+  in the source archive. Run the offline TON Connect checks and isolated Chromium
+  smoke test separately; neither is a live wallet or Telegram check.
 - [ ] Rehearse rollback without a Telegram connection. Record unsupported
   switches, opt-in permissions and measured regressions. Check the
   [release notes](../CHANGELOG.md) against the actual artifacts.

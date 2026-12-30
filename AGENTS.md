@@ -4,7 +4,9 @@ This repository is `tgharness`, a multi-account Telegram Agent Harness built on 
 
 ## Install
 
-Use the repository installer rather than inventing a custom environment:
+Install only when requested. Check `type -a tgharness` and the active `tgharness --version` first. If an installation already exists, confirm the target before replacing it.
+
+For MCP, follow the [virtual environment instructions](README.md#cli-and-mcp-in-a-virtual-environment) with Python 3.11+ and the `mcp` extra. Use the same executable for the bridge and daemon. For a new CLI-only installation, use the repository installer:
 
 ```bash
 ./install.sh --no-setup
@@ -26,13 +28,13 @@ The reusable Agent Skill is `skills/telegram-harness/SKILL.md` and the repo-loca
 
 ## Upgrade
 
-For an existing installation, do not re-run authorization just to update code. After pulling a newer checkout, use:
+An update check is not permission to install. [Match the install method](README.md#upgrade) and coordinate downtime with the session owner. Keep pinned releases pinned and preserve the selected extras in a virtual environment. Only for an installer-managed checkout, after updating the source, use:
 
 ```bash
 ./install.sh --upgrade
 ```
 
-From the published repository, use the bootstrap command documented in README. Upgrade mode preserves configuration and Telegram session files, refreshes detected existing skill copies, and skips setup. Restart any long-running `tgharness serve` process afterward.
+For a bootstrap install tracking `main`, use the README's bootstrap upgrade command. Upgrade mode preserves configuration and Telegram sessions, refreshes detected skill copies and skips setup. A pip install does not refresh a separate skill. Verify the path, version, `tgharness help account login` and account aliases locally. If an alias is missing, check the config location before considering login. Restart only the services you coordinated with the owner. Never start a second daemon on an active session.
 
 ## Telegram API rule
 
@@ -54,12 +56,7 @@ tgharness account login NAME
 
 The wizard requires a private local terminal. Do not display the Telegram 2FA hint or echo secret input. Use `doctor` and `account status NAME` for local diagnostics; only `--check` verifies authorization against Telegram.
 
-After authorization, inspect accounts with:
-
-```bash
-tgharness account list
-tgharness account info NAME
-```
+After authorization, list aliases locally with `tgharness account list` and confirm the intended account. Only with permission, use `tgharness account info NAME` for an online identity check.
 
 Use `--account NAME`, `--accounts NAME1,NAME2`, or `--all-accounts` deliberately. Do not assume a command should run from every enabled identity.
 

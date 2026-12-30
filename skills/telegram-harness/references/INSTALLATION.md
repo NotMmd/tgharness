@@ -2,12 +2,29 @@
 
 Only install or upgrade when requested. Coordinate any restart with the session owner. Never start another client against an active session.
 
-## Repository installer
+Check `type -a tgharness` and the selected `tgharness --version` first. If an existing copy is found, confirm which installation to update. Use **PyroTGFork** (package `pyrotgfork`, import `pyrogram`), not upstream Pyrogram. See the [fork reference](PYROTGFORK.md).
 
-From a checkout:
+## CLI and MCP in a virtual environment
+
+MCP requires Python 3.11+ and the `mcp` extra. From a fresh checkout:
 
 ```bash
-./install.sh
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install '.[mcp]'
+tgharness --version
+tgharness help account login
+tgharness --agent --compact examples history
+```
+
+The checks above need no Telegram login. Use the absolute executable path from `command -v tgharness` in the MCP client. Install the skill separately if needed; do not install another CLI just to get the skill.
+
+## Repository installer
+
+For a CLI-only install from a checkout:
+
+```bash
+./install.sh --no-setup
 ```
 
 The installer uses, in order:
@@ -26,10 +43,12 @@ curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh 
 
 ## Upgrade an existing installation
 
-When an agent is asked to perform the upgrade, it should treat the existing configuration and Telegram sessions as persistent user state: use `--upgrade`, refresh its installed skill copy, avoid re-running authorization, restart a running `tgharness serve`, then verify `tgharness --version` and `tgharness account list`. The README contains a copy/paste upgrade prompt for users.
+`tgharness doctor --check-updates` checks GitHub on request. Report the result; do not upgrade automatically. Preserve the user's configuration, sessions and data. Coordinate stopping the active daemon and MCP bridge before changing their environment. The README contains a copy/paste upgrade prompt.
 
-
-Once the newer repository version is on `main`:
+- **Pinned wheel:** verify the chosen release assets and try them in a separate environment. Do not switch to `main`.
+- **Virtual environment:** from the same clean checkout on `main`, run `git pull --ff-only && .venv/bin/python -m pip install --upgrade '.[mcp]'`, adjusting the extras to match the original install. A pip install does not refresh a separately installed skill.
+- **Installer from a checkout:** on a clean `main` branch, run `git pull --ff-only && ./install.sh --upgrade`.
+- **Remote bootstrap tracking `main`:** use the command below.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh | bash -s -- --upgrade
@@ -44,7 +63,7 @@ tgharness --version
 tgharness account list
 ```
 
-If `tgharness serve` is already running, restart that long-running process after the package update.
+If an alias is missing, verify the executable and config location before considering login. Restart only the services you stopped, with the same build for `tgharness serve` and the MCP bridge. Update the MCP executable path if it changed.
 
 If the skill was installed through an update-aware manager rather than this installer, its native update flow can also be used. Current Skills CLI supports `npx skills update telegram-harness -g -y`; current Hermes skill installs can be checked/updated with `hermes skills check` and `hermes skills update`.
 

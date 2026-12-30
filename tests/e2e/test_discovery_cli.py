@@ -51,14 +51,15 @@ class DiscoveryCLI(OfflineCase):
         self.assertEqual(names, sorted(set(names)))
         self.assertEqual(len(names), result["meta"]["count"])
         self.assertTrue({"history", "account status", "send", "search-global", "commands"} <= set(names))
-        self.assertFalse({"python", "call", "approve", "raw", "account login", "download"} & set(names))
+        self.assertFalse({"python", "call", "approve", "raw", "account login", "download", "money"} & set(names))
         self.assertNotIn("PRIVATE_BROKEN", str(result))
         self.assertNotIn("input_schema", str(result))
         filtered = self.invoke("--json", "commands", "search", "--effect", "read")
         self.assertTrue({"search", "search-global"} <= {s["name"] for s in filtered["data"]})
         writes = self.invoke("commands", "--effect", "reviewed_write")["data"]
         self.assertEqual([x["name"] for x in writes], ["cancel-scheduled", "clear-draft", "close-poll", "copy-message", "delete-message", "edit-message",
-                                                       "forward-message", "manage-folder", "manage-topic", "react", "reschedule", "save-draft", "save-message", "schedule", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
+                                                       "forward-message", "manage-folder", "manage-topic", "miniapp-run", "react", "reschedule",
+                                                       "save-draft", "save-message", "schedule", "send", "send-album", "send-media", "send-poll", "send-rich", "upload"])
         self.assertFalse(list(self.home.rglob("*.session*")))
 
     def pipe(self, data, *flags, code=0):

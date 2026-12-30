@@ -394,7 +394,7 @@ def page_patch(name, args, correction):
     return {"op": name, "patch": {key: correction[key]}}
 
 
-def schema(root, name):
+def schema(root, name, *, delegated_account=None):
     mode, summary = catalog()[name]
     spec = OPERATIONS.get(name.replace("-", "_"))
     props, required = {}, []
@@ -546,10 +546,15 @@ def schema(root, name):
     if name in WRITES:
         if "expect_version" in props and "reply_to_message_id" in props:
             inputs["dependentRequired"] = {"expect_version": ["reply_to_message_id"]}
-        inputs["allOf"] = [_either("dry_run", "execute")]
+        if delegated_account:
+            props["account"]["const"] = delegated_account
+            inputs["allOf"] = [{"not": {"required": ["dry_run", "execute"]}}]
+            summary = "Executes immediately unless --dry-run or --execute is supplied. " + summary
+        else:
+            inputs["allOf"] = [_either("dry_run", "execute")]
         if name in ("send", "save-draft", "schedule"):
             inputs["allOf"].append(_either("text", "text_stdin"))
-    extra = {}
+    extra = {"write_mode": "auto"} if delegated_account and name in WRITES else {}
     if name == "history":
         inputs["dependentRequired"] = {"fields": ["view"], "max_bytes": ["view"],
                                        "max_tokens": ["view"], "tokenizer": ["max_tokens"]}
@@ -625,10 +630,10 @@ def examples(root, name):
     return results
 
 
-def discover(root, args):
+def discover(root, args, *, delegated_account=None):
     if args.command == "commands":
         return commands(args.query, args.effect)
     name = " ".join(args.target)
     if name not in catalog():
         raise HarnessError("UNKNOWN_COMMAND", "Not an agent command.", "Run tgharness --agent --json commands.")
-    return schema(root, name) if args.command == "schema" else examples(root, name)
+    return schema(root, name, delegated_account=delegated_account) if args.command == "schema" else examples(root, name)

@@ -90,6 +90,8 @@ class AccountConfig:
     kind: str = "user"
     expected_id: int | None = None
     protocol: str = "mtproto"
+    agent_writes: bool = False
+    agent_login: bool = False
 
     @property
     def bot_file(self) -> Path:
@@ -287,6 +289,8 @@ class Config:
             workdir=workdir,
             bot_token=token, kind=kind, expected_id=expected,
             proxy=proxy, protocol=protocol,
+            agent_writes=expected is not None and raw.get("agent_writes") is True,
+            agent_login=expected is not None and raw.get("agent_login") is True,
             in_memory=_as_bool(raw.get("in_memory"), self.in_memory),
             no_updates=protocol == "botapi" or _as_bool(raw.get("no_updates"), self.no_updates),
             sleep_threshold=int(raw.get("sleep_threshold", self.sleep_threshold)),

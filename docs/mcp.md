@@ -22,8 +22,22 @@ These are MCP protocol revisions, **not** the daemon protocol. Scoped IPC uses
 `scoped.bundle.v2.`. A newer client must not silently drop a constraint for an
 older daemon. On `DAEMON_OUTDATED` stop, check ownership and follow the
 [migration checklist](migration.md). A profile never grants a chat or write.
-Approval stays in the operator's local terminal. No arbitrary Client calls,
-raw MTProto, Python execution or login are delegated through MCP.
+By default MCP writes and login are off. Reviewed actions keep approval in the operator's terminal. MCP never exposes arbitrary Client calls, raw MTProto or Python execution.
+
+## Delegate actions
+
+First [enable the chosen permissions](cli.md#delegate-an-account) on a pinned account. The following host setup allows immediate text sends to one chat and, independently, login to that account:
+
+```bash
+tgharness mcp --allow work:-1001234567890 --writes auto --allow-login work \
+  --tools tg_login,tg_identity,tg_send,tg_receipt
+```
+
+- `--writes auto` plus `agent_writes: true` makes a normal `tg_send` call **send immediately**. To preview, supply `dry_run: true`. This mode does not accept `execute`. Existing tool, source, destination and app grants still apply. Limit `--tools` if you do not intend to delegate every supported write in scope.
+- `--allow-login work` plus `agent_login: true` exposes `tg_login` on the full profile. Pass only `{"account":"work"}`. The daemon uses the [owner's local helper](cli.md#delegate-login) if necessary. Never send credentials through MCP. Omit the login flag and `tg_login` if the agent only needs an existing session.
+- Check `tg_accounts` and the tool schema for the active mode. In `auto`, omitting `dry_run` is **not** a preview. On an uncertain outcome, use the suggested `tg_receipt` call on the same connection, not another send. Each new MCP call is a new request.
+
+The approval examples below describe `--writes reviewed`, not `auto`.
 
 ## Install from this checkout
 
@@ -292,7 +306,7 @@ Preview `tg_send_poll` with `{"account":"work","chat_id":"-1001234567890","quest
 
 For `tg_forward_message` (preserve attribution) or `tg_copy_message` (omit the header), grant **both** chats on one account, for example `--allow work:-77 --allow work:-1001234567890`. Granting one end alone is insufficient. Use `{"account":"work","chat_id":"-1001234567890","from_chat_id":"-77","message_id":81,"topic":7}` to preview. `chat_id` is the destination, `message_id` is in the source, and `topic` is optional and applies to the destination. Download access is not needed. Do not switch between tools after denial. [Supported content](../skills/telegram-harness/references/CLI.md#forward-or-copy-one-message).
 
-Call `tg_send_poll`, `tg_close_poll`, `tg_forward_message`, `tg_copy_message`, `tg_edit_message`, `tg_delete_message`, `tg_react`, `tg_send`, `tg_send_rich`, `tg_send_media`, `tg_send_album` or `tg_upload` without `execute` to preview. Check account, sender, numeric destination, topic, reply and exact content. A `pending` result is **not sent**. The operator reviews on a separate private terminal using `tgharness approve PLAN_ID`. In reviewed mode only, repeat the identical tool inputs with `execute` set to that plan ID, once. Plans expire in five minutes. `tg_receipt` needs the original account, chat ID and plan ID. The bridge remembers up to 128 plan references on the current connection, never the message or file body. On reconnect use the operator CLI `tgharness receipt PLAN_ID`. If a response is lost, timed out, unverified or unknown, inspect the receipt and destination; never send again automatically. Only `verified` means the readback matched.
+**Only in `preview` or `reviewed` mode:** call `tg_send_poll`, `tg_close_poll`, `tg_forward_message`, `tg_copy_message`, `tg_edit_message`, `tg_delete_message`, `tg_react`, `tg_send`, `tg_send_rich`, `tg_send_media`, `tg_send_album` or `tg_upload` without `execute` to preview. Check account, sender, numeric destination, topic, reply and exact content. A `pending` result is **not sent**. The operator reviews on a separate private terminal using `tgharness approve PLAN_ID`. In reviewed mode only, repeat the identical tool inputs with `execute` set to that plan ID, once. Plans expire in five minutes. `tg_receipt` needs the original account, chat ID and plan ID. The bridge remembers up to 128 plan references on the current connection, never the message or file body. On reconnect use the operator CLI `tgharness receipt PLAN_ID`. If a response is lost, timed out, unverified or unknown, inspect the receipt and destination; never send again automatically. Only `verified` means the readback matched.
 
 ## Verification
 

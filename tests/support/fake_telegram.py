@@ -907,7 +907,28 @@ class OfflineClient:
             update = kind(message=msg) if mid == 43 else kind(message=msg, pts=1, pts_count=1)
             self.dispatcher.updates_queue.put_nowait((wire(update), users, chats))
 
+    async def sign_in_bot(self, token):
+        assert token == "202:synthetic"
+        Path("signed-in").touch()
+        return await self.get_me()
+
+    async def send_code(self, phone):
+        assert phone == "PRIVATE_phone"
+        return SimpleNamespace(phone_code_hash="synthetic")
+
+    async def sign_in(self, phone, code_hash, code):
+        from pyrogram.errors import SessionPasswordNeeded
+        assert (phone, code_hash, code) == ("PRIVATE_phone", "synthetic", "PRIVATE_code")
+        raise SessionPasswordNeeded()
+
+    async def check_password(self, password):
+        assert password == "PRIVATE_password"
+        Path("signed-in").touch()
+        return await self.get_me()
+
     async def connect(self):
+        if Path("delegated-login").exists() and self.name == "office":
+            return Path("signed-in").exists()
         if Path('qr-fixture').exists():
             self.api_id, self.api_hash = 1, 'synthetic'
             self.exports = 0

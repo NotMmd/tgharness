@@ -54,7 +54,7 @@ tgharness mcp --allow work:74 --allow-app work:74:Store=https://shop.example.org
   --writes reviewed --tools tg_miniapp_run,tg_receipt
 ```
 
-Call `tg_miniapp_run` with `{"account":"work","chat_id":"74","app":"Store","origin":"https://shop.example.org","steps":"[{\"expect\":\"Products\"}]"}`. After the operator approves, repeat the same arguments on that connection with `execute` set to the plan ID. `--writes preview` allows planning only.
+With `--writes reviewed`, call `tg_miniapp_run` with `{"account":"work","chat_id":"74","app":"Store","origin":"https://shop.example.org","steps":"[{\"expect\":\"Products\"}]"}`. After the operator approves, repeat the same arguments on that connection with `execute` set to the plan ID. `--writes preview` allows planning only. With [automatic writes](mcp.md#delegate-actions), this same call launches the app immediately unless you include `"dry_run":true`.
 
 ## Telegram Money and public balances
 

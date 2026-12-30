@@ -1,5 +1,9 @@
 # Authentication
 
+## Delegated login
+
+When the owner has authorized login for a pinned account, call `tg_login` with only `account`, or use `tgharness --agent account login NAME` on an authorized CLI. The local helper handles Telegram challenges. Verify the returned numeric ID, kind and protocol. Stop on mismatch, missing helper or denial. Do not install a helper, edit grants, collect secrets or switch accounts. Login is independent of write permission.
+
 ## Choose and check one account
 
 1. `tgharness --agent doctor` checks local metadata only. Follow `guidance.actor` and `guidance.reason` alongside `next_action`. If several aliases exist, ask which one to use unless the user already specified it. A default, username, session file or socket does not identify the sender.

@@ -38,6 +38,8 @@ On a supported read, apply a suggested smaller page only within the same request
 
 ## Preview or recover, never replay
 
+**Check the active tool schema first.** The MCP example below assumes `preview` or `reviewed` mode. In `auto`, it sends immediately unless you add `"dry_run":true` to `arguments`. Never use a live write to test the mode.
+
 For a requested Telegram reply, verify the sender first. These previews may read Telegram and store a local plan; **pending means not sent**. For a wording suggestion only, compose locally instead. Use the original `data.plan_id` in place of `PLAN_ID` for a receipt; never create another preview to check an old outcome.
 
 ```bash

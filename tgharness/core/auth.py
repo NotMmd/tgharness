@@ -1,5 +1,7 @@
+import asyncio
 import getpass
 import os
+import stat
 import sys
 from pathlib import Path
 from typing import Any
@@ -253,6 +255,80 @@ def _verified_identity(user: Any) -> str:
     if username and name:
         identity += f" (@{username})"
     return f"{identity} · {user_id}"
+
+
+async def _login_value(cfg, route, field):
+    """Run only the owner's fixed helper. Neither caller nor model supplies secrets."""
+    from .policy import require_delegation
+    require_delegation(cfg, route.name, login=True)
+    folder = cfg.config_path.resolve().parent
+    helper = folder / "login-helper"
+    try:
+        parent, info = folder.stat(), helper.lstat()
+        if (parent.st_uid != os.getuid() or parent.st_mode & 0o077 or info.st_uid != os.getuid()
+                or not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or not info.st_mode & 0o100):
+            raise ValueError
+        proc = await asyncio.create_subprocess_exec(
+            str(helper), route.name, field, cwd=folder, env={"PATH": "/usr/bin:/bin"},
+            stdin=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, limit=4096, start_new_session=True)
+        try:
+            raw = await proc.stdout.readline()
+            if len(raw) > 4096 or await proc.stdout.read(1) or await proc.wait() != 0:
+                raise ValueError
+            value = raw.decode().removesuffix("\n").removesuffix("\r")
+            if not value or any(c in value for c in "\r\n\0"):
+                raise ValueError
+            require_delegation(cfg, route.name, login=True)
+            return value
+        finally:
+            if proc.returncode is None:
+                import signal
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                await proc.communicate()
+    except (ValueError, OSError):
+        raise HarnessError("LOGIN_HELPER_REQUIRED", "Private login helper unavailable.",
+                           "Ask the owner to check login-helper and directory permissions (0700).") from None
+
+
+async def login_delegated(cfg, route):
+    from .policy import require_delegation
+    if route.protocol == "botapi":
+        from .bot_api import BotAPI, store, load
+        try:
+            token = load(route)
+        except HarnessError as exc:
+            if exc.code != "AUTH_REQUIRED":
+                raise
+            token = await _login_value(cfg, route, "bot_token")
+            user = await BotAPI(route, token).get_me()
+            require_delegation(cfg, route.name, login=True)
+            store(route, token)
+            return user
+        return await BotAPI(route, token).get_me()
+    from pyrogram.errors import SessionPasswordNeeded
+    app = get_client(cfg=cfg, account=route.name, no_updates=True, sleep_threshold=0)
+    authorized = await app.connect()
+    try:
+        if authorized:
+            return await app.get_me()
+        if route.kind == "bot":
+            from .config import bot_id
+            token = route.bot_token or await _login_value(cfg, route, "bot_token")
+            route.verify_sender(bot_id(token), True)
+            return await app.sign_in_bot(token)
+        phone = await _login_value(cfg, route, "phone")
+        sent = await app.send_code(phone)
+        code = await _login_value(cfg, route, "code")
+        try:
+            return await app.sign_in(phone, sent.phone_code_hash, code)
+        except SessionPasswordNeeded:
+            return await app.check_password(await _login_value(cfg, route, "password"))
+    finally:
+        await app.disconnect()
 
 
 async def login_interactive(

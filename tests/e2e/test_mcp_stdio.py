@@ -570,6 +570,47 @@ class Wire(OfflineCase):
             self.assertEqual(result["error"]["code"], "ACCESS_DENIED")
         self.assertFalse((self.home / "writes").exists())
 
+    def test_delegated_writes_and_login(self):
+        self.configure()
+        self.config.write_text(self.config.read_text().replace("session_name: office",
+            "session_name: office, expected_id: 202, agent_writes: true, agent_login: true"))
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "auto", "--allow-login", "work")
+        self.assertEqual(self.tool("login", account="work")["data"]["id"], "202")
+        self.assertFalse(self.tool("login", account="work", code="fake")["ok"])
+        self.assertFalse(self.tool("login", account="home")["ok"])
+        ref = dict(account="work", chat_id=CHAT, text="hello")
+        self.assertFalse(self.tool("send", **dict(ref, chat_id="42"))["ok"])
+        self.assertEqual(self.tool("send", **ref, dry_run=True)["data"]["status"], "pending")
+        self.assertFalse((self.home / "writes").exists())
+        res = self.tool("send", **ref)
+        self.assertEqual(res["data"]["status"], "verified", res)
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
+    def test_delegated_host_alone_cannot_grant(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "auto", "--allow-login", "work")
+        self.assertFalse(self.tool("login", account="work")["ok"])
+        self.assertFalse(self.tool("send", account="work", chat_id=CHAT, text="hello")["ok"])
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_delegated_receipt_and_revocation(self):
+        self.configure()
+        original = self.config.read_text()
+        self.config.write_text(original.replace("session_name: office",
+            "session_name: office, expected_id: 202, agent_writes: true"))
+        self.start_server()
+        self.open_mcp("--allow", ALLOW, "--writes", "auto")
+        ref = dict(account="work", chat_id=CHAT)
+        self.assertFalse(self.tool("send", **ref, text="hi", execute="f" * 32)["ok"])
+        action = self.tool("send", **ref, text="lost")["error"]["suggested_action"]
+        self.assertEqual(action["op"], "receipt")
+        self.assertEqual(self.tool("receipt", **action["input"])["data"]["status"], "outcome_unknown")
+        self.config.write_text(original)
+        self.assertFalse(self.tool("send", **ref, text="hello")["ok"])
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
     def test_preview_only(self):
         self.configure()
         self.start_server()

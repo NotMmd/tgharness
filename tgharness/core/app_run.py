@@ -42,7 +42,7 @@ def _steps(value):
     return items
 
 
-async def run_app(cfg, client, account, args, skip):
+async def run_app(cfg, client, account, args, skip, *, automatic=False):
     from pyrogram import enums, raw
     from ..operations.threads import checked_chat
     from . import webview
@@ -76,7 +76,7 @@ async def run_app(cfg, client, account, args, skip):
         ref = raw.types.InputBotAppShortName(bot_id=user, short_name=name)
         query = raw.functions.messages.RequestAppWebView(peer=peer, app=ref, platform='web', write_allowed=False)
     webview.require_browser()
-    review.claim(cfg, key, effect, before_claim=lambda: limits.charge_chat(route.session_file, bot))
+    review.claim(cfg, key, effect, automatic=automatic, before_claim=lambda: limits.charge_chat(route.session_file, bot))
     try:
         result = await asyncio.wait_for(client.invoke(query, retries=0, sleep_threshold=0), timeout=8)
         if not isinstance(result, raw.types.WebViewResultUrl) or len(result.url) > 32768:
@@ -88,6 +88,8 @@ async def run_app(cfg, client, account, args, skip):
         await webview.execute(result.url, origin, steps)
         receipt = dict(operation='miniapp_run', account=account, chat_id=str(bot), status='completed',
                        steps_completed=len(steps), origin=origin)
+        if automatic:
+            receipt["plan_id"] = key
         review.finish(cfg, key, receipt)
         return receipt
     except Exception:

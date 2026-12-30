@@ -402,7 +402,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                                   "properties": {"allow_original": {"const": True}, "album": {"const": False}}}
                 text = "Inline JPEG: layout=true to see message and menu, emojis=true for icons only, or photo/album thumbnails or timed frames. Check partial. No file saved."
             yield descriptor(key, text, inputs, "object", write=key != "media_preview")
-    if writes in {"preview", "reviewed"}:
+    if writes in {"preview", "reviewed", "auto"}:
         for key, subject in (("schedule", "one queued plain text; explicit UTC offset, queue verification is not delivery"),
                              ("reschedule", "moving only the time of a queued text from tg_history(scheduled=true)"),
                              ("cancel_scheduled", "cancelling one queued text from tg_history(scheduled=true)"),
@@ -435,7 +435,10 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                 continue
             inputs, _ = inputs_for(parser, key)
             text = f"Preview {subject}. Creates a five-minute local plan, not a delivery."
-            if writes == "preview":
+            if writes == "auto":
+                immediate_inputs(inputs)
+                text = f"Execute immediately: {subject}. Use dry_run=true for preview only. Never retry."
+            elif writes == "preview":
                 inputs["properties"].pop("execute")
             else:
                 text += " Only after separate local approval, repeat exact inputs with execute=plan_id once. Never retry."
@@ -470,11 +473,18 @@ def wallet_grants(values):
     return result
 
 
+def immediate_inputs(inputs):
+    fields = inputs["properties"]
+    fields.pop("execute")
+    fields.pop("no_rate_limit", None)
+    fields["dry_run"] = {"type": "boolean", "const": True, "description": "Preview only. Omit to execute now."}
+
+
 class Bridge:
     def __init__(self, allowed, writes="off", download_mib=0, tools=None, manage_limits=False, checkpoints=False,
                  drafts=False, manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                 allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=()):
-        if writes not in ("off", "preview", "reviewed") or not 0 <= download_mib <= 64:
+                 allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=(), allow_login=()):
+        if writes not in ("off", "preview", "reviewed", "auto") or not 0 <= download_mib <= 64:
             raise ValueError("invalid grant options")
         self.check_updates = check_updates
         self.wallets = wallet_grants(allow_wallet) if allow_wallet else {}
@@ -511,6 +521,14 @@ class Bridge:
                           manage_topics, manage_folders, events, include=include,
                           packs=bool(self.packs), library=self.library)
         self.tools = {tool.name: tool for tool in exports}
+        self.logins = set(allow_login)
+        if not self.logins <= self.scope.keys():
+            raise ValueError("Login requires an account grant")
+        if self.logins and include("login"):
+            self.tools["tg_login"] = descriptor(
+                "login", "Authorize a delegated account via its private helper. Never request or supply secrets.",
+                {"type": "object", "properties": {"account": {"type": "string", "enum": sorted(self.logins)}},
+                 "required": ["account"], "additionalProperties": False}, "object", write=True)
         if self.apps and include("miniapp_run"):
             from .cli import build_parser
             inputs, _ = inputs_for(build_parser(), "miniapp_run")
@@ -519,8 +537,12 @@ class Bridge:
                                for a, b, name, host in sorted(self.apps)]
             if writes == "preview":
                 inputs["properties"].pop("execute")
+            text = "Preview JavaScript and identity sharing. After local approval repeat once with execute. "
+            if writes == "auto":
+                immediate_inputs(inputs)
+                text = "Share identity and run JavaScript immediately. Use dry_run=true for preview only. "
             self.tools["tg_miniapp_run"] = descriptor(
-                "miniapp_run", "Preview JavaScript and identity sharing. After local approval repeat once with execute. "
+                "miniapp_run", text +
                 'steps is JSON text like [{"click":"Products"},{"expect":"List"}]. No secrets. Never retry.',
                 inputs, "object", write=True)
         if miniapps and include("miniapp"):
@@ -709,6 +731,10 @@ class Bridge:
             data = []
             for name in sorted(enabled):
                 item = dict(account=name, chat_ids=self.scope.get(name, []), **config.account(name).routing())
+                if self.writes == "auto" and config.account(name).agent_writes:
+                    item["write_mode"] = "auto"
+                if name in self.logins and config.account(name).agent_login and "tg_login" in self.tools:
+                    item["login"] = "delegated"
                 if name in self.packs:
                     item["emoji_packs"] = sorted(self.packs[name])
                 data.append(item)
@@ -778,7 +804,11 @@ class Bridge:
             if socket_info(config.ipc_socket)["state"] != "present":
                 raise failure("IPC_UNAVAILABLE", "No safe daemon socket.",
                               "Have the operator check permissions and start tgharness serve.")
-            if op in PACK_OPS:
+            if op == "login":
+                if account not in self.logins or args or skip_limit or not config.account(account).agent_login:
+                    raise denied()
+                command, wire = "agent_login", {}
+            elif op in PACK_OPS:
                 command = op
                 wire = dict(args, _grant=normalize(args["pack"]), _library=self.library, _inline=True)
                 if "max_bytes" in props:
@@ -814,10 +844,15 @@ class Bridge:
                 if op == "miniapp_run" and (account, args["chat_id"], args["app"], args["origin"]) not in self.apps:
                     raise denied()
                 key = args.get("execute")
-                if self.writes not in {"reviewed", "preview"} or (key is not None and (
+                if self.writes not in {"reviewed", "preview", "auto"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args.get("chat_id")))):
                     raise denied()
                 command, wire = "agent_write", dict(args, operation=op)
+                if self.writes == "auto" and not wire.pop("dry_run", False):
+                    if skip_limit or not config.account(account).agent_writes:
+                        raise denied()
+                    wire.update(_automatic=True, execute=rid)
+                    self._remember(rid, account, args.get("chat_id"))
             else:
                 command, wire = "mcp_read", {"op": op, "inputs": args, "allowed": allowed}
                 if recall_grant:
@@ -848,7 +883,10 @@ class Bridge:
                 reply["data"] = checked_identity(reply["data"])
             if op == "capabilities" and reply["ok"]:
                 from .core.capabilities import report
-                reply["data"] = report(reply["data"], tools=self.tools, writes=self.writes,
+                mode = self.writes
+                if mode == "auto" and not config.account(account).agent_writes:
+                    mode = "preview"
+                reply["data"] = report(reply["data"], tools=self.tools, writes=mode,
                                        download_mib=self.download_mib)
             if op == "watch" and "tg_changes" not in self.tools:
                 reply["meta"].pop("recovery", None)
@@ -872,15 +910,18 @@ class Bridge:
                 items = reply["data"]["files"] if command == "download_album" else [reply["data"]]
                 for item in items:
                     item.pop("path", None)
-            if command == "agent_write" and reply["ok"] and "execute" not in args:
-                if len(self.plans) >= 128:
-                    self.plans.pop(next(iter(self.plans)))
-                self.plans[reply["data"]["plan_id"]] = (account, args.get("chat_id"))
+            if command == "agent_write" and reply["ok"] and wire.get("execute") is None:
+                self._remember(reply["data"]["plan_id"], account, args.get("chat_id"))
             if stages and reply["ok"]:
                 await ctx.session.report_progress(1, total=1, message="Read complete")
             reply["meta"]["operation"] = op
             return reply
         return envelope(data, request_id=rid, meta={"operation": op, "transport": "local"})
+
+    def _remember(self, key, account, chat):
+        if len(self.plans) >= 128:
+            self.plans.pop(next(iter(self.plans)))
+        self.plans[key] = (account, chat)
 
     async def invoke(self, ctx, name, args):
         if name not in self.tools:
@@ -904,6 +945,8 @@ class Bridge:
                                             "Check tg_status and the local daemon."), operation=op, request_id=rid)
         if result.get("error"):
             error = result["error"]
+            if rid in self.plans and self.writes == "auto" and op in REVIEWED:
+                args = dict(args, execute=rid)
             error["suggested_action"] = self._suggest(op, args, error)
         return result
 
@@ -959,13 +1002,13 @@ class Bridge:
 
 async def serve(allowed, writes, download_mib, tools, manage_limits=False, checkpoints=False, drafts=False,
                 manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=()):
+                allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=(), allow_login=()):
     # SDK diagnostics may include untrusted request values. Never log raw frames.
     logging.disable(logging.CRITICAL)
     bridge = Bridge(allowed, writes, download_mib, tools, manage_limits, checkpoints, drafts, manage_topics,
                     manage_folders, events, profile=profile, discovery=discovery,
                     allow_pack=allow_pack, emoji_library=emoji_library, check_updates=check_updates,
-                    miniapps=miniapps, allow_wallet=allow_wallet, allow_app=allow_app)
+                    miniapps=miniapps, allow_wallet=allow_wallet, allow_app=allow_app, allow_login=allow_login)
     server = Server("tgharness", version=__version__, on_list_tools=bridge.listing_handler, on_call_tool=bridge.call,
                     on_list_resources=bridge.list_resources, on_list_resource_templates=bridge.list_resource_templates,
                     on_read_resource=bridge.read_resource,

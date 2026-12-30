@@ -173,7 +173,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-rate-limit", action="store_true",
                         help="Skip local limits for this request only. Never overrides Telegram waits or approvals.")
-    parser.add_argument("--agent", action="store_true", help="restrict operations to reads and approved actions")
+    parser.add_argument("--agent", action="store_true", help="use reads, approved actions or explicitly delegated account permissions")
     parser.add_argument("--direct", action="store_true", help="bypass the IPC server and open selected session(s) directly")
     parser.add_argument("--json", action="store_true", help="machine-readable argument errors on stdout")
     parser.add_argument("--view", choices=tuple(VIEWS), help="auto: adapt each message; brief: scan; detail: full projection")
@@ -213,8 +213,10 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--discovery", action="store_true",
                      help="list local tools first; search and describe granted tools to enable them on this connection")
     mcp.add_argument("--tools", help="further narrow the profile to comma-separated tg_ names plus local status/accounts")
-    mcp.add_argument("--writes", choices=("off", "preview", "reviewed"), default="off",
-                     help="allow local previews or submissions after separate local approval")
+    mcp.add_argument("--writes", choices=("off", "preview", "reviewed", "auto"), default="off",
+                     help="allow previews, reviewed writes or immediate writes on delegated accounts")
+    mcp.add_argument("--allow-login", action="append", default=[], metavar="ACCOUNT",
+                     help="allow login via an owner-configured helper for one delegated account")
 
     for name, help_text in (("approve", "review one pending plan in a private terminal"),
                             ("receipt", "look up plan status locally without resending")):
@@ -303,7 +305,7 @@ def build_parser() -> argparse.ArgumentParser:
     account_add.add_argument("--protocol", choices=("mtproto", "botapi"), help="bot transport: MTProto (recommended) or HTTP Bot API")
     account_add.add_argument("--expected-id", type=int, help="pin Telegram numeric sender ID; required for bots")
 
-    account_login = account_sub.add_parser("login", help="authorize one registered account interactively")
+    account_login = account_sub.add_parser("login", help="authorize a registered account (private terminal or delegated --agent login)")
     account_login.add_argument("name", nargs="?", help="exact alias; required with multiple accounts")
     account_login.add_argument("--phone")
     for entry in (account_login, login, account_add, setup):
@@ -513,8 +515,8 @@ def build_parser() -> argparse.ArgumentParser:
             action.add_argument("--expect-version", help="target_version from the initial read; repeat on execution")
         if action not in (bookmark, folder, launch):
             action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
-        review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
-        review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
+        review_args = action.add_mutually_exclusive_group()
+        review_args.add_argument("--dry-run", action="store_true", help="preview without sending; omit for immediate execution only with delegated --agent writes")
         review_args.add_argument("--execute", metavar="PLAN_ID", help="consume a reviewed plan once")
 
     edit = sub.add_parser("edit", help="edit message text")
@@ -913,6 +915,22 @@ def _login_target(namespace):
     return target
 
 
+def _delegated(name, *, login=False):
+    if not name:
+        return False
+    try:
+        route = config.account(name)
+        return route.agent_login if login else route.agent_writes
+    except (HarnessError, KeyError, ValueError, RuntimeError):
+        return False
+
+
+def _automatic(namespace):
+    return (namespace.agent and namespace.command in discovery.WRITES and not namespace.dry_run
+            and namespace.execute is None and not namespace.accounts and not namespace.all_accounts
+            and _delegated(namespace.account))
+
+
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
     if namespace.command == "money":
         if (namespace.agent or namespace.json or not sys.stdin.isatty() or not sys.stdout.isatty()
@@ -964,7 +982,9 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
         return 0
     if namespace.command in {"commands", "schema", "examples"}:
-        data = discovery.discover(parser or build_parser(), namespace)
+        alias = (namespace.account if namespace.agent and namespace.command == "schema"
+                 and _delegated(namespace.account) else None)
+        data = discovery.discover(parser or build_parser(), namespace, delegated_account=alias)
         meta = {"operation": namespace.command, "transport": "local", "scope": "agent", "contract_version": 1}
         if isinstance(data, list):
             meta["count"] = len(data)
@@ -979,6 +999,12 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             or getattr(namespace, "no_login", False) or getattr(namespace, "kind", None) == "bot"):
         raise HarnessError("INVALID_ARGUMENT", "QR login requires a user account and no phone argument.",
                            "Use account login NAME --qr in a private terminal.")
+    if (namespace.agent and getattr(namespace, "account_command", None) == "login"
+            and not namespace.qr and namespace.phone is None and not any(_selected_accounts(namespace))
+            and not namespace.no_rate_limit and _delegated(namespace.name, login=True)):
+        result = await _dispatch_with_transport("agent_login", {}, namespace=namespace, account_names=[namespace.name])
+        print(dumps(result, pretty=not namespace.compact and config.pretty_json))
+        return 0 if result["ok"] else 1
     if interactive and (namespace.agent or not tty):
         raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Interactive authorization requires a terminal.",
                            "Run the command locally in a private terminal without --json. Never share codes or passwords.")
@@ -1024,7 +1050,8 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
 
     action = getattr(namespace, "account_command", None)
     operation = "account_" + action if action else namespace.command.replace("-", "_")
-    if not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
+    automatic = _automatic(namespace)
+    if not automatic and not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
         check_command(operation, interactive=tty and getattr(namespace, "topic", None) is None, agent=namespace.agent)
     if namespace.command == "serve":
         await _serve(namespace.events)
@@ -1042,6 +1069,7 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             info = local_status(config, namespace.account)
             support = {"protocol": "botapi"} if info["protocol"] == "botapi" else {"fork": fork_support()}
             data = report({"auth": info["auth"], **support}, agent=namespace.agent,
+                          writes="auto" if _delegated(namespace.account) else "reviewed",
                           tools=None if info["enabled"] else ())
             response = envelope(data, request_id=namespace.request_id,
                                 meta={"operation": command, "account": namespace.account, "transport": "local"})
@@ -1049,7 +1077,9 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             return 0
     if namespace.agent and command in {"me", "get_chat"}:
         args["_safe_profile"] = True
-    if args.pop("dry_run", False) or args.get("execute") is not None:
+    if args.pop("dry_run", False) or args.get("execute") is not None or automatic:
+        if automatic:
+            args.update(_automatic=True, execute=review.automatic_key(namespace.account, namespace.request_id))
         args["operation"] = command
         command = "agent_write"
     check_legacy_send(config, command)
@@ -1065,7 +1095,8 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         if (response["meta"].get("account") != namespace.account or
                 (type(args["chat_id"]) is int and response["data"].get("chat_id") != str(args["chat_id"]))):
             raise HarnessError("TARGET_MISMATCH", "Unexpected capability snapshot.", "Check account and chat.")
-        response["data"] = report(response["data"], agent=namespace.agent)
+        response["data"] = report(response["data"], agent=namespace.agent,
+                                  writes="auto" if _delegated(namespace.account) else "reviewed")
     if command == "watch":
         _print_event(response)
         return 0 if response.get("ok") else 1
@@ -1090,6 +1121,12 @@ def main() -> None:
     if len(sys.argv) == 1 and sys.stdout.isatty():
         return parser.print_help()
     namespace = parser.parse_args()
+    automatic = _automatic(namespace)
+    if automatic and namespace.no_rate_limit:
+        parser.error("automatic writes cannot skip local limits")
+    if (namespace.command in discovery.WRITES and namespace.command not in {"send", "send-media", "upload"}
+            and not (namespace.dry_run or namespace.execute is not None or automatic)):
+        parser.error("one of the arguments --dry-run --execute is required without account delegation")
     if namespace.command == "help":
         if namespace.topic == ["all"]:
             return parser.print_help(full=True)
@@ -1116,7 +1153,8 @@ def main() -> None:
                               namespace.manage_folders, namespace.events, profile=namespace.profile,
                               discovery=namespace.discovery, allow_pack=namespace.allow_pack,
                               emoji_library=namespace.emoji_library, check_updates=namespace.check_updates,
-                              allow_app=namespace.allow_app, miniapps=namespace.miniapps, allow_wallet=namespace.allow_wallet))
+                              allow_app=namespace.allow_app, allow_login=namespace.allow_login,
+                              miniapps=namespace.miniapps, allow_wallet=namespace.allow_wallet))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):
@@ -1161,9 +1199,9 @@ def main() -> None:
         if not text.strip() or len(text) > 4096:
             parser.error("argument --text-stdin: expected 1 to 4096 non-blank characters")
         namespace.text = text
-    if getattr(namespace, "expect_version", None) is not None and not (namespace.dry_run or namespace.execute):
+    if getattr(namespace, "expect_version", None) is not None and not (namespace.dry_run or namespace.execute or automatic):
         parser.error("--expect-version requires --dry-run or --execute")
-    if getattr(namespace, "custom_emoji", False) and not (namespace.dry_run or namespace.execute):
+    if getattr(namespace, "custom_emoji", False) and not (namespace.dry_run or namespace.execute or automatic):
         parser.error("--custom-emoji requires --dry-run or --execute")
     spec = OPERATIONS.get(namespace.command.replace("-", "_"))
     if namespace.view == "auto" and namespace.command.replace("-", "_") not in AUTO_OPS:

@@ -15,6 +15,24 @@ class BotAPI(OfflineCase):
         self.trace = self.home / 'http_calls'
         (self.home / 'fake-http').touch()
 
+    def test_delegated_bot_api(self):
+        self.token.unlink()
+        self.config.write_text(self.config.read_text().replace('expected_id: 202',
+            'expected_id: 202, agent_writes: true, agent_login: true'))
+        helper = self.home / 'login-helper'
+        helper.write_text('#!/bin/sh\n[ "$2" = bot_token ] && printf 202:synthetic\n')
+        helper.chmod(0o700)
+        (self.home / 'wrong-id').touch()
+        login = ('--agent', 'account', 'login', 'service')
+        self.assertEqual(self.invoke(*login, code=1)['error']['code'], 'SENDER_MISMATCH')
+        self.assertFalse(self.token.exists())
+        (self.home / 'wrong-id').unlink()
+        result = self.invoke(*login)
+        self.assertNotIn('synthetic', str(result))
+        self.assertEqual(result['data']['protocol'], 'botapi')
+        self.assertEqual(self.invoke(*self.send)['data']['status'], 'accepted')
+        self.assertEqual(self.trace.read_text().count('sendMessage'), 1)
+
     def test_bot_api_identity_direct_without_session(self):
         status = self.invoke('account', 'status', 'service')['data']
         self.assertTrue(status['configured'])

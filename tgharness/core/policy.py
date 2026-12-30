@@ -37,6 +37,21 @@ def single_account(cfg, names, all_accounts):
     return cfg.account(names[0]).name
 
 
+def require_delegation(cfg, name, *, login=False):
+    """Both the running process and current owner configuration must opt in."""
+    from .config import Config
+    route = cfg.account(name)
+    granted = route.agent_login if login else route.agent_writes
+    if granted and route.expected_id is not None:
+        try:
+            if Config(cfg.config_path).account(name) == route:
+                return route
+        except Exception:
+            pass  # A removed or malformed config revokes access as well.
+    raise HarnessError("READ_ONLY", "Delegation is not enabled for this account.",
+                       "Ask the owner to check the account ID and grants, then restart the daemon.")
+
+
 def invalid():
     return HarnessError("INVALID_ARGUMENT", "Invalid write parameters.", "Review the destination, text and reply scope.")
 

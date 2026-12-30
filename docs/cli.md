@@ -55,7 +55,7 @@ reviews, checkpoints, emoji notes and media cache. It does not open a session or
 delete anything. `partial` marks an incomplete measurement. Ordinary downloads
 and rate-limit files are not included. Session databases and downloads can grow.
 Review storage accepts up to 4,096 plans and 16 MiB of pending/approved action
-JSON per config. At capacity, new previews stop rather than evicting receipts.
+JSON per config. Automatic receipts share the same record limit. At capacity, new previews and direct actions stop rather than evicting receipts.
 Action details expire after five minutes; records are collected on ledger access
 one day after expiry. These bounds are not a disk quota: SQLite may reuse space
 without shrinking the file. Do not delete a live session or the review ledger.
@@ -237,7 +237,44 @@ tgharness --json account status work --check
 
 The first two commands inspect local configuration and file metadata only. A socket owned by the current user does not prove the daemon is running. A session file does not prove authorization: *** stays `unknown`. Only `--check` calls `get_me` for the named account and returns `verified` with its Telegram ID and username. Compare the ID with the intended account; a label is not proof of identity. This is not permission to send messages. Missing sessions are not created by a check.
 
-Run setup and login yourself in a private terminal, without `--json`. Noninteractive attempts fail before registering an account or requesting a code. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
+Run setup and interactive login in a private terminal, without `--json`. Only [delegated login](#delegate-login) on an existing account can sign in without a terminal. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
+
+## Delegate an account
+
+To let an agent act without terminal approval, **the owner** can add these keys to an existing entry in `~/.config/tgharness/config.yaml`. Keep the existing session name, API settings and other accounts. Replace `202` with the verified numeric Telegram ID, not a phone number, username or chat ID.
+
+```yaml
+telegram:
+  accounts:
+    work:
+      session_name: office
+      expected_id: 202
+      agent_writes: true
+      agent_login: false
+```
+
+Both switches default to `false` and work independently. Restart the matching daemon and MCP bridge after a change. Removing a grant blocks new delegated requests; it cannot undo a request already sent to Telegram. Keep the config outside the agent's write access. A process with unrestricted shell access as the owner is not confined by CLI flags.
+
+```bash
+# Check for write_mode: auto on this account without contacting Telegram.
+tgharness --agent --account work schema send
+# Sends immediately. Replace the example destination and use a fresh ID for each intent.
+tgharness --agent --account work --request-id pickup-42 send -1001234567890 "On my way"
+```
+
+This applies to the CLI's `reviewed_write` commands, including edits, deletions and Mini App launches, **across the account**. It does not enable arbitrary Python, raw MTProto, paid reactions or wallet signing. Use [MCP](mcp.md#delegate-actions) for narrower chat and tool grants. Bot protocol limits still apply. Always name one sender with `--account`. The harness checks the sender, destination, applicable version guards and rate limits before submitting.
+
+`--dry-run` still previews. `--execute PLAN_ID` still needs a matching human-approved preview. With neither flag, a delegated action reserves a receipt without storing a pending message body. The returned `plan_id` is the receipt key. Use `tgharness --agent receipt PLAN_ID` to check it. An explicit `--request-id` prevents another submission with that ID on the same alias during the 24-hour receipt window, even if the payload changes. Do not resend after a timeout or an uncertain result.
+
+### Delegate login
+
+Set `agent_login: true` on an enabled, pinned alias with a persistent session. Then `tgharness --agent account login work` can verify an existing session or sign in without a terminal. No `--phone`, QR, code or password arguments are accepted. Telegram still requires its normal authentication factors.
+
+For a new session, provide an executable named `login-helper` next to the config file. Use a regular file, not a symlink. The helper and directory must belong to the harness user and be private (`0700`). The owner supplies this integration; TGHarness does not fetch codes from messages or install a password manager.
+
+- TGHarness runs `login-helper ALIAS FIELD` without a shell, from the config directory, with only `PATH=/usr/bin:/bin`. Use absolute paths for other tools. Reject unknown aliases and fields.
+- User login requests `phone`, then `code` after Telegram dispatches it, then `password` only if Telegram requires 2FA. A bot can request `bot_token`. Return one UTF-8 line (up to 4096 bytes) on stdout, exit zero on success, or exit nonzero to cancel. Never log secrets. The overall login timeout is 110 seconds.
+- The helper can use the owner's local credential provider. The agent receives the verified account ID, kind, protocol and status, not the secret values. A missing helper or mismatched identity stops the operation. Login does not grant writes or change accounts.
 
 ## Reviewed agent writes
 

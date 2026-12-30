@@ -72,7 +72,7 @@ async def _final_target_check(app, effect):
                            "Read the message again and reconsider the action.")
 
 
-async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
+async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, automatic=False):
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
@@ -84,7 +84,7 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False):
         limits.charge_chat(path, target, skip=skip_limit)
 
     sent = None
-    review.claim(cfg, key, effect, before_claim=check_destination)
+    review.claim(cfg, key, effect, before_claim=check_destination, automatic=automatic)
     if "expect_version" in effect:
         try:
             await _final_target_check(app, effect)

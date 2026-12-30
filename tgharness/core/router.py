@@ -114,6 +114,7 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
 async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None):
     args = dict(args)
     skip = args.pop("_skip_local_limit", False)
+    automatic = args.pop("_automatic", False)
     path = None
     try:
         if command in {"wait", "watch"}:
@@ -125,13 +126,13 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 raise events.unavailable()
         route = pool.config.account(account)
         if route.protocol == "botapi" and not (
-                command in {"me", "account_status", "get_chat", "profile", "agent_write", "capabilities"}
+                command in {"me", "account_status", "get_chat", "profile", "agent_write", "agent_login", "capabilities"}
                 or (command == "mcp_read" and args.get("op") in {"identity", "chat", "profile", "capabilities"})):
             from .bot_api import unsupported
             raise unsupported()
         path = route.session_file
         writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
-                               "raw", "call", "python"} or (command == "agent_write" and args.get("execute") is not None))
+                               "raw", "call", "python", "agent_login"} or (command == "agent_write" and args.get("execute") is not None))
         native_send = writing and command == "agent_write" and limits.reviewed_native(args)
         cost = limits.cost(command, args, media_cache=getattr(pool.config, "media_cache_mib", 0))
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
@@ -142,26 +143,29 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 if pool.event_hubs.get(account) is not hub:
                     raise events.unavailable()
                 app = hub.app
+            elif command == "agent_login":
+                data = await pool.login(account)
+                return envelope(data, request_id=request_id, meta={"account": account, "operation": command})
             else:
                 app = await connection.get(pool, account) if connection else await pool.get(account)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
             if command == "agent_write" and args.get("operation") == "miniapp_run":
                 from .app_run import run_app
-                data = await run_app(pool.config, app, account, args, skip)
+                data = await run_app(pool.config, app, account, args, skip, automatic=automatic)
                 result = envelope(data, request_id=request_id, meta={"operation": "miniapp_run"})
             elif command == "agent_write":
                 try:
                     effect, content = await policy.prepare(pool.config, app, account, args)
                 except HarnessError:
-                    if writing and args.get("expect_version"):
+                    if writing and not automatic and args.get("expect_version"):
                         review.invalidate_guard(pool.config, args["execute"], account, args["operation"], args["expect_version"])
-                    if writing and args.get("operation") in review.MUTATIONS:
+                    if writing and not automatic and args.get("operation") in review.MUTATIONS:
                         review.invalidate_mutation(pool.config, args["execute"], account, args["operation"])
                     raise
                 if args.get("execute") is not None:
                     result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content,
-                                                    skip_limit=skip)
+                                                    skip_limit=skip, automatic=automatic)
                 else:
                     result = envelope(review.preview(pool.config, effect), request_id=request_id,
                                       meta={"operation": args["operation"]})
@@ -335,8 +339,23 @@ async def dispatch_request(
             from . import batch
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await batch.run(pool, name, command, args, rid, _perform)
+        if command == "agent_login":
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            if args:
+                raise policy.invalid()
+            policy.require_delegation(pool.config, name, login=True)
+            return await _perform(pool, name, command, args, request_id=rid)
         if command == "agent_write":
             name = policy.single_account(pool.config, account_names, all_accounts)
+            if "_automatic" in args:
+                import re
+                from .discovery import WRITES
+                key = args.get("execute")
+                if (args["_automatic"] is not True or skip or not isinstance(key, str)
+                        or not re.fullmatch("[0-9a-f]{32}", key)
+                        or args.get("operation") not in {op.replace("-", "_") for op in WRITES}):
+                    raise policy.invalid()
+                policy.require_delegation(pool.config, name)
             if args.get("operation") in review.MUTATIONS and args.get("execute") is not None:
                 # Do not let two approved plans race the same local version check.
                 async with pool.mutation_locks.setdefault(name, asyncio.Lock()):

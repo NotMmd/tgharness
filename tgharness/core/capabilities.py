@@ -40,7 +40,7 @@ def _host(action, agent, tools, writes, download_mib):
     if tools is not None and tool not in tools:
         return "disabled"
     if action in ("send", "delete"):
-        return {"reviewed": "reviewed", "preview": "preview_only"}.get(writes, "disabled")
+        return {"reviewed": "reviewed", "preview": "preview_only", "auto": "enabled"}.get(writes, "disabled")
     if action == "download" and (agent if tools is None else not download_mib):
         return "disabled"
     return "enabled"

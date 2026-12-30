@@ -78,6 +78,31 @@ class AccountPool:
                 results[name] = None
         return results
 
+    async def login(self, name: str):
+        from .auth import login_delegated
+        from .errors import HarnessError
+        from .policy import require_delegation
+        async with self._lock(name):
+            route = require_delegation(self.config, name, login=True)
+            if route.in_memory or any(other != name and self.config.account(other, allow_disabled=True).session_file
+                                      == route.session_file for other in self.clients):
+                raise HarnessError("SESSION_BUSY", "Cannot authorize this session.", "Use a unique persistent session.")
+            try:
+                live = self.clients.get(name)
+                user = await asyncio.wait_for(live.get_me() if live is not None else
+                                              login_delegated(self.config, route), timeout=110)
+                route.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+            except HarnessError:
+                raise
+            except Exception as exc:
+                if type(exc).__name__ in {"FloodWait", "FloodPremiumWait"}:
+                    raise
+                raise HarnessError("LOGIN_FAILED", "Authorization did not complete.",
+                                   "Check the account and private login helper. Do not retry automatically.") from None
+            self.start_errors.pop(name, None)
+            return {"account": name, "id": str(user.id), "kind": route.kind,
+                    "protocol": route.protocol, "status": "authorized"}
+
     async def get(self, name: str) -> Any:
         self.config.account(name)  # validate enabled + existence
         if name in self.clients:

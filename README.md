@@ -16,7 +16,7 @@
 
 TGHarness connects Telegram user accounts and bots to your terminal or an AI agent. Use the **CLI** for interactive work and JSON scripts. Use the **local MCP server** to give an agent access to specific accounts, chats and tools.
 
-[Follow a reply](#read-a-conversation) from a message link, [preview a response](#review-a-reply) or [give an agent read access to one chat](#connect-an-mcp-client).
+[Follow a reply](#read-a-conversation) from a message link, [send without terminal approval](#let-an-agent-act-without-a-terminal), [preview a response](#review-a-reply) or [give an agent read access to one chat](#connect-an-mcp-client).
 
 > [!IMPORTANT]
 > **PyroTGFork, not upstream Pyrogram.** TGHarness installs `pyrotgfork` for MTProto. Its Python import is `pyrogram`. Don't install both packages in the same environment or copy signatures from upstream Pyrogram. Use the [fork documentation](https://telegramplayground.github.io/pyrogram/index.html) and the [agent reference](skills/telegram-harness/references/PYROTGFORK.md).
@@ -70,7 +70,7 @@ Run `tgharness setup` in a private terminal. Choose **User** or **Bot** first. O
 For first-time QR login, install `qrencode` and run `tgharness setup --qr` **instead** of `setup`. On your phone, open **Settings → Devices → Link Desktop Device**. QR replaces the phone code, not your app credentials.
 
 > [!WARNING]
-> Keep login codes, QR images, bot tokens, API hashes, passwords and session files out of chat and logs. Enter secrets only in the local wizard.
+> Keep login codes, QR images, bot tokens, API hashes, passwords and session files out of chat and logs. Use the private wizard or an owner-controlled login helper.
 
 Use `tgharness account list` to find the account name. If you configure both protocols for one bot, give each route a separate alias. A failed send never switches to another protocol or to your personal account. [Account setup and proxies →](docs/cli.md#sender-identity-and-bot-protocols)
 
@@ -86,6 +86,16 @@ tgharness --agent --account work context https://t.me/example/7/42 --focus reply
 
 Use `--view detail` when a short result omits evidence you need. For ongoing conversations, [read only changes](docs/cli.md#poll-only-new-messages) or [stream events](docs/cli.md#stream-live-events). Neither requires rereading the entire chat.
 
+## Let an agent act without a terminal
+
+The account owner can [enable direct actions](docs/cli.md#delegate-an-account) for a specific Telegram ID. With `agent_writes: true`, a trusted CLI agent can send a reply in one call. No preview or approval command is required. For MCP, the host must also [enable `--writes auto`](docs/mcp.md#delegate-actions) and grant the chat.
+
+```bash
+tgharness --agent --account work send -1001234567890 "On my way" --reply-to 42
+```
+
+**This sends immediately on a delegated account.** Replace the example IDs with your own. Add `--dry-run` to preview instead. Login is a separate opt-in: `agent_login: true` lets an agent start authorization using a [private helper](docs/cli.md#delegate-login), without passing credentials through the model.
+
 ## Review a reply
 
 This example replies to message `42` in forum topic `7`. Replace both IDs with the ones you verified. For a chat without topics, omit `--topic 7`.
@@ -94,7 +104,7 @@ This example replies to message `42` in forum topic `7`. Replace both IDs with t
 tgharness --agent --account work send @example "Friday works for me." --topic 7 --reply-to 42 --dry-run
 ```
 
-This resolves the target and saves a local plan. **It does not send the message.** Check the actual sender, chat and reply target. A human approves the plan in a trusted terminal; execution is a separate step. If the outcome is uncertain, check `tgharness --agent receipt PLAN_ID` rather than sending again. [Full approval flow →](docs/cli.md#reviewed-agent-writes)
+This resolves the target and saves a local plan. **It does not send the message.** Check the actual sender, chat and reply target. In the default review flow, a human approves the plan in a trusted terminal; execution is a separate step. If the outcome is uncertain, check `tgharness --agent receipt PLAN_ID` rather than sending again. [Full approval flow →](docs/cli.md#reviewed-agent-writes)
 
 ## Connect an MCP client
 

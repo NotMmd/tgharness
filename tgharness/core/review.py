@@ -133,8 +133,30 @@ def grant(cfg, key, effect):
     _transition(cfg, key, effect, consume=False)
 
 
-def claim(cfg, key, effect, *, before_claim=None):
-    _transition(cfg, key, effect, consume=True, before_claim=before_claim)
+def automatic_key(account, request_id=None):
+    # A caller can reuse its own request ID for one intent, never a reviewed plan ID.
+    if not request_id:
+        return uuid.uuid4().hex
+    import hashlib
+    return hashlib.sha256(f"auto:{account}:{request_id}".encode()).hexdigest()[:32]
+
+
+def claim(cfg, key, effect, *, before_claim=None, automatic=False):
+    if not automatic:
+        return _transition(cfg, key, effect, consume=True, before_claim=before_claim)
+    from .policy import require_delegation
+    route = require_delegation(cfg, effect["account"])
+    if effect["sender_id"] != str(route.expected_id):
+        raise HarnessError("SENDER_MISMATCH", "Unexpected sender.", "Check the configured account.")
+    # No pending plan or saved message body. Reserve the receipt before any side effect.
+    with _ledger(cfg) as db:
+        if db.execute("SELECT 1 FROM plans WHERE id=?", (key,)).fetchone():
+            raise HarnessError("ALREADY_CLAIMED", "Request ID already used.", "Check the receipt. Do not resend.")
+        if db.execute("SELECT COUNT(*) FROM plans").fetchone()[0] >= MAX_PLANS:
+            raise HarnessError("REVIEW_CAPACITY", "Local receipt storage is full.", "Wait for expiry.")
+        if before_claim is not None:
+            before_claim()
+        db.execute("INSERT INTO plans VALUES (?, ?, NULL, 'outcome_unknown', NULL)", (key, int(time.time())))
 
 
 async def review_local(cfg, key, *, recheck):

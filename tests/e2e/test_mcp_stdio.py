@@ -71,6 +71,32 @@ class Wire(OfflineCase):
         self.assertTrue(result["content"][0]["text"])
         return obj
 
+    def test_public_tools_scoped_metadata(self):
+        self.configure()
+        self.start_server()
+        self.open_mcp('--allow', 'work:74', '--tools', 'tg_profile')
+        reply = self.tool('profile', account='work', chat_id='74', miniapp='Store')
+        self.assertEqual(reply['data']['miniapp']['title'], 'Example')
+        self.assertNotIn('PRIVATE', str(reply))
+        self.assertFalse(self.tool('profile', account='work', chat_id='73', miniapp='Store')['ok'])
+
+    def test_public_tools_are_not_chat_grants(self):
+        self.open_mcp('--allow', ALLOW)
+        names = {item['name'] for item in self.rpc('tools/list')['result']['tools']}
+        self.assertFalse({'tg_wallet', 'tg_miniapp'} & names)
+
+    def test_public_tools_no_daemon(self):
+        self.open_mcp('--miniapps', '--allow-wallet', 'shop=0:' + '01' * 32)
+        names = {item['name'] for item in self.rpc('tools/list')['result']['tools']}
+        self.assertEqual(names, {'tg_status', 'tg_accounts', 'tg_wallet', 'tg_miniapp'})
+        result = self.tool('miniapp', link='t.me/ExampleBot?startapp=private_test')
+        self.assertTrue(result['data']['has_start_param'])
+        self.assertNotIn('private_test', str(result))
+        self.assertFalse(self.tool('wallet', wallet='other', lookup='balance')['ok'])
+        self.assertFalse(self.tool('wallet', wallet='shop', lookup='send')['ok'])
+        self.assertEqual(self.tool('wallet', wallet='shop')['data']['address'], '0:' + '01' * 32)
+        self.assertFalse(self.config.exists())
+
     def test_auto_view_mixed_batch(self):
         self.configure()
         self.start_server()

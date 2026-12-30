@@ -1054,8 +1054,8 @@ class OfflineClient:
             if Path("other-self").exists():
                 return raw.types.InputPeerUser(user_id=73, access_hash=1)
             return raw.types.InputPeerSelf()
-        if chat_id == 73:
-            return raw.types.InputPeerUser(user_id=73, access_hash=1)
+        if chat_id in (73, 74):
+            return raw.types.InputPeerUser(user_id=chat_id, access_hash=1)
         if chat_id == -77:
             return raw.types.InputPeerChat(chat_id=77)
         assert chat_id == -1001234567890
@@ -1162,6 +1162,20 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.users.GetUsers, raw.functions.messages.GetBotApp)):
+            from io import BytesIO
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            if isinstance(query, raw.functions.users.GetUsers):
+                assert len(query.id) == 1 and isinstance(query.id[0], r.InputUser) and query.id[0].user_id == 74
+                user = r.User(id=74, bot=True, bot_info_version=1, bot_has_main_app=True, username="SampleBot")
+                return [TLObject.read(BytesIO(user.write()))]
+            assert isinstance(query.app, r.InputBotAppShortName) and query.hash == 0
+            assert isinstance(query.app.bot_id, r.InputUser) and query.app.bot_id.user_id == 74
+            app = r.BotApp(id=100, access_hash=500, short_name="Store", title="Example",
+                           description="PRIVATE_DESCRIPTION", photo=r.PhotoEmpty(id=9), hash=19)
+            result = r.messages.BotApp(app=app, inactive=True, request_write_access=True, has_settings=True)
+            return TLObject.read(BytesIO(result.write()))
         if isinstance(query, raw.functions.updates.GetState):
             assert not self.no_updates
             return raw.types.updates.State(pts=1, qts=0, date=1, seq=1, unread_count=0)
@@ -1261,6 +1275,9 @@ class OfflineClient:
             from pyrogram import types as t, enums as e
             return t.Chat(id=-77, type=e.ChatType.GROUP, title="Basic",
                           has_protected_content=Path("protected-chat").exists())
+        if chat_id in ("@SampleBot", 74):
+            from pyrogram import types as t, enums as e
+            return t.Chat(id=74, type=e.ChatType.BOT, first_name="Test", username="SampleBot")
         if chat_id in ("@person", 73):
             from pyrogram import types as t, enums as e
             return t.Chat(id=73, type=e.ChatType.PRIVATE, first_name="مینا", username="person",
@@ -1692,6 +1709,11 @@ if __name__ == "__main__":
     if "pyrogram" in sys.modules:
         raise RuntimeError("PyroTGFork loaded before offline setup")
     with ExitStack() as stack:
+        if Path('fake-toncenter').exists():
+            conn = stack.enter_context(patch('http.client.HTTPSConnection')).return_value
+            response = conn.getresponse.return_value
+            response.status = 200
+            response.read.return_value = b'{"ok":true,"result":"1000000001"}'
         if Path('fake-http').exists():
             import json
             from io import BytesIO

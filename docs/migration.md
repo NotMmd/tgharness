@@ -61,9 +61,9 @@ MCP tools or guarantees about behavior. They exclude nested subcommands.
 
 | Source | Names | Same names in 1.0.0 | New in 1.0.0 vs source |
 |---|---:|---:|---:|
-| GitHub `v0.5.2` | 27 | 27 | 63 |
-| Single-account installation 0.7.3 | 36 | 31 | 59 |
-| TGHarness 1.0.0 | 90 | 90 | 0 |
+| GitHub `v0.5.2` | 27 | 27 | 65 |
+| Single-account installation 0.7.3 | 36 | 31 | 61 |
+| TGHarness 1.0.0 | 92 | 92 | 0 |
 
 The public tag `v0.5.2` (`5da5c7c`) and the pre-release `main` snapshot (`a51d992`) differ in packaging, license
 and presentation, not CLI code. All public global flags remain. The public

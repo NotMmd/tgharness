@@ -24,9 +24,46 @@ async def _chat(app, ref):
     return await checked_chat(app, ref)
 
 
+async def _app_metadata(app, chat, name):
+    from pyrogram import enums, raw
+
+    if chat.type != enums.ChatType.BOT:
+        raise HarnessError("NOT_BOT", "Mini App metadata requires a bot peer.", "Choose a bot ID.")
+    peer = await app.resolve_peer(chat.id)
+    mismatch = HarnessError("MINIAPP_UNAVAILABLE", "Could not confirm the requested bot or app.",
+                            "Check the bot ID and app short name.")
+    if not isinstance(peer, raw.types.InputPeerUser) or peer.user_id != chat.id:
+        raise mismatch
+    bot = raw.types.InputUser(user_id=peer.user_id, access_hash=peer.access_hash)
+    if name == "@main":
+        users = await app.invoke(raw.functions.users.GetUsers(id=[bot]), sleep_threshold=0, retries=0)
+        if (len(users) != 1 or not isinstance(users[0], raw.types.User)
+                or users[0].id != chat.id or not users[0].bot):
+            raise mismatch
+        return dict(kind="main", available=bool(users[0].bot_has_main_app))
+
+    ref = raw.types.InputBotAppShortName(bot_id=bot, short_name=name)
+    result = await app.invoke(raw.functions.messages.GetBotApp(app=ref, hash=0), sleep_threshold=0, retries=0)
+    if (not isinstance(result, raw.types.messages.BotApp) or not isinstance(result.app, raw.types.BotApp)
+            or result.app.short_name.lower() != name.lower()):
+        raise mismatch
+    return dict(kind="named", short_name=result.app.short_name, title=result.app.title[:128],
+                requests_write_access=bool(result.request_write_access), inactive=bool(result.inactive),
+                has_settings=bool(result.has_settings))
+
+
 async def profile(app, command, args, account):
+    from ..core.public_tools import APP_NAME
+
+    name = args.get("miniapp")
+    if name is not None and name != "@main" and (not isinstance(name, str) or not re.fullmatch(APP_NAME, name)):
+        raise HarnessError("INVALID_ARGUMENT", "Expected @main or a Mini App short name.",
+                           "Use the app name, not a URL.")
     chat = await _chat(app, args["chat_id"])
-    return profile_fields(chat), {}
+    data = profile_fields(chat)
+    if name is not None:
+        data["miniapp"] = await _app_metadata(app, chat, name)
+    return data, {}
 
 
 _ADMIN = ("manage_chat", "delete_messages", "manage_video_chats", "restrict_members", "promote_members",

@@ -8,6 +8,10 @@ Prefer the scoped bridge when available. Do not fall back to CLI after denial. R
 
 For an already verified account and a known link, go straight to `tg_inspect` (`ref`) or `tg_context` (`link`). For new work use `tg_accounts` to choose an alias and `tg_identity` with permission to verify it. If that tool is unavailable and verification is required, stop. On `SESSION_CHANGED` or `DAEMON_OUTDATED`, ask the operator to check the daemon mapping and version. Do not open a second session.
 
+## Mini Apps and public wallets
+
+`--miniapps` enables offline link parsing with `tg_miniapp`. `--allow-wallet shop=ADDRESS` lets `tg_wallet` inspect that public address and query it on toncenter.com. Both grants are independent of chat access. For Telegram metadata, `tg_profile` accepts `miniapp` under its existing bot chat grant. [Examples and privacy](public-tools.md)
+
 ## Version compatibility
 
 Use matching CLI, daemon and bridge builds. On Python 3.10 install only the base

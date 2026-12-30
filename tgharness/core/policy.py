@@ -12,7 +12,7 @@ def check_command(command, *, interactive=False, agent=False):
     if interactive and not agent:
         return
     spec = OPERATIONS.get(command)
-    if command in READ_ONLY | {"methods", "describe", "account_list"} or (spec and spec.effect == "read"):
+    if command in READ_ONLY | {"methods", "describe", "account_list", "wallet", "miniapp"} or (spec and spec.effect == "read"):
         return
     if not agent and command in {"serve", "emoji_art", "emoji_save", "emoji_note", "emoji", "media_preview", "download", "download_album", "account_info", "account_photos"}:
         return

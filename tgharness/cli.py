@@ -205,6 +205,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .core.mcp_scope import PROFILES
     mcp.add_argument("--profile", choices=tuple(PROFILES), default="full",
                      help="minimal for links, reader for search, assistant for daily tasks, full (default) for all granted tools")
+    mcp.add_argument("--miniapps", action="store_true", help="allow offline Mini App link inspection")
+    mcp.add_argument("--allow-wallet", action="append", default=[], metavar="NAME=ADDRESS",
+                     help="grant public mainnet reads via toncenter.com for one address; repeatable")
     mcp.add_argument("--discovery", action="store_true",
                      help="list local tools first; search and describe granted tools to enable them on this connection")
     mcp.add_argument("--tools", help="further narrow the profile to comma-separated tg_ names plus local status/accounts")
@@ -230,6 +233,12 @@ def build_parser() -> argparse.ArgumentParser:
         tune.add_argument("--" + key.replace("_", "-"), type=int, help=f"{help_text} ({low}..{high})")
     cache = sub.add_parser("media-cache", help="inspect or purge the local download cache across accounts")
     cache.add_argument("action", choices=("status", "purge"))
+    mini = sub.add_parser("miniapp", help="inspect a public Telegram Mini App link offline")
+    mini.add_argument("link", help="t.me/BotName?startapp or t.me/BotName/AppName (never a WebView URL)")
+    wallet = sub.add_parser("wallet", help="check a public TON address or request mainnet data")
+    wallet.add_argument("address", help="public address only, not a Telegram account or recovery phrase")
+    wallet.add_argument("--lookup", choices=("balance", "transactions"),
+                        help="send this public address to toncenter.com (default: validate offline)")
     doctor = sub.add_parser("doctor", help="inspect local configuration and sessions without Telegram")
     doctor.add_argument("--storage", action="store_true", help="measure local state without reading session data")
     for command in (doctor, mcp):
@@ -892,6 +901,18 @@ def _login_target(namespace):
 
 
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
+    if namespace.command in {"miniapp", "wallet"}:
+        check_command(namespace.command, agent=namespace.agent)
+        if any(_selected_accounts(namespace)) or namespace.direct or namespace.no_rate_limit:
+            raise HarnessError("INVALID_ARGUMENT", "No Telegram session needed.", "Omit account and transport flags.")
+        from .core.public_tools import miniapp, wallet
+        if namespace.command == "miniapp":
+            data = miniapp(namespace.link)
+        else:
+            data = await asyncio.to_thread(wallet, namespace.address, namespace.lookup)
+        meta = {"operation": namespace.command, "transport": "https" if data.get("lookup") else "local"}
+        print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
+        return 0
     if namespace.command == "media-cache":
         if namespace.agent:
             raise HarnessError("READ_ONLY", "Operator-only cache controls.", "Ask the operator to manage the cache.")
@@ -1073,11 +1094,12 @@ def main() -> None:
                               namespace.manage_limits, namespace.checkpoints, namespace.drafts, namespace.manage_topics,
                               namespace.manage_folders, namespace.events, profile=namespace.profile,
                               discovery=namespace.discovery, allow_pack=namespace.allow_pack,
-                              emoji_library=namespace.emoji_library, check_updates=namespace.check_updates))
+                              emoji_library=namespace.emoji_library, check_updates=namespace.check_updates,
+                              miniapps=namespace.miniapps, allow_wallet=namespace.allow_wallet))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):
-            print("Check --allow ACCOUNT:CHAT_ID or --allow-pack ACCOUNT:NAME, enabled --tools and the tgharness[mcp] extra.", file=sys.stderr)
+            print("Check --allow ACCOUNT:CHAT_ID, --allow-pack ACCOUNT:NAME, --allow-wallet NAME=ADDRESS, enabled --tools and the tgharness[mcp] extra.", file=sys.stderr)
             raise SystemExit(2) from None
         except Exception:
             print("MCP stopped. Check the stdio transport and SDK installation.", file=sys.stderr)

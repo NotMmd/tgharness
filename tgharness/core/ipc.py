@@ -30,6 +30,7 @@ BUNDLE_PREFIX = "scoped.bundle.v1."
 GUARD_PREFIX = "scoped.guard.v1."
 SENDER_PREFIX = "scoped.sender.v1."
 BOT_PREFIX = "scoped.botapi.v1."
+MINIAPP_PREFIX = "scoped.miniapp.v1."
 FOCUS_PREFIX = "scoped.bundle.v2."
 SEARCH_PREFIX = "scoped.search.v1."
 LINK_PREFIX = "scoped.links.v1."
@@ -105,6 +106,8 @@ def _read_prefix(command, args, default):
         reads = [(args.get("op"), args.get("inputs", {}))]
     else:
         reads = [(command, args)]
+    if any(op == "profile" and isinstance(opts, dict) and opts.get("miniapp") is not None for op, opts in reads):
+        return MINIAPP_PREFIX
     if any(isinstance(opts, dict) and opts.get("with_version") for _, opts in reads):
         return GUARD_PREFIX
     if any(op == "context" and isinstance(opts, dict) and "focus" in opts for op, opts in reads):
@@ -259,7 +262,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (MINIAPP_PREFIX, BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -288,7 +291,7 @@ class HarnessIPCServer:
                 if not wire.startswith((SENDER_PREFIX, BOT_PREFIX)) or request.get("account_binding") != _account_binding(
                         self.client.config, request["account_names"]):
                     raise _mapping_error()
-            if wire.startswith(IDENTITY_PREFIX) or (wire.startswith((AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX)) and _identity_request(command, args)):
+            if wire.startswith(IDENTITY_PREFIX) or (wire.startswith((AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX, MINIAPP_PREFIX)) and _identity_request(command, args)):
                 if (request.get("all_accounts") or not _identity_request(command, args)
                         or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
                     raise _mapping_error()
@@ -446,7 +449,7 @@ async def send_ipc_command(
         identity = _identity_request(command, args or {})
         if command == "agent_write" and "expect_version" in (args or {}):
             prefix = GUARD_PREFIX  # legacy writers must never ignore a read precondition
-        if identity and prefix not in (AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX):
+        if identity and prefix not in (AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX, MINIAPP_PREFIX):
             prefix = IDENTITY_PREFIX
         # A pre-sender daemon would ignore the caller's intended account kind.
         sender = command == "agent_write" and account_names and len(account_names) == 1

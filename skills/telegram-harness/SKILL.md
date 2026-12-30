@@ -55,7 +55,7 @@ Match account, chat, topic and message IDs. Check `ok`, `error.code`, `meta.part
 
 ## Load only the relevant reference
 
-- [Short CLI and MCP examples](references/RECIPES.md) · [Events, updates and specialized actions](references/TASKS.md)
+- [Short CLI and MCP examples](references/RECIPES.md) · [Events, Mini Apps, public wallets and other tasks](references/TASKS.md)
 - [CLI flags](references/CLI.md) · [Result fields and errors](references/JSON_PROTOCOL.md)
 - [Login](references/AUTH.md) · [Account registry](references/ACCOUNTS.md) · [Operator installation or --upgrade](references/INSTALLATION.md)
 - [Library contract](references/PYROTGFORK.md): [PyroTGFork only](https://telegramplayground.github.io/pyrogram/index.html), not upstream Pyrogram.

@@ -17,11 +17,13 @@ LOCAL = {
     "schema": "Inspect one command’s inputs, limits and output before constructing arguments.",
     "examples": "Get argument arrays and sample inputs for one command, without executing it.",
     "commands": "Find agent commands by keyword or effect, without logging in.",
+    "miniapp": "Inspect a Mini App link locally. Does not open the app or verify the bot.",
     "doctor": "Inspect local readiness without checking live authorization.",
     "account status": "Inspect one account locally; --check verifies its identity online.",
     "receipt": "Look up a local plan after an uncertain result. Never resends.",
 }
 READS = {
+    "wallet": "Validate a public TON address offline. Only --lookup shares it with toncenter.com for mainnet reads.",
     "watch": "Stream live events from one opted-in account as NDJSON.",
     "wait": "Wait for the first new message in one chat, including outgoing messages.",
     "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
@@ -92,6 +94,8 @@ SAMPLES = {
                    "limits-set --clear-profile"),
     "commands": ("commands search --effect read", "commands --effect reviewed_write"),
     "schema": ("schema history", "schema account status"), "examples": ("examples send",),
+    "wallet": ("wallet 0:" + "01" * 32,),
+    "miniapp": ("miniapp https://t.me/ExampleBot/Store",),
     "doctor": ("doctor",), "account status": ("account status work",),
     "receipt": ("receipt 11111111111111111111111111111111",),
     "me": ("me",), "account list": ("account list",),
@@ -144,6 +148,8 @@ RESULTS = {
     "react": "pending plan or receipt verifying own reactions",
     "batch": "ordered item envelopes",
     "limits": "local rate status", "limits-set": "updated local rate status",
+    "wallet": "Mainnet address validation or requested public TON data",
+    "miniapp": "Unverified bot and app names, mode and presence of a start parameter",
     "commands": "command[]", "schema": "command contract", "examples": "example[]", "doctor": "diagnostics",
     "account status": "account status", "receipt": "plan status", "me": "user", "account list": "account[]",
     "history": "message[]", "resolve": "target", "context": "target, parents, before, after and unavailable",
@@ -255,7 +261,7 @@ def _parser(root, name):
 def _arguments(root, name):
     spec = OPERATIONS.get(name.replace("-", "_"))
     global_keys = set()
-    if name not in LOCAL and name != "account list":
+    if name not in LOCAL and name not in ("account list", "wallet"):
         global_keys.add("account")
         if name != "batch":
             global_keys.add("no_rate_limit")
@@ -395,6 +401,9 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "profile":
+        from .public_tools import APP_NAME
+        props["miniapp"].update(maxLength=64, pattern=f"^(@main|{APP_NAME})$")
     if name == "context":
         inputs["not"] = {"required": ["focus"], "anyOf": [
             {"required": ["parents"]}, {"required": ["around"]},
@@ -563,7 +572,7 @@ def examples(root, name):
     results = []
     for recipe in recipes:
         argv = ["--agent", "--json"]
-        if name in LIMIT_COMMANDS or (name not in LOCAL and name != "account list"):
+        if name in LIMIT_COMMANDS or (name not in LOCAL and name not in ("account list", "wallet")):
             argv.extend(["--account", "work"])
         if name in ("schedule", "reschedule"):
             from datetime import datetime, timedelta, timezone

@@ -97,7 +97,7 @@ def descriptor(key, description, inputs, kind, *, write=False):
                                                         destructiveHint=key in {"emoji_note", "manage_folder", "manage_topic", "reschedule", "cancel_scheduled",
                                                                                 "save_draft", "clear_draft", "close_poll", "edit_message", "delete_message"},
                                                         idempotentHint=not write,
-                                                        openWorldHint=key not in (*LOCAL, "tool_search", "tool_describe",
+                                                        openWorldHint=key not in (*LOCAL, "miniapp", "tool_search", "tool_describe",
                                                                                   "receipt", "limits", "limits_set")))
 
 
@@ -456,13 +456,29 @@ def failure(code, message, action):
     return HarnessError(code, message, action)
 
 
+def wallet_grants(values):
+    from .core.public_tools import address
+    result = {}
+    for value in values:
+        alias, _, target = value.partition("=")
+        if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,31}", alias) or alias in result or len(result) >= 32:
+            raise ValueError("Invalid or duplicate wallet name")
+        try:
+            result[alias] = address(target)
+        except HarnessError:
+            raise ValueError("Invalid wallet address") from None
+    return result
+
+
 class Bridge:
     def __init__(self, allowed, writes="off", download_mib=0, tools=None, manage_limits=False, checkpoints=False,
                  drafts=False, manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                 allow_pack=(), emoji_library="off", check_updates=False):
+                 allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=()):
         if writes not in ("off", "preview", "reviewed") or not 0 <= download_mib <= 64:
             raise ValueError("invalid grant options")
         self.check_updates = check_updates
+        self.wallets = wallet_grants(allow_wallet) if allow_wallet else {}
+        self.next_lookup = 0.0
         self.scope = grants(allowed)
         self.packs = pack_grants(allow_pack, emoji_library)
         self.library = emoji_library
@@ -484,6 +500,17 @@ class Bridge:
                           manage_topics, manage_folders, events, include=include,
                           packs=bool(self.packs), library=self.library)
         self.tools = {tool.name: tool for tool in exports}
+        if miniapps and include("miniapp"):
+            self.tools["tg_miniapp"] = descriptor(
+                "miniapp", "Inspect a public Telegram Mini App link offline. Does not open or verify it.",
+                {"type": "object", "required": ["link"], "additionalProperties": False,
+                 "properties": {"link": {"type": "string", "minLength": 1, "maxLength": 1024}}}, "object")
+        if self.wallets and include("wallet"):
+            self.tools["tg_wallet"] = descriptor(
+                "wallet", "Inspect a granted TON address. Optional lookup sends it to toncenter.com. No signing.",
+                {"type": "object", "required": ["wallet"], "additionalProperties": False,
+                 "properties": {"wallet": {"type": "string", "enum": sorted(self.wallets)},
+                                "lookup": {"type": "string", "enum": ["balance", "transactions"]}}}, "object")
         if requested is not None and not requested <= granted:
             raise ValueError("unknown or ungranted tool")
         if "tg_batch" in self.tools and not any("tg_" + op in self.tools for op in READS):
@@ -616,6 +643,22 @@ class Bridge:
             if self.check_updates:
                 from .core.updates import check
                 data["update"] = await asyncio.to_thread(check, __version__)
+        elif op == "miniapp":
+            from .core.public_tools import miniapp
+            data = miniapp(args["link"])
+        elif op == "wallet":
+            from .core.public_tools import wallet
+            target = self.wallets.get(args["wallet"])
+            if not target:
+                raise failure("ACCESS_DENIED", "Wallet not granted.", "Check the granted wallet names.")
+            lookup = args.get("lookup")
+            if lookup:
+                now = asyncio.get_running_loop().time()
+                if now < self.next_lookup:
+                    raise failure("WALLET_RATE_LIMIT", "One lookup per second.", "Wait a second before retrying.")
+                self.next_lookup = now + 1
+            data = await asyncio.to_thread(wallet, target, lookup)
+            return envelope(data, request_id=rid, meta={"operation": op, "transport": "https" if lookup else "local"})
         elif op == "tool_search":
             data = search_tools(self.available.values(), **args)
         elif op == "tool_describe":
@@ -887,12 +930,13 @@ class Bridge:
 
 async def serve(allowed, writes, download_mib, tools, manage_limits=False, checkpoints=False, drafts=False,
                 manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                allow_pack=(), emoji_library="off", check_updates=False):
+                allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=()):
     # SDK diagnostics may include untrusted request values. Never log raw frames.
     logging.disable(logging.CRITICAL)
     bridge = Bridge(allowed, writes, download_mib, tools, manage_limits, checkpoints, drafts, manage_topics,
                     manage_folders, events, profile=profile, discovery=discovery,
-                    allow_pack=allow_pack, emoji_library=emoji_library, check_updates=check_updates)
+                    allow_pack=allow_pack, emoji_library=emoji_library, check_updates=check_updates,
+                    miniapps=miniapps, allow_wallet=allow_wallet)
     server = Server("tgharness", version=__version__, on_list_tools=bridge.listing_handler, on_call_tool=bridge.call,
                     on_list_resources=bridge.list_resources, on_list_resource_templates=bridge.list_resource_templates,
                     on_read_resource=bridge.read_resource,

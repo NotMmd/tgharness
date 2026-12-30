@@ -204,8 +204,10 @@ For CLI discovery, use `tgharness --agent commands`, then `tgharness --agent sch
 
 ## Mini Apps and Telegram Money
 
-- **Mini Apps:** the trusted operator CLI can construct Telegram [WebView requests](https://core.telegram.org/api/bots/webapps) through raw MTProto. Neither the CLI nor MCP runs the app's JavaScript, clicks buttons or fills forms. Keep signed launch URLs out of chat and logs.
-- **[Telegram Money](https://docs.ton.org/onboarding/wallet-apps/telegram):** neither interface provides native wallet balances, transaction signing or transfers. A Telegram login is not a wallet signing key. Never give an agent your recovery phrase.
+- **Mini Apps:** `tgharness miniapp 'https://t.me/SampleBot/Store'` reads the link offline. Use `profile BOT --miniapp Store` with MTProto to check the app's title and permission requests. Neither command opens the page or grants access.
+- **Telegram Money:** `tgharness wallet ADDRESS` checks a public TON address offline. Add `--lookup balance` or `--lookup transactions` to share it with TON Center and read public mainnet data. This does not connect to your wallet, sign or move funds.
+
+[CLI examples, MCP grants and privacy](docs/public-tools.md)
 
 ## Documentation
 

@@ -8,6 +8,7 @@
 - Run one reviewed Mini App interaction with sandboxed Chromium. Draft a Gram transfer offline, then connect separately in a private terminal for wallet approval.
 - Inspect [Mini App links and public TON addresses](docs/public-tools.md) offline. Request bot metadata over MTProto or opt into TON Center balance and transaction lookups.
 - Find a Telegram message by link, sender, file type or topic. Follow the reply, inspect a quote, or load only new messages after a checkpoint.
+- [Delegate actions and login](docs/cli.md#delegate-an-account) per verified account. Use `account permissions NAME --full` for unattended setup or `--off` to revoke it. This build [replaces the first 1.0.0 artifacts](docs/migration.md#replacing-the-original-100-build).
 - Connect an agent over local MCP with explicit chat grants, optional discovery, media previews and individually reviewed actions.
 - Review the sender, destination, message version and staged attachments. Recover an uncertain result by receipt rather than resubmission.
 - In offline full-history reads vs v0.5.2, median latency with the daemon fell from 922.29 to 168.653 ms (81.71% lower). Cold direct reads were 5.20% slower. On 1.0.0, brief history used 78.97% fewer output tokens than full, omitting some metadata.

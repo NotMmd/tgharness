@@ -5,6 +5,10 @@ daemon. This guide distinguishes the public v0.5.2 release from a separate
 single-account 0.7.3 build. Review [command compatibility](#command-compatibility)
 before switching.
 
+## Replacing the original 1.0.0 build
+
+The `v1.0.0` tag moved from `3d20b48`. Existing installations will not detect a version increase. Download all three replacement assets into an empty directory and verify them as shown below. For an existing wheel install, activate the original environment and run `python -m pip install --force-reinstall --no-deps ./tgharness-1.0.0-py3-none-any.whl`. Refresh the [bundled skill](../skills/telegram-harness/SKILL.md) separately. For a Git checkout, review local changes and fetch the replacement tag explicitly with `git fetch origin +refs/tags/v1.0.0:refs/tags/v1.0.0` before upgrading the checkout. Restart the daemon and bridge together. Verify `tgharness account permissions --help`; the old build lacks that command.
+
 ## Install into a fresh directory
 
 From [v1.0.0 release assets](https://github.com/NotMmd/tgharness/releases/tag/v1.0.0), download
@@ -84,7 +88,7 @@ below. Use an explicit `--account NAME` **before** the command.
 | `context` | Replace `CHAT --focus ID` with `context LINK --focus auto` using a message link or complete native ref. `quote` targets the row containing the quote. For a recent window use bounded `history`; old truncation and exclusion flags are not accepted. |
 | `batch` | Pipe a JSON object with `requests` (1–8 independent reads). See `--agent examples batch`. Check each result; no `--operations` array or mixed writes. |
 | `watch` | Requires an events-enabled owner. Use `--new`, `--edits`, `--reactions`, `--deletes` and `--limit` instead of `--types` and `--count`. Filter incoming messages downstream only when `outgoing` is explicitly false. No membership-update stream or exact `--incoming-only` parity. |
-| `send` | `--thread` becomes `--topic`; for agent replies preview with `--dry-run` and run only after independent approval. |
+| `send` | `--thread` becomes `--topic`; use `--dry-run` to preview. Reviewed mode needs approval. [Delegated mode](cli.md#delegate-an-account) sends immediately by default. |
 | `search` | `--topic` replaces `--thread`. Use a bounded view and pagination instead of `--max-text`; no identical character cutoff. |
 | `react` | Use `set`, `add` or `remove` and the specific reaction. Inspect your current choices before removing one. No reviewed `--big` or blanket `--clear`. |
 

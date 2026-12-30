@@ -36,6 +36,12 @@ htmlcov/
 # tgharness configuration
 config.yaml
 config.local.yaml
+credentials.json
+*.pem
+*.key
+*.sqlite*
+*.db
+*.db-*
 
 # Telegram / PyroTGFork sessions
 *.session
@@ -68,6 +74,9 @@ media/
 Thumbs.db
 
 # Local agent files
+state.json
+docs/superpowers/plans/
+docs/superpowers/specs/
 .claude/settings.local.json
 
 # Misc

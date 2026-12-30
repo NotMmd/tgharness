@@ -1,35 +1,38 @@
 # Migration to 1.0.0
 
-This is an unpublished, side-by-side candidate. The number distinguishes it
-from both the public 0.5.2 package and a separately maintained 0.7.3 CLI.
-It is not a tag or a recommendation to replace a working daemon.
+Use a separate environment to try 1.0.0 without replacing an existing CLI or
+daemon. This guide distinguishes the public v0.5.2 release from a separate
+single-account 0.7.3 build. Review [command compatibility](#command-compatibility)
+before switching.
 
 ## Install into a fresh directory
 
-Use the wheel from this kit, **not** `bootstrap.sh` or an upgrade from `main`.
-Run from the extracted kit. On Linux, check the manifest with `sha256sum -c SHA256SUMS`
-(on macOS: `shasum -a 256 -c SHA256SUMS`). Obtain the kit from a trusted source;
-checksums can detect damage, not prove authorship.
+From [v1.0.0 release assets](https://github.com/NotMmd/tgharness/releases/tag/v1.0.0), download
+`tgharness-1.0.0-py3-none-any.whl`, `tgharness-1.0.0.tar.gz` and `SHA256SUMS`
+into one directory. Use the package archive, not GitHub's automatic source
+snapshot. Run `sha256sum -c SHA256SUMS` there (macOS: `shasum -a 256 -c SHA256SUMS`).
+Checksums detect corruption but do not prove authorship. The bootstrap script
+tracks `main`; use the wheel below for the pinned version.
 
 ```sh
 umask 077
-python3.12 -m venv ./rc-env
-./rc-env/bin/python -m pip install ./tgharness-1.0.0-py3-none-any.whl
-./rc-env/bin/tgharness --version
-./rc-env/bin/tgharness help account login
-./rc-env/bin/tgharness --agent --compact examples history
+python3.12 -m venv ./tg-env
+./tg-env/bin/python -m pip install ./tgharness-1.0.0-py3-none-any.whl
+./tg-env/bin/tgharness --version
+./tg-env/bin/tgharness help account login
+./tg-env/bin/tgharness --agent --compact examples history
 ```
 
 If `account` is an invalid command, check `type -a tgharness` and compare
 `--version` with the explicit path above. Starting a new shell does not
 upgrade the executable. For personal QR login, install `qrencode`, then use
-`./rc-env/bin/tgharness account login work --qr` for an existing alias or
-`./rc-env/bin/tgharness account add work --login --qr` for a new one.
+`./tg-env/bin/tgharness account login work --qr` for an existing alias or
+`./tg-env/bin/tgharness account add work --login --qr` for a new one.
 Use a private terminal and do not share the QR code.
 
 The wheel contains the CLI and library, not their dependencies. Installation
 requires an index or a compatible pre-populated wheelhouse. No login or session
-is needed for the two checks. For reproducible dependencies use the included
+is needed for these local checks. For reproducible dependencies use the included
 source archive, extract it, then run `uv sync --locked --compile-bytecode --no-editable --python 3.12`
 from the directory with `uv.lock`. Use a fresh environment, not the one that
 runs your current CLI. The optional agent guide is in `skills/telegram-harness/`
@@ -41,11 +44,11 @@ in the source archive. Review before copying it; the wheel does not update skill
 - Optional `tokens` needs local vocabularies; `preview` needs Pillow; `frames`
   adds PyAV and rlottie for motion. Install the selected extras on the executing
   daemon, not just the bridge. Native wheel availability depends on the platform.
-  For example, with Python 3.12 and the kit in the current directory:
+  For example, with Python 3.12 and the wheel in the current directory:
 
 ```sh
-./rc-env/bin/python -m pip install './tgharness-1.0.0-py3-none-any.whl[mcp,tokens,preview,frames]'
-./rc-env/bin/tgharness mcp --help
+./tg-env/bin/python -m pip install './tgharness-1.0.0-py3-none-any.whl[mcp,tokens,preview,frames]'
+./tg-env/bin/tgharness mcp --help
 ```
 
 See [token preparation](../README.md#optional-token-budget-for-history) and
@@ -56,13 +59,13 @@ See [token preparation](../README.md#optional-token-budget-for-history) and
 Counts are unique top-level argparse names including aliases, not numbers of
 MCP tools or guarantees about behavior. They exclude nested subcommands.
 
-| Source | Names | Same names in RC | RC-only vs source |
+| Source | Names | Same names in 1.0.0 | New in 1.0.0 vs source |
 |---|---:|---:|---:|
-| GitHub `main` `a51d992`, 0.5.2 | 27 | 27 | 62 |
-| Single-account installation 0.7.3 | 36 | 31 | 58 |
-| Candidate | 89 | 89 | 0 |
+| GitHub `v0.5.2` | 27 | 27 | 63 |
+| Single-account installation 0.7.3 | 36 | 31 | 59 |
+| TGHarness 1.0.0 | 90 | 90 | 0 |
 
-The public tag `v0.5.2` (`5da5c7c`) and `main` differ in packaging, license
+The public tag `v0.5.2` (`5da5c7c`) and the pre-release `main` snapshot (`a51d992`) differ in packaging, license
 and presentation, not CLI code. All public global flags remain. The public
 `setup --api-hash` flag is intentionally gone. No public account subcommand
 was removed. Use `account status NAME` for a local check. For the older
@@ -98,7 +101,7 @@ does not mean delivery. Check receipts after ambiguous outcomes; never replay.
 - [ ] Record old executable, interpreter, matched daemon and bridge commands,
   skill version, grants, config and data locations. Keep the old environment.
   Avoid putting account details, sessions or secrets in a distribution.
-- [ ] Verify the RC offline first. Audit aliases and write boundaries, test
+- [ ] Verify the new installation offline first. Audit aliases and write boundaries, test
   scripts against the new grammar, and explicitly approve any real cutover.
 - [ ] At an authorized maintenance window, stop new requests and resolve pending
   receipts. Stop the old owner cleanly before any new one opens the session.

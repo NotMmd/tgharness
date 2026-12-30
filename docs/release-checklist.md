@@ -19,7 +19,7 @@
   Run the complete suite with all extras and prepared public ranks offline.
 - [ ] Rehearse rollback without a Telegram connection. Record unsupported
   switches, opt-in permissions and measured regressions. Check the
-  [draft release notes](../CHANGELOG.md) against the actual artifacts.
+  [release notes](../CHANGELOG.md) against the actual artifacts.
 - [ ] Obtain separate approval for publishing **and** for any migration of
   the personal CLI or service. Passing this checklist does not authorize either.
 

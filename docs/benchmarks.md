@@ -2,6 +2,27 @@
 
 For real-account measurements see [Limited live history comparison](#limited-live-history-comparison).
 
+## Version 1.0.0
+
+Measured the installed 1.0.0 wheel built from [`fe29e56`](https://github.com/NotMmd/tgharness/commit/fe29e568399733a5ddb4b298f486ebadb898638e) against the [v0.5.2 tag](https://github.com/NotMmd/tgharness/releases/tag/v0.5.2), peeled to `5da5c7c`. Both builds used Python 3.12.13 and PyroTGFork 2.2.24.1; the persistent bridge used MCP 2.4.1. Follow the [isolated runner](#repeat) with `bench --legacy public=/path/to/v0.5.2-root` and no other comparison build. The synthetic chat contained 20 documents. Five warmups per case were excluded. All 430 measured calls returned the expected evidence. No live account or Telegram network was involved.
+
+| Version / transport / view | Calls | Median ms | p95 ms | Median output tokens |
+|---|---:|---:|---:|---:|
+| 1.0.0 / direct / full | 10 | 900.417 | 980.186 | 7,525.5 |
+| 1.0.0 / direct / brief | 10 | 911.915 | 957.653 | 1,582.5 |
+| 0.5.2 / direct / full | 10 | 855.944 | 906.732 | 7,516 |
+| 1.0.0 / ipc / full | 100 | 168.653 | 206.829 | 7,526 |
+| 1.0.0 / ipc / brief | 100 | 156.322 | 185.989 | 1,583 |
+| 0.5.2 / ipc / full | 100 | 922.29 | 1230.701 | 7,516 |
+| 1.0.0 / mcp / brief | 100 | 8.268 | 10.751 | 1,578 |
+
+Token counts use `o200k_base`. Compare full responses across versions, then full vs brief on the same build. A CLI envelope and an MCP result have different framing. Brief is optional: it omits metadata. Timings include CLI startup where applicable, not pacing between calls. A cold direct read was slower in 1.0.0 even though warm IPC was faster.
+
+- `tests/bench_discovery.py`: one read-only chat. Before the first history result, compact tool definitions and discovery responses cost 11,201 tokens with the full list vs 569 + 178 + 749 = 1,496 with discovery. The initial result took three calls instead of one. Both returned 722 data tokens. This excludes request and model overhead.
+- `tests/bench_recovery.py`: [same seven-step scenario as the earlier run](#context-recovery-rerun). Median compact structured output fell from 11,200 to 5,439 tokens. All 21 snapshots matched, with 11 adaptive calls instead of 7 full refreshes per run. This measures matching data, not a change in factual accuracy or provider caching.
+
+The sections below document earlier builds and separate agent evaluations. The figures are not additive.
+
 ## Context recovery rerun
 
 After the routing-hint update on top of `7948060`, run `python -I tests/bench_recovery.py` using the installed MCP and tokens extras with prepared `o200k_base` ranks. The offline client keeps a fixed `tg_changes,tg_inspect,tg_history` selection and local checkpoints. It checks the ordered latest 20 brief rows against fresh history after initialization, two arrivals, a quiet poll, one edit, another quiet poll, loss of context and a final quiet poll. Only the extra `ref` is stripped. The edit is read by reference before ACK; after context loss, a direct history refresh replaces polling. Local pacing is disabled for the synthetic comparison only.

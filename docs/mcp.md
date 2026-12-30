@@ -8,7 +8,7 @@ Prefer the scoped bridge when available. Do not fall back to CLI after denial. R
 
 For an already verified account and a known link, go straight to `tg_inspect` (`ref`) or `tg_context` (`link`). For new work use `tg_accounts` to choose an alias and `tg_identity` with permission to verify it. If that tool is unavailable and verification is required, stop. On `SESSION_CHANGED` or `DAEMON_OUTDATED`, ask the operator to check the daemon mapping and version. Do not open a second session.
 
-## Candidate compatibility
+## Version compatibility
 
 Use matching CLI, daemon and bridge builds. On Python 3.10 install only the base
 CLI; for MCP use Python 3.11+ with SDK `>=2.4.1,<2.5`. The stdio tests cover

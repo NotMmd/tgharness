@@ -477,6 +477,8 @@ async def send_ipc_command(
             await asyncio.wait_for(writer.drain(), timeout)
             seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
+            if command == "agent_write" and (args or {}).get("operation") == "miniapp_run":
+                extra = 35
             if command in ("media_preview", "emoji_art", "emoji_save"):
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
             deadline = None if streaming and seconds is None else timeout + extra

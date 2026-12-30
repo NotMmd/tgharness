@@ -1162,6 +1162,17 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.RequestMainWebView, raw.functions.messages.RequestAppWebView)):
+            assert query.peer.user_id == 74 and query.platform == 'web'
+            name = '@main'
+            if isinstance(query, raw.functions.messages.RequestAppWebView):
+                assert query.app.bot_id.user_id == 74 and not query.write_allowed
+                name = query.app.short_name
+            else:
+                assert query.bot.user_id == 74
+            with Path('launches').open('a') as stream:
+                stream.write(name)
+            return raw.types.WebViewResultUrl(url='https://shop.example.org/app#tgWebAppData=PRIVATE')
         if isinstance(query, (raw.functions.users.GetUsers, raw.functions.messages.GetBotApp)):
             from io import BytesIO
             from pyrogram.raw.core import TLObject
@@ -1709,6 +1720,12 @@ if __name__ == "__main__":
     if "pyrogram" in sys.modules:
         raise RuntimeError("PyroTGFork loaded before offline setup")
     with ExitStack() as stack:
+        if Path('fake-browser').exists():
+            async def render(url, origin, steps):
+                assert origin == 'https://shop.example.org' and url.endswith('=PRIVATE')
+                Path('browser').touch()
+            stack.enter_context(patch('tgharness.core.webview.require_browser', return_value=None))
+            stack.enter_context(patch('tgharness.core.webview.execute', render))
         if Path('fake-toncenter').exists():
             conn = stack.enter_context(patch('http.client.HTTPSConnection')).return_value
             response = conn.getresponse.return_value

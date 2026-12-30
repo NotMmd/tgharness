@@ -194,7 +194,7 @@ def configure(path, changes):
 
 
 def reviewed_native(args):
-    return args.get("operation") in {"manage_folder", "manage_topic", "schedule", "reschedule", "cancel_scheduled",
+    return args.get("operation") in {"miniapp_run", "manage_folder", "manage_topic", "schedule", "reschedule", "cancel_scheduled",
                                      "save_draft", "clear_draft", "close_poll", "send_poll", "send_rich", "send_media", "send_album", "react", "edit_message",
                                      "delete_message", "forward_message", "copy_message", "save_message"} or bool(args.get("custom_emoji") or args.get("expect_version"))
 

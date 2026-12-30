@@ -85,6 +85,31 @@ class Wire(OfflineCase):
         names = {item['name'] for item in self.rpc('tools/list')['result']['tools']}
         self.assertFalse({'tg_wallet', 'tg_miniapp'} & names)
 
+    def test_miniapp_run(self):
+        self.configure()
+        (self.home / "fake-browser").touch()
+        self.start_server()
+        self.open_mcp('--allow', 'work:74', '--allow-app', 'work:74:Store=https://shop.example.org',
+                      '--writes', 'reviewed', '--tools', 'tg_miniapp_run,tg_receipt')
+        args = dict(account='work', chat_id='74', app='Store', origin='https://shop.example.org')
+        for opt in [dict(chat_id='73'), dict(app='@main'), dict(origin='https://other.example.org')]:
+            self.assertFalse(self.tool('miniapp_run', **(args | opt))['ok'])
+        plan = self.tool('miniapp_run', **args)
+        key = plan['data']['plan_id']
+        self.approve(key)
+        result = self.tool('miniapp_run', **args, execute=key)
+        self.assertEqual(result['data']['status'], 'completed')
+        self.assertNotIn('PRIVATE', str(result))
+        self.assertFalse(self.tool('miniapp_run', **args, execute=key)['ok'])
+
+    def test_money_draft(self):
+        from .test_money import FROM, TO
+        self.open_mcp('--allow-wallet', 'shop=' + FROM)
+        draft = self.tool('wallet', wallet='shop', to=TO, grams='0.000000001')
+        self.assertEqual(draft['data']['request']['messages'][0]['amount'], '1')
+        self.assertFalse(draft['data']['submitted'])
+        self.assertFalse(self.tool('wallet', wallet='shop', to=TO, grams='1', execute=True)['ok'])
+
     def test_public_tools_no_daemon(self):
         self.open_mcp('--miniapps', '--allow-wallet', 'shop=0:' + '01' * 32)
         names = {item['name'] for item in self.rpc('tools/list')['result']['tools']}

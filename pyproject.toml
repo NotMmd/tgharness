@@ -43,6 +43,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+browser = ["playwright>=1.56,<2"]
 preview = ["pillow>=12.2,<14"]
 frames = ["pillow>=12.2,<14", "av>=17.1,<20", "rlottie-python>=1.3.8,<2"]
 tokens = ["tiktoken>=0.14,<0.15"]
@@ -59,3 +60,6 @@ tgharness = "tgharness.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["tgharness*"]
+
+[tool.setuptools.package-data]
+"tgharness.core" = ["money.cjs"]

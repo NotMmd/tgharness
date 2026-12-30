@@ -23,7 +23,7 @@ LOCAL = {
     "receipt": "Look up a local plan after an uncertain result. Never resends.",
 }
 READS = {
-    "wallet": "Validate a public TON address offline. Only --lookup shares it with toncenter.com for mainnet reads.",
+    "wallet": "Validate an address or draft a Gram transfer offline. Only --lookup shares it with toncenter.com for mainnet reads.",
     "watch": "Stream live events from one opted-in account as NDJSON.",
     "wait": "Wait for the first new message in one chat, including outgoing messages.",
     "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
@@ -38,6 +38,7 @@ READS = {
     "describe": "Inspect one Client method signature without invoking that method.",
 }
 WRITES = {
+    "miniapp-run": "Review one Mini App launch. Sends Telegram identity to a trusted app and runs JavaScript.",
     "schedule": "Review one plain text for the Telegram scheduled queue, not immediate delivery.",
     "reschedule": "Review changing only the time of your queued text.",
     "cancel-scheduled": "Review cancelling your queued text, not deleting a sent message.",
@@ -78,6 +79,7 @@ def commands(query="", effect=None):
             if (not effect or effect == mode) and all(word in (name + " " + text).casefold() for word in terms)]
 
 SAMPLES = {
+    "miniapp-run": ("miniapp-run 74 Store https://shop.example.org --dry-run",),
     "watch": ("watch --chat @example --new --edits --timeout 1 --limit 3",
               "watch --chat @example --consumer monitor --timeout 1 --limit 1"),
     "wait": ("wait --chat @example --timeout 1",),
@@ -129,6 +131,7 @@ SAMPLES = {
     "upload": ("upload @example report.pdf --caption Report --dry-run",),
 }
 RESULTS = {
+    "miniapp-run": "a pending plan or a count of completed UI steps, not proof of settlement",
     "watch": "one envelope per match or deadline",
     "wait": "a brief message with ref or status=timeout",
     "schedule": "pending plan or queue receipt",
@@ -263,7 +266,7 @@ def _arguments(root, name):
     global_keys = set()
     if name not in LOCAL and name not in ("account list", "wallet"):
         global_keys.add("account")
-        if name != "batch":
+        if name not in ("batch", "miniapp-run"):
             global_keys.add("no_rate_limit")
     if name in LIMIT_COMMANDS:
         global_keys.add("account")
@@ -401,6 +404,11 @@ def schema(root, name):
             required.append(action.dest)
     inputs = {"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object",
               "properties": props, "required": required, "additionalProperties": False}
+    if name == "miniapp-run":
+        props["steps"].update(maxLength=2048)
+    if name == "wallet":
+        inputs["dependentRequired"] = {"to": ["grams"], "grams": ["to"]}
+        inputs["not"] = {"required": ["to", "lookup"]}
     if name == "profile":
         from .public_tools import APP_NAME
         props["miniapp"].update(maxLength=64, pattern=f"^(@main|{APP_NAME})$")

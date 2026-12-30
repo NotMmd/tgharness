@@ -146,7 +146,11 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 app = await connection.get(pool, account) if connection else await pool.get(account)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
-            if command == "agent_write":
+            if command == "agent_write" and args.get("operation") == "miniapp_run":
+                from .app_run import run_app
+                data = await run_app(pool.config, app, account, args, skip)
+                result = envelope(data, request_id=request_id, meta={"operation": "miniapp_run"})
+            elif command == "agent_write":
                 try:
                     effect, content = await policy.prepare(pool.config, app, account, args)
                 except HarnessError:

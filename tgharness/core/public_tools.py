@@ -84,8 +84,25 @@ def _transaction(row):
                 out_nanograms=str(sum(int(_amount(msg['value'])) for msg in row['out_msgs'])))
 
 
-def wallet(value, lookup=None):
+def transfer(value, to, grams):
+    sender = address(value)
+    if (not isinstance(to, str) or len(to) != 48 or address(to) == sender
+            or not isinstance(grams, str) or not re.fullmatch(r'(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,9})?', grams)):
+        raise HarnessError('INVALID_TRANSFER', 'Invalid destination or amount.',
+                           'Use a different friendly mainnet address and a positive decimal with at most nine places.')
+    units, _, fraction = grams.partition('.')
+    nano = int(units + fraction.ljust(9, '0'))
+    if not nano:
+        raise HarnessError('INVALID_TRANSFER', 'Zero amount.', 'Choose a positive amount.')
+    return dict(network='-239', **{'from': sender}, messages=[dict(address=to, amount=str(nano))])
+
+
+def wallet(value, lookup=None, to=None, grams=None):
     data = dict(address=address(value), network='mainnet', lookup=lookup)
+    if to is not None or grams is not None:
+        if lookup is not None:
+            raise HarnessError('INVALID_TRANSFER', 'Drafts are offline.', 'Omit lookup.')
+        data.update(request=transfer(value, to, grams), submitted=False)
     if lookup is None:
         return data
     from http.client import HTTPSConnection, HTTPException

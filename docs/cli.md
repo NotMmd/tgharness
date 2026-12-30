@@ -4,7 +4,7 @@
 
 This guide covers both restricted agent commands and the trusted operator CLI. Do not grant shell or daemon access to an agent that should only have scoped MCP permissions. For MTProto API behavior, use the [PyroTGFork documentation](https://telegramplayground.github.io/pyrogram/index.html).
 
-[Mini Apps and Telegram Money](public-tools.md) covers local link parsing, bot app metadata, public address validation and optional balance or transaction lookups.
+[Mini Apps and Telegram Money](public-tools.md) covers local link parsing, bot app metadata, reviewed JavaScript interactions, public TON data, transfer drafts and operator-only TON Connect.
 
 ## Capabilities
 

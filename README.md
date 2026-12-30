@@ -204,8 +204,8 @@ For CLI discovery, use `tgharness --agent commands`, then `tgharness --agent sch
 
 ## Mini Apps and Telegram Money
 
-- **Mini Apps:** `tgharness miniapp 'https://t.me/SampleBot/Store'` reads the link offline. Use `profile BOT --miniapp Store` with MTProto to check the app's title and permission requests. Neither command opens the page or grants access.
-- **Telegram Money:** `tgharness wallet ADDRESS` checks a public TON address offline. Add `--lookup balance` or `--lookup transactions` to share it with TON Center and read public mainnet data. This does not connect to your wallet, sign or move funds.
+- **Mini Apps:** `tgharness miniapp 'https://t.me/SampleBot/Store'` reads the link offline. Use `profile BOT --miniapp Store` with MTProto to check the app's title and permission requests. To run JavaScript, fill a text field, click a button or check visible text, use `miniapp-run` with a separate, one-time review.
+- **Telegram Money:** `tgharness wallet ADDRESS` checks a public TON address offline. Add `--lookup balance` or `--lookup transactions` to share it with TON Center and read public mainnet data. The CLI and MCP can draft a Gram transfer. Only the private `money` command pairs via TON Connect; you sign in Telegram Money.
 
 [CLI examples, MCP grants and privacy](docs/public-tools.md)
 

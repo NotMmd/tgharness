@@ -30,7 +30,7 @@ from .core.views import VIEWS
 StrictValidator = validators.extend(Draft202012Validator, type_checker=Draft202012Validator.TYPE_CHECKER.redefine(
     "integer", lambda _, value: type(value) is int))
 
-REVIEWED = {"manage_folder", "manage_topic", "save_message", "schedule", "reschedule", "cancel_scheduled",
+REVIEWED = {"miniapp_run", "manage_folder", "manage_topic", "save_message", "schedule", "reschedule", "cancel_scheduled",
             "save_draft", "clear_draft", "send_poll", "close_poll", "copy_message", "forward_message", "edit_message", "delete_message", "react", "send",
             "upload", "send_rich", "send_media", "send_album"}
 
@@ -94,7 +94,7 @@ def descriptor(key, description, inputs, kind, *, write=False):
                              "error": {"type": ["object", "null"]}, "meta": {"type": "object"}}}
     return types.Tool(name="tg_" + key, description=description, input_schema=inputs, output_schema=output,
                       annotations=types.ToolAnnotations(readOnlyHint=not write,
-                                                        destructiveHint=key in {"emoji_note", "manage_folder", "manage_topic", "reschedule", "cancel_scheduled",
+                                                        destructiveHint=key in {"miniapp_run", "emoji_note", "manage_folder", "manage_topic", "reschedule", "cancel_scheduled",
                                                                                 "save_draft", "clear_draft", "close_poll", "edit_message", "delete_message"},
                                                         idempotentHint=not write,
                                                         openWorldHint=key not in (*LOCAL, "miniapp", "tool_search", "tool_describe",
@@ -473,13 +473,24 @@ def wallet_grants(values):
 class Bridge:
     def __init__(self, allowed, writes="off", download_mib=0, tools=None, manage_limits=False, checkpoints=False,
                  drafts=False, manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                 allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=()):
+                 allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=()):
         if writes not in ("off", "preview", "reviewed") or not 0 <= download_mib <= 64:
             raise ValueError("invalid grant options")
         self.check_updates = check_updates
         self.wallets = wallet_grants(allow_wallet) if allow_wallet else {}
         self.next_lookup = 0.0
         self.scope = grants(allowed)
+        self.apps = set()
+        if allow_app:
+            from .core.app_run import valid_target
+            for item in allow_app:
+                ref, _, origin = item.partition("=")
+                account, bot, name = ref.split(":")
+                ids = self.scope.get(account, ())
+                if (writes == "off" or not re.fullmatch("[1-9][0-9]{0,17}", bot)
+                        or not (bot in ids or "*" in ids) or not valid_target(name, origin)):
+                    raise ValueError("Invalid app grant")
+                self.apps.add((account, int(bot), name, origin))
         self.packs = pack_grants(allow_pack, emoji_library)
         self.library = emoji_library
         if profile not in PROFILES:
@@ -500,6 +511,18 @@ class Bridge:
                           manage_topics, manage_folders, events, include=include,
                           packs=bool(self.packs), library=self.library)
         self.tools = {tool.name: tool for tool in exports}
+        if self.apps and include("miniapp_run"):
+            from .cli import build_parser
+            inputs, _ = inputs_for(build_parser(), "miniapp_run")
+            inputs["anyOf"] = [{"properties": {"account": {"const": a}, "chat_id": {"const": str(b)},
+                                               "app": {"const": name}, "origin": {"const": host}}}
+                               for a, b, name, host in sorted(self.apps)]
+            if writes == "preview":
+                inputs["properties"].pop("execute")
+            self.tools["tg_miniapp_run"] = descriptor(
+                "miniapp_run", "Preview JavaScript and identity sharing. After local approval repeat once with execute. "
+                'steps is JSON text like [{"click":"Products"},{"expect":"List"}]. No secrets. Never retry.',
+                inputs, "object", write=True)
         if miniapps and include("miniapp"):
             self.tools["tg_miniapp"] = descriptor(
                 "miniapp", "Inspect a public Telegram Mini App link offline. Does not open or verify it.",
@@ -507,10 +530,14 @@ class Bridge:
                  "properties": {"link": {"type": "string", "minLength": 1, "maxLength": 1024}}}, "object")
         if self.wallets and include("wallet"):
             self.tools["tg_wallet"] = descriptor(
-                "wallet", "Inspect a granted TON address. Optional lookup sends it to toncenter.com. No signing.",
+                "wallet", "Inspect a granted TON address. Lookup sends it to toncenter.com. With to + grams, draft offline only. No signing.",
                 {"type": "object", "required": ["wallet"], "additionalProperties": False,
                  "properties": {"wallet": {"type": "string", "enum": sorted(self.wallets)},
-                                "lookup": {"type": "string", "enum": ["balance", "transactions"]}}}, "object")
+                                "to": {"type": "string", "minLength": 48, "maxLength": 48},
+                                "grams": {"type": "string", "maxLength": 20},
+                                "lookup": {"type": "string", "enum": ["balance", "transactions"]}},
+                  "dependentRequired": {"to": ["grams"], "grams": ["to"]},
+                  "not": {"required": ["to", "lookup"]}}, "object")
         if requested is not None and not requested <= granted:
             raise ValueError("unknown or ungranted tool")
         if "tg_batch" in self.tools and not any("tg_" + op in self.tools for op in READS):
@@ -657,7 +684,7 @@ class Bridge:
                 if now < self.next_lookup:
                     raise failure("WALLET_RATE_LIMIT", "One lookup per second.", "Wait a second before retrying.")
                 self.next_lookup = now + 1
-            data = await asyncio.to_thread(wallet, target, lookup)
+            data = await asyncio.to_thread(wallet, target, lookup, args.get("to"), args.get("grams"))
             return envelope(data, request_id=rid, meta={"operation": op, "transport": "https" if lookup else "local"})
         elif op == "tool_search":
             data = search_tools(self.available.values(), **args)
@@ -784,6 +811,8 @@ class Bridge:
                 args["_allowed"] = allowed
                 command, wire = op, args
             elif op in REVIEWED:
+                if op == "miniapp_run" and (account, args["chat_id"], args["app"], args["origin"]) not in self.apps:
+                    raise denied()
                 key = args.get("execute")
                 if self.writes not in {"reviewed", "preview"} or (key is not None and (
                         self.writes != "reviewed" or self.plans.get(key) != (account, args.get("chat_id")))):
@@ -930,13 +959,13 @@ class Bridge:
 
 async def serve(allowed, writes, download_mib, tools, manage_limits=False, checkpoints=False, drafts=False,
                 manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
-                allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=()):
+                allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=()):
     # SDK diagnostics may include untrusted request values. Never log raw frames.
     logging.disable(logging.CRITICAL)
     bridge = Bridge(allowed, writes, download_mib, tools, manage_limits, checkpoints, drafts, manage_topics,
                     manage_folders, events, profile=profile, discovery=discovery,
                     allow_pack=allow_pack, emoji_library=emoji_library, check_updates=check_updates,
-                    miniapps=miniapps, allow_wallet=allow_wallet)
+                    miniapps=miniapps, allow_wallet=allow_wallet, allow_app=allow_app)
     server = Server("tgharness", version=__version__, on_list_tools=bridge.listing_handler, on_call_tool=bridge.call,
                     on_list_resources=bridge.list_resources, on_list_resource_templates=bridge.list_resource_templates,
                     on_read_resource=bridge.read_resource,

@@ -10,7 +10,7 @@ For an already verified account and a known link, go straight to `tg_inspect` (`
 
 ## Mini Apps and public wallets
 
-`--miniapps` enables offline link parsing with `tg_miniapp`. `--allow-wallet shop=ADDRESS` lets `tg_wallet` inspect that public address and query it on toncenter.com. Both grants are independent of chat access. For Telegram metadata, `tg_profile` accepts `miniapp` under its existing bot chat grant. [Examples and privacy](public-tools.md)
+`--miniapps` enables offline link parsing with `tg_miniapp`. `--allow-wallet shop=ADDRESS` lets `tg_wallet` inspect that public address and query it on toncenter.com. Both grants are independent of chat access. `tg_wallet` can draft but cannot submit payments. `tg_miniapp_run` requires a chat grant, `--allow-app` and `--writes`; only reviewed mode can execute after local approval. For Telegram metadata, `tg_profile` accepts `miniapp` under its existing bot chat grant. [Examples and privacy](public-tools.md)
 
 ## Version compatibility
 

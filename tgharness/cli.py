@@ -205,6 +205,8 @@ def build_parser() -> argparse.ArgumentParser:
     from .core.mcp_scope import PROFILES
     mcp.add_argument("--profile", choices=tuple(PROFILES), default="full",
                      help="minimal for links, reader for search, assistant for daily tasks, full (default) for all granted tools")
+    mcp.add_argument("--allow-app", action="append", default=[], metavar="ACCOUNT:BOT_ID:APP=ORIGIN",
+                     help="pin a Mini App launch target; also requires chat grant and --writes")
     mcp.add_argument("--miniapps", action="store_true", help="allow offline Mini App link inspection")
     mcp.add_argument("--allow-wallet", action="append", default=[], metavar="NAME=ADDRESS",
                      help="grant public mainnet reads via toncenter.com for one address; repeatable")
@@ -237,6 +239,12 @@ def build_parser() -> argparse.ArgumentParser:
     mini.add_argument("link", help="t.me/BotName?startapp or t.me/BotName/AppName (never a WebView URL)")
     wallet = sub.add_parser("wallet", help="check a public TON address or request mainnet data")
     wallet.add_argument("address", help="public address only, not a Telegram account or recovery phrase")
+    money = sub.add_parser("money", help="connect Telegram Money in a private terminal; optionally request a transfer")
+    money.add_argument("address", help="expected mainnet sender address")
+    money.add_argument("--manifest", required=True, help="your publicly hosted HTTPS TON Connect manifest URL")
+    for tool in (wallet, money):
+        tool.add_argument("--to", help="recipient friendly address; wallet drafts only, money asks for confirmation")
+        tool.add_argument("--grams", help="positive decimal Gram amount, up to nine fractional places")
     wallet.add_argument("--lookup", choices=("balance", "transactions"),
                         help="send this public address to toncenter.com (default: validate offline)")
     doctor = sub.add_parser("doctor", help="inspect local configuration and sessions without Telegram")
@@ -494,11 +502,16 @@ def build_parser() -> argparse.ArgumentParser:
     clear = sub.add_parser("clear-draft", help="review clearing one existing plain draft; never send")
     clear.add_argument("chat_id", type=_chat_id)
 
-    for action in (send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
+    launch = sub.add_parser("miniapp-run", help="review a JavaScript Mini App launch and optional steps")
+    launch.add_argument("chat_id", type=int, help="numeric bot ID")
+    launch.add_argument("app", help="@main or exact app short name")
+    launch.add_argument("origin", help="expected HTTPS origin, no path")
+    launch.add_argument("--steps", help='JSON list of up to 5 actions: click, expect, or fill with value. No secrets.')
+    for action in (launch, send, media, upload, rich, send_album, react, change, remove, relay, duplicate,
                    poll, close_poll, save, clear, schedule, move, cancel, bookmark, manage, folder):
         if action in (send, media, upload, rich, send_album, react):
             action.add_argument("--expect-version", help="target_version from the initial read; repeat on execution")
-        if action not in (bookmark, folder):
+        if action not in (bookmark, folder, launch):
             action.add_argument("--topic", type=int, help="forum topic ID for a reviewed action")
         review_args = action.add_mutually_exclusive_group(required=action not in (send, media, upload))
         review_args.add_argument("--dry-run", action="store_true", help="preview without sending")
@@ -901,6 +914,14 @@ def _login_target(namespace):
 
 
 async def _run(namespace: argparse.Namespace, parser=None) -> int:
+    if namespace.command == "money":
+        if (namespace.agent or namespace.json or not sys.stdin.isatty() or not sys.stdout.isatty()
+                or any(_selected_accounts(namespace)) or namespace.direct or namespace.no_rate_limit):
+            raise HarnessError("LOCAL_TERMINAL_REQUIRED", "Operator-only wallet connection.",
+                               "Use a private terminal without Telegram account or agent flags.")
+        from .core.money import connect
+        connect(namespace.address, namespace.manifest, namespace.to, namespace.grams)
+        return 0
     if namespace.command in {"miniapp", "wallet"}:
         check_command(namespace.command, agent=namespace.agent)
         if any(_selected_accounts(namespace)) or namespace.direct or namespace.no_rate_limit:
@@ -909,7 +930,7 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
         if namespace.command == "miniapp":
             data = miniapp(namespace.link)
         else:
-            data = await asyncio.to_thread(wallet, namespace.address, namespace.lookup)
+            data = await asyncio.to_thread(wallet, namespace.address, namespace.lookup, namespace.to, namespace.grams)
         meta = {"operation": namespace.command, "transport": "https" if data.get("lookup") else "local"}
         print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
         return 0
@@ -1095,7 +1116,7 @@ def main() -> None:
                               namespace.manage_folders, namespace.events, profile=namespace.profile,
                               discovery=namespace.discovery, allow_pack=namespace.allow_pack,
                               emoji_library=namespace.emoji_library, check_updates=namespace.check_updates,
-                              miniapps=namespace.miniapps, allow_wallet=namespace.allow_wallet))
+                              allow_app=namespace.allow_app, miniapps=namespace.miniapps, allow_wallet=namespace.allow_wallet))
         except KeyboardInterrupt:
             raise SystemExit(130) from None
         except (ValueError, ImportError):

@@ -4,6 +4,7 @@
 
 [Release notes](docs/releases/1.0.0.md) · [Detailed changes](docs/releases/1.0.0-details.md#what-changed) · [Reproducible measurements](docs/benchmarks.md#version-100) · [Migration and rollback](docs/migration.md)
 
+- Run one reviewed Mini App interaction with sandboxed Chromium. Draft a Gram transfer offline, then connect separately in a private terminal for wallet approval.
 - Inspect [Mini App links and public TON addresses](docs/public-tools.md) offline. Request bot metadata over MTProto or opt into TON Center balance and transaction lookups.
 - Find a Telegram message by link, sender, file type or topic. Follow the reply, inspect a quote, or load only new messages after a checkpoint.
 - Connect an agent over local MCP with explicit chat grants, optional discovery, media previews and individually reviewed actions.

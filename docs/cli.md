@@ -91,6 +91,10 @@ curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh 
 
 `--upgrade` does **not** run Telegram setup again and does not delete `~/.config/tgharness/`, the XDG data directory, or existing `.session` files. Pre-0.5 single-session configuration remains readable as the `default` account. After upgrading, verify with `tgharness --version` and `tgharness account list`; restart any long-running `tgharness serve` process so it loads the new code.
 
+### Back up and restore a skill
+
+`install.sh` and the bootstrap installer copy the bundled skill directly for `hermes-agent`, `codex` and `claude-code`. They print a private backup path for each directory replaced. Custom files are preserved **in the backup**, not merged into the new skill. To undo the replacement, close the client, move the new skill aside, and move the printed `previous` directory back to the original location. [Locations and recovery steps](../skills/telegram-harness/references/INSTALLATION.md#skill-backups-and-recovery). For linked skills and other clients, use the original manager and back up separately.
+
 ### Hermes Agent
 
 ```bash

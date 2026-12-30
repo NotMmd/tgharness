@@ -1,6 +1,6 @@
 # PyroTGFork API source of truth
 
-`tgharness` targets **PyroTGFork**.
+For MTProto, `tgharness` targets **PyroTGFork**. The HTTP Bot API adapter is separate; never assume a Client method exists on that route.
 
 - dependency: `pyrotgfork`
 - Python namespace: `pyrogram`

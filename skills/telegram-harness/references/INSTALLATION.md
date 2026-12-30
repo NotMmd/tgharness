@@ -21,7 +21,7 @@ The checks above need no Telegram login. Use the absolute executable path from `
 
 ## Repository installer
 
-For a CLI-only install from a checkout:
+For a CLI install with automatic skill detection but no Telegram login:
 
 ```bash
 ./install.sh --no-setup
@@ -34,6 +34,14 @@ The installer uses, in order:
 3. an isolated venv under `${XDG_DATA_HOME:-~/.local/share}/tgharness/venv`
 
 Use `--no-setup` when an agent is performing the package installation and the human will authorize later.
+
+`--agent hermes-agent`, `--agent codex` and `--agent claude-code` choose explicit skill destinations. For other clients, use their own skill manager. The checkout installer copies bundled files directly, without running `npx`.
+
+## Skill backups and recovery
+
+Before replacing a skill directory, `install.sh` stages the new copy and moves the entire old directory, including hidden files, to a private directory outside `skills/`. This applies to `--upgrade` and reinstalls. The installer prints the exact `Previous skill saved at` path. The default roots are `~/.hermes`, `~/.agents` and `~/.claude`; a custom `HERMES_HOME` takes precedence. Each backup is under `tgharness-backups/telegram-harness.XXXXXXXX/previous` within that root.
+
+The new copy does **not** merge custom files. Review local changes before bringing them forward. To restore the old skill, stop the client, move the current `skills/telegram-harness` aside, and move `previous` back as `skills/telegram-harness`. Restart the client and check the skill version against the selected CLI. This does not downgrade the CLI. Keep backups private and prune obsolete ones manually. Linked destinations are refused; use the manager that owns the link. Standalone manager updates do not use this backup mechanism.
 
 ## Remote bootstrap
 

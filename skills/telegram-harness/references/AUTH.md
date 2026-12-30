@@ -14,27 +14,33 @@ Identity checks over IPC require a compatible daemon. `SESSION_CHANGED` means th
 
 ## Private terminal only
 
-The harness user-login flow follows PyroTGFork's authorization primitives:
+On first setup run `tgharness setup`. Choose **User** for your personal account or **Bot** for a bot. Only **Bot** prompts for a protocol. Confirm the [account type and protocol](ACCOUNTS.md#choose-a-sender) before login. For MTProto use your own API ID and hash from [Telegram](https://my.telegram.org/apps). The HTTP Bot API uses a bot token only. Never put credentials, bot tokens or pairing links in arguments, agent tools or chat.
+
+### Personal account by QR
+
+Install `qrencode` and choose **one** command in a private, unrecorded UTF-8 terminal. Replace `work` with the exact alias.
+
+```bash
+# First personal account
+tgharness setup --qr
+# Already registered but signed out
+tgharness account login work --qr
+# New alias with shared app credentials configured
+tgharness account add work --login --qr
+```
+
+On the phone, switch to the intended account, open **Settings → Devices → Link Desktop Device** and scan the code. Enter the two-step password locally if prompted. Check the numeric ID before use. Never screenshot or forward the code. QR replaces the phone code, not the app credentials. It cannot be used for bots or combined with `--phone` or `--no-login`.
+
+### Personal account by phone
+
+The phone flow uses PyroTGFork:
 
 1. `Client.connect()` determines whether the selected session is already authorized.
 2. `Client.send_code(phone_number)` requests a confirmation code and returns a `phone_code_hash`.
 3. `Client.sign_in(phone_number, phone_code_hash, phone_code)` authorizes the account.
 4. If `SessionPasswordNeeded` is raised, the user enters their password privately for `Client.check_password(password)`. No hint is printed.
 
-Use:
-
-```bash
-tgharness setup
-```
-
-for shared API configuration plus the first/default account, or:
-
-```bash
-tgharness account add work --login
-tgharness account login work
-```
-
-for additional account sessions.
+Choose `phone` at the sign-in prompt. For a registered alias, run `tgharness account login work` in your own terminal.
 
 The terminal wizard uses hidden input for API hash, confirmation code, and 2FA password. Do not move those values through agent conversation history, shell arguments, logs, or JSON output.
 
@@ -50,7 +56,7 @@ Session/data defaults to:
 ~/.local/share/tgharness/
 ```
 
-The config file is written with user-only permissions (`0600`). Treat every `.session` file as an authentication credential.
+The config file is written with user-only permissions (`0600`). Treat `.session` and `.bot-token` files as credentials. A Bot API alias has no MTProto session; `session_exists: false` alone is not a login failure.
 
 `account disable` does not revoke Telegram authorization. It only prevents tgharness from using the account and, when the daemon owns that Client, stops the live Client. `account remove --delete-session` is the explicit local session-deletion operation.
 

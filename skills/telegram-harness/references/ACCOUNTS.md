@@ -2,7 +2,26 @@
 
 Operator reference. Agents should use [account guidance](AUTH.md) instead of changing the registry. Use a separate account on a durable number you control for autonomous work; disposable numbers risk loss of access. Premium status or a separate account does not prevent Telegram restrictions.
 
-`tgharness` keeps a registry of named accounts. Each account name maps to its own PyroTGFork session filename, so the agent can select identities without handling session files directly.
+## Choose a sender
+
+Select the sender **before** choosing a transport. For an agent, use `tg_accounts` or local `account status NAME` to check the configured kind, protocol and expected ID. With permission check the live identity. A matching ID proves which account responded, not that it was the one the user intended. Ask when the sender is unclear.
+
+| Sender | Login | Use it for |
+|---|---|---|
+| User · MTProto | Telegram app credentials and [phone or QR](AUTH.md#personal-account-by-qr) | Personal chats, history and authorized Mini Apps |
+| Bot · MTProto (recommended for bots) | App credentials and a bot token | Events and broader client features, subject to Telegram bot limits |
+| Bot · HTTP Bot API | Bot token only | Identity, numeric chat checks and reviewed plain-text sends. No history, events, media, replies or topics |
+
+MTProto aliases use distinct PyroTGFork sessions. The HTTP route has no MTProto session. Both bot routes require `--expected-id` and support only text in the reviewed send flow. For an existing MTProto setup, register one or both routes from a private terminal, replacing the sample bot ID:
+
+```bash
+tgharness account add support --kind bot --protocol mtproto --expected-id 123456789 --login
+tgharness account add support-http --kind bot --protocol botapi --expected-id 123456789 --login
+```
+
+Grant each alias separately. An agent may use both for independent operations on the same verified bot. Never switch aliases after a denial, failure or uncertain send. Check the receipt on the original route. Review sender, protocol and destination before approving.
+
+For a proxy, append `--proxy-endpoint http://127.0.0.1:8080` to `account add`. Use a host and port without credentials. Both routes support HTTP CONNECT; only MTProto also supports SOCKS4/5. This is not a custom Bot API URL.
 
 ## Register and authorize
 
@@ -73,7 +92,7 @@ tgharness account default work
 
 A disabled account cannot be made the default.
 
-## Identity and profile inspection
+## MTProto identity and profile inspection
 
 ```bash
 tgharness account info work
@@ -106,7 +125,7 @@ tgharness account photos work --limit 5 --download
 tgharness --accounts default,work account photos --limit 2 --download
 ```
 
-The JSON returns local file paths. Only inspect a returned path with permission, after checking the account and file. File IDs may not be portable across accounts. Photos are not downloaded by default. Each configured account must map to a distinct session file; duplicate mappings are rejected.
+The JSON returns local file paths. Only inspect a returned path with permission, after checking the account and file. File IDs may not be portable across accounts. Photos are not downloaded by default. Each MTProto account must map to a distinct session file; duplicate mappings are rejected.
 
 ## Remove an account
 
@@ -116,13 +135,13 @@ Registry only:
 tgharness account remove work
 ```
 
-Registry plus local PyroTGFork session files:
+Registry plus local credentials (MTProto session files or the HTTP route’s `.bot-token` file):
 
 ```bash
 tgharness account remove work --delete-session
 ```
 
-The latter is destructive to local authorization state. It does not delete the Telegram account itself.
+The latter is destructive to local authorization state. It neither deletes the Telegram account nor revokes a bot token.
 
 ## Multi-account JSON
 

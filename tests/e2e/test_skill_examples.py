@@ -49,6 +49,25 @@ class SkillExamples(OfflineCase):
                     headings = re.findall(r'^#+ (.+)$', dest.read_text(encoding='utf-8'), re.M)
                     self.assertIn(anchor, {re.sub(r'[^\w -]', '', h.lower()).replace(' ', '-') for h in headings}, target)
 
+    def test_operator_reference_examples_parse_without_login(self):
+        from tgharness.cli import build_parser
+        parser = build_parser()
+        seen = set()
+        for filename in ('AUTH.md', 'ACCOUNTS.md'):
+            text = (SKILL / 'references' / filename).read_text(encoding='utf-8')
+            for block in re.findall(r'^```bash\n(.*?)^```$', text, re.M | re.S):
+                for line in block.splitlines():
+                    if not line.startswith('tgharness '):
+                        continue
+                    with self.subTest(line=line):
+                        args = parser.parse_args(shlex.split(line)[1:])
+                        if getattr(args, 'qr', False):
+                            seen.add('qr')
+                        if getattr(args, 'kind', None) == 'bot':
+                            self.assertTrue(args.expected_id)
+                            seen.add(args.protocol)
+        self.assertEqual(seen, {'qr', 'mtproto', 'botapi'})
+
     def prepare(self):
         self.configure()
         self.start_server()

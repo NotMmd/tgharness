@@ -287,20 +287,21 @@ tgharness login --account NAME
 tgharness account login NAME
 ```
 
-`setup` writes shared Telegram API configuration and creates the initial account registry if needed. Confirmation codes and 2FA passwords are read without terminal echo. Noninteractive attempts and `--json` are rejected before any prompt or account registration.
+`setup` creates the initial registry. MTProto needs shared Telegram app credentials; the HTTP Bot API does not. See [private login](AUTH.md#private-terminal-only) for user-only `--qr` and bot setup. Confirmation codes and 2FA passwords are read without terminal echo. Noninteractive attempts and `--json` are rejected before any prompt or account registration.
 
 Do not pass API hashes, login codes, 2FA passwords, session strings, or session files through agent chat.
 
 ## Diagnostics
 
-Use `tgharness --json doctor` or `tgharness --json account status NAME` locally. A session file and a private socket are not evidence of a live login. With explicit permission, `tgharness --json account status NAME --check` verifies one identity. Compare the returned ID, not just the alias. Never use a batch selector for a status check.
+Use `doctor --storage` for a local size report. `doctor --check-updates` opts in to a GitHub release check, not an upgrade. Use `tgharness --json doctor` or `tgharness --json account status NAME` locally. A session file and a private socket are not evidence of a live login. With explicit permission, `tgharness --json account status NAME --check` verifies one identity. Compare the returned ID, not just the alias. Never use a batch selector for a status check.
 
 ## Account/session management
 
 ```bash
 tgharness account list
-tgharness account add NAME [--session SESSION] [--disabled] [--default] [--login]
-tgharness account login [NAME]
+tgharness account add NAME [--session SESSION] [--disabled] [--default] [--login] [--qr]
+                           [--kind user|bot] [--protocol mtproto|botapi] [--expected-id ID] [--proxy-endpoint URL]
+tgharness account login [NAME] [--qr]
 tgharness account enable NAME
 tgharness account disable NAME
 tgharness account default NAME
@@ -309,7 +310,7 @@ tgharness account info [NAME] [--photos N] [--download-photos]
 tgharness account photos [NAME] [--limit N] [--download]
 ```
 
-`account remove` keeps the session file by default. `--delete-session` explicitly deletes local session/journal files.
+See [sender selection](ACCOUNTS.md#choose-a-sender) for required bot IDs and proxy support. `account remove` retains local credentials unless `--delete-session` is supplied. That flag deletes the local session or HTTP bot token, not the Telegram account.
 
 ## Rich text
 
@@ -321,7 +322,7 @@ For classic formatting read `entities` in `detail` (UTF-16 offsets). Native Rich
 tgharness serve
 ```
 
-Starts one Unix-domain IPC server and owns one live PyroTGFork Client per enabled authorized account. The socket is mode `0600`.
+Starts one Unix-domain IPC server. The daemon owns MTProto clients for enabled, authorized MTProto accounts and uses a separate HTTP adapter for Bot API aliases. The socket is mode `0600`.
 
 `--direct` opens a session only if the configured socket is absent. Do not open another client for a busy session. `--json` makes argument errors JSON on stdout, exit 2. `--view brief|detail` applies to history, inspect, context, dialogs, unread, mentions, pinned, search, search-global, topics, thread, replies and album. Place it before the command. `--compact` removes pretty JSON indentation. `--request-id` supplies an agent correlation ID echoed in `meta.request_id`.
 

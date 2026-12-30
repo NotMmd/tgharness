@@ -1,6 +1,6 @@
 interface:
   display_name: "Telegram Harness"
-  short_description: "Operate Telegram safely through PyroTGFork"
+  short_description: "Manage Telegram users and bots through CLI or MCP"
   default_prompt: "Use $telegram-harness for the authorized Telegram task. Prefer scoped MCP, keep private links out of web search, and preview requested changes for human review."
 policy:
   allow_implicit_invocation: true

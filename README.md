@@ -131,7 +131,7 @@ To check GitHub for a stable release, run `tgharness doctor --check-updates`. Th
 
 Read the [migration and rollback guide](docs/migration.md) first. Coordinate stopping any active `tgharness serve` owner and MCP bridge before replacing their environment. **Use the method you installed with:**
 
-**Bootstrap installer** — update from `main` and refresh detected skill copies. `--upgrade` skips setup and preserves your configuration and sessions.
+**Bootstrap installer** — update from `main` and refresh detected skill copies. `--upgrade` skips setup and preserves your configuration and sessions. The installer prints a [backup path](docs/cli.md#back-up-and-restore-a-skill) for each skill it replaces. Custom files stay in that backup.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh | bash -s -- --upgrade

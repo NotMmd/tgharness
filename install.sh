@@ -8,6 +8,7 @@ UPGRADE=0
 
 usage() {
   printf '%s\n' "Usage: ./install.sh [--agent NAME]... [--no-setup] [--upgrade]"
+  printf '%s\n' "Agents: hermes-agent, codex, claude-code. Existing skill directories are backed up before replacement."
   printf '%s\n' "Examples:"
   printf '%s\n' "  ./install.sh"
   printf '%s\n' "  ./install.sh --agent hermes-agent"
@@ -18,7 +19,13 @@ usage() {
 add_agent() {
   local candidate="$1"
   local existing
-  for existing in "${AGENTS[@]}"; do
+  case "$candidate" in
+    hermes|hermes-agent) candidate=hermes-agent ;;
+    codex|agents) candidate=codex ;;
+    claude|claude-code) candidate=claude-code ;;
+    *) echo 'Use --agent hermes-agent, codex or claude-code. For other clients use their skill manager.' >&2; exit 2 ;;
+  esac
+  for existing in ${AGENTS[@]+"${AGENTS[@]}"}; do
     [[ "$existing" == "$candidate" ]] && return 0
   done
   AGENTS+=("$candidate")
@@ -89,34 +96,58 @@ skill_target() {
     claude-code|claude)
       printf '%s\n' "$HOME/.claude/skills/telegram-harness"
       ;;
-    *)
-      printf '%s\n' "$HOME/.agents/skills/telegram-harness"
-      ;;
+    *) return 2 ;;
   esac
 }
 
-fallback_skill_install() {
-  local agent="$1"
-  local target
-  target="$(skill_target "$agent")"
-  rm -rf "$target"
-  mkdir -p "$(dirname "$target")"
-  cp -R "$ROOT/skills/telegram-harness" "$target"
-  printf 'Installed telegram-harness skill for %s at %s\n' "$agent" "$target"
+check_skill_target() {
+  local target="$1" parent="${1%/*}"
+  local backups="${parent%/*}/tgharness-backups"
+  if [[ -L "$target" || -L "$parent" || -L "$backups" ||
+        ( -e "$target" && ! -d "$target" ) || ( -e "$backups" && ! -d "$backups" ) ]]; then
+    printf 'Refusing to replace a linked or non-directory skill path: %s. Use its original manager.\n' "$target" >&2
+    return 1
+  fi
 }
 
-install_skill() {
-  local agent="$1"
-  # Re-adding from the current checkout makes installation and upgrades
-  # deterministic even when the previous skill came from a local ZIP.
-  if command -v npx >/dev/null 2>&1; then
-    if npx -y skills add "$ROOT" --skill telegram-harness -g -a "$agent" -y --copy; then
-      return
+# Copy the bundled skill ourselves. An external manager could overwrite a
+# different destination before we have a chance to preserve it.
+install_skill() (
+  umask 077
+  target="$(skill_target "$1")"
+  parent="${target%/*}"
+  backups="${parent%/*}/tgharness-backups"
+  check_skill_target "$target"
+  mkdir -p "$parent" "$backups"
+  lock="$backups/.install-lock"
+  mkdir "$lock" || { printf 'Skill installation locked: %s\n' "$lock" >&2; exit 1; }
+  work=''
+  cleanup() {
+    if [[ -n "$work" ]]; then
+      if [[ -d "$work/previous" && ! -e "$target" && ! -L "$target" ]]; then
+        mv "$work/previous" "$target" || printf 'Restore the previous skill from %s/previous\n' "$work" >&2
+      fi
+      # Only remove our own staged copy, never the user's existing directory.
+      rm -rf "$work/new"
+      rmdir "$work" 2>/dev/null || :
     fi
-    printf 'npx skills could not install/update for %s; using direct copy fallback.\n' "$agent" >&2
+    rmdir "$lock"
+  }
+  trap cleanup EXIT
+  trap 'exit 1' HUP INT TERM
+  work="$(mktemp -d "$backups/telegram-harness.XXXXXXXX")"
+  cp -R "$ROOT/skills/telegram-harness" "$work/new"
+  test -s "$work/new/SKILL.md"
+  check_skill_target "$target"
+  if [[ -d "$target" ]]; then
+    mv "$target" "$work/previous"
   fi
-  fallback_skill_install "$agent"
-}
+  mv "$work/new" "$target"
+  if [[ -d "$work/previous" ]]; then
+    printf 'Previous skill saved at %s/previous\n' "$work"
+  fi
+  printf 'Installed telegram-harness skill for %s at %s\n' "$1" "$target"
+)
 
 # Existing copies count as an installation target during upgrades, even if the
 # corresponding agent executable is not currently on PATH.
@@ -145,6 +176,9 @@ if [[ ${#AGENTS[@]} -eq 0 || "$UPGRADE" -eq 1 ]]; then
   detect_agent_commands
 fi
 
+for agent in ${AGENTS[@]+"${AGENTS[@]}"}; do
+  check_skill_target "$(skill_target "$agent")"
+done
 install_cli
 
 resolve_tgharness() {
@@ -172,7 +206,7 @@ TGHARNESS_BIN="$(resolve_tgharness)" || {
   exit 1
 }
 
-for agent in "${AGENTS[@]}"; do
+for agent in ${AGENTS[@]+"${AGENTS[@]}"}; do
   install_skill "$agent"
 done
 

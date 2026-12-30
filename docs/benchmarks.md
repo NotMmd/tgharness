@@ -33,7 +33,7 @@ With the updated hints, `bench_discovery.py` measured 11,201 definition tokens v
 
 ## Release candidate rerun
 
-For the [v1.0.0 draft](releases/1.0.0.md), the installed `0.8.0rc1` package matched the runtime sources at `8781add`. The baseline was an export of `tgharness/` from the peeled public `v0.5.2` tag (`5da5c7c`). No private builds or accounts were used. Both ran on one Linux host with affinity limited to two CPUs, Python 3.12.13, PyroTGFork 2.2.24.1 and MCP SDK 2.4.1 available. This compares application code under common dependencies, not original lockfiles.
+In the earlier release candidate run, the installed `0.8.0rc1` package matched the runtime sources at `8781add`. The baseline was an export of `tgharness/` from the peeled public `v0.5.2` tag (`5da5c7c`). No private builds or accounts were used. Both ran on one Linux host with affinity limited to two CPUs, Python 3.12.13, PyroTGFork 2.2.24.1 and MCP SDK 2.4.1 available. This compares application code under common dependencies, not original lockfiles.
 
 Use the [isolated runner](#repeat) with `bench --legacy public=/path/to/v0.5.2-root` after the smoke test. The same [measurement boundaries](#method-and-results) apply: five untimed warmups per case, interleaved samples, admission enabled, serial calls, median and nearest-rank p95 in ms. CLI calls include process startup. The persistent bridge returns structured content only. There were 430 timed calls, no failed calls and no dropped samples. All rows passed the selected field checks, not a comparison of all possible metadata.
 

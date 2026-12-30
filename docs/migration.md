@@ -51,7 +51,7 @@ in the source archive. Review before copying it; the wheel does not update skill
 ./tg-env/bin/tgharness mcp --help
 ```
 
-See [token preparation](../README.md#optional-token-budget-for-history) and
+See [token preparation](cli.md#optional-token-budget-for-history) and
 [MCP configuration](mcp.md). Preparing the vocabularies is a separate download.
 
 ## Command compatibility

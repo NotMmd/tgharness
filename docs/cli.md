@@ -36,19 +36,7 @@ Use `tgharness --agent --compact examples history` to explore the CLI without a 
 
 ### First-time setup prompt
 
-Paste this into the agent when you want it to install and configure the harness for you:
-
-```text
-Install tgharness from https://github.com/NotMmd/tgharness and install its `telegram-harness` Agent Skill for yourself. You may use `curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh | bash -s -- --no-setup` to bootstrap the CLI. If you are Hermes Agent, install the skill for Hermes and verify it appears in `hermes skills list`. If you are Codex or another Agent Skills client, use the native/global skill location for that agent.
-
-This project uses PyroTGFork, not upstream Pyrogram. For Telegram library APIs, signatures, types, errors, and Raw MTProto, use only https://telegramplayground.github.io/pyrogram/index.html.
-
-Install the tgharness CLI, verify `tgharness --version`, then help me configure it. Do not ask me to paste my Telegram API hash, login code, 2FA password, session string, or session file into chat. When secrets or Telegram authorization are needed, ask me to run `tgharness setup`, `tgharness account add NAME --login`, or `tgharness account login NAME` locally in an interactive terminal.
-
-After authorization, inspect configured accounts with `tgharness account list` and verify identities with `tgharness account info NAME`. Use `--account NAME` when an action must come from one specific account, `--accounts NAME1,NAME2` for selected accounts, and `--all-accounts` only when the action is intentionally meant for every enabled account.
-
-Use `tgharness methods` and `tgharness describe <method>` before unfamiliar Client calls. Prefer convenience commands for common work, `tgharness call` for any public PyroTGFork Client method, `tgharness raw` when Raw MTProto is needed, and `tgharness python` only when callbacks, handlers, streams, or live Python objects cannot be represented through JSON. For repeated commands, use `tgharness serve` so one process owns the enabled sessions.
-```
+Use the [installation prompt](../README.md#give-this-to-your-agent) for a trusted setup assistant. For a chat-only agent, use [scoped MCP](mcp.md) instead. Never use operator commands to work around a denied tool.
 
 ### Check for a release or inspect local storage
 
@@ -72,20 +60,7 @@ without shrinking the file. Do not delete a live session or the review ledger.
 
 ### Update prompt
 
-If tgharness is already installed, give the agent this instead:
-
-```text
-Update my existing tgharness installation to the latest version from https://github.com/NotMmd/tgharness. Read the repository README, AGENTS.md, and bundled `telegram-harness` skill before changing anything.
-
-Use the project's supported upgrade path, preferably:
-`curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh | bash -s -- --upgrade`
-
-This is an in-place upgrade. Preserve my existing tgharness configuration, account registry, Telegram `.session` files, downloads/data directories, and authorized logins. Do not delete, rename, recreate, or re-authorize an existing account unless the existing session is actually invalid and I explicitly approve it. Do not ask me to paste Telegram secrets or session contents into chat.
-
-Refresh the installed `telegram-harness` Agent Skill for your own runtime as part of the update. If a long-running `tgharness serve` process is active, restart it after the package is upgraded so it loads the new code.
-
-When finished, verify `tgharness --version`, run `tgharness account list`, confirm the expected accounts are still present/enabled, and verify that your installed skill is the current bundled version. Report what changed and any migration or compatibility issue you found.
-```
+Use the [upgrade prompt](../README.md#give-this-to-your-agent) after identifying the active installation. A release check is not permission to upgrade.
 
 ## Install
 
@@ -106,7 +81,7 @@ The installer prefers `uv tool`, then `pipx`, and falls back to an isolated user
 
 ### Upgrade an existing installation
 
-After a newer version is pushed to `main`, upgrade the CLI **and any already-installed tgharness Agent Skill copies** with:
+For bootstrap installations tracking `main`, update the CLI and detected skill copies with the command below. For a pinned release or a virtual environment, follow the [matching upgrade instructions](../README.md#upgrade) instead:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/NotMmd/tgharness/main/bootstrap.sh | bash -s -- --upgrade

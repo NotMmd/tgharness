@@ -33,6 +33,15 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
                        get_messages=AsyncMock(return_value=self.msg))
         self.args = {"chat_id": -42, "message_id": 7}
 
+    def use_reporter(self, callback):
+        token = reporter.set(callback)
+
+        async def restore():
+            # On Python 3.10 synchronous cleanups run outside the test task's context.
+            reporter.reset(token)
+
+        self.addAsyncCleanup(restore)
+
     async def download(self, stream):
         self.app.stream_media = stream
         return await media.media_operation(self.app, "download", self.args, "work")
@@ -80,7 +89,7 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
             yield b"end"
             yield b""
 
-        self.addCleanup(reporter.reset, reporter.set(report))
+        self.use_reporter(report)
         row, _ = await self.download(rest)
         self.assertEqual((row["cache"], row["transferred_bytes"]), ("resumed", CHUNK + 3))
         self.assertEqual(Path(row["path"]).read_bytes(), b"a" * CHUNK + b"b" * CHUNK + b"end")
@@ -103,7 +112,7 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
         async def cancel(delta):
             raise asyncio.CancelledError
 
-        self.addCleanup(reporter.reset, reporter.set(cancel))
+        self.use_reporter(cancel)
         with self.assertRaises(asyncio.CancelledError):
             await self.download(stream)
         self.assertTrue(closed)
@@ -122,7 +131,7 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
         self.msg.document.mime_type = "image/webp"
         self.msg.document.thumbs = [Obj(file_id="small", width=10, height=10, file_size=12)]
         report = AsyncMock()
-        self.addCleanup(reporter.reset, reporter.set(report))
+        self.use_reporter(report)
         args = dict(self.args, _inline=True)
         with patch.object(emoji, "documents", return_value={"123": (doc, Obj(alt="x"))}):
             info, _ = await emoji.download(self.app, "emoji", dict(args, emoji_id="123"), "work")
@@ -159,7 +168,7 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
 
         self.app.stream_media = stream
         report = AsyncMock()
-        self.addCleanup(reporter.reset, reporter.set(report))
+        self.use_reporter(report)
         with patch.object(media_cache, "digest", cancel_second_copy), self.assertRaises(asyncio.CancelledError):
             await media.media_operation(self.app, "download_album", self.args, "work")
         self.assertEqual([call.args for call in report.await_args_list], [(CHUNK,), (3,), (4,)])
@@ -203,7 +212,7 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
             yield b"too much"
 
         report = AsyncMock()
-        self.addCleanup(reporter.reset, reporter.set(report))
+        self.use_reporter(report)
         with self.assertRaises(HarnessError) as exc:
             await self.download(stream)
         self.assertEqual(exc.exception.code, "INCOMPLETE_DOWNLOAD")

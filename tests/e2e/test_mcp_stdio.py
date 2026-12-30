@@ -584,6 +584,8 @@ class Wire(OfflineCase):
 
     def test_suggested_receipt_respects_connection_scope(self):
         self.configure()
+        # Two preview/execute pairs must fit even without a refill between connections.
+        self.invoke("--account", "work", "limits-set", "--burst", "4")
         self.start_server()
         ref = dict(account="work", chat_id=CHAT)
         for enabled in (False, True):

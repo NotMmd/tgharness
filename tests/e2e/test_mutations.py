@@ -65,19 +65,27 @@ class MutationTests(OfflineCase):
             (self.home / "deleted").unlink()
         self.assertEqual(self.writes.read_text().splitlines(), ["self", "everyone", "channel"])
 
-    def test_uncertain_results(self):
+    def test_uncertain_results_delete(self):
+        self.check_uncertain_results(DELETE, ("zero-pts", "absent", "ignored"))
+
+    def test_uncertain_results_edit(self):
+        self.check_uncertain_results(EDIT, ("ignored", "timeout"))
+
+    def check_uncertain_results(self, args, flags):
+        # Each case needs a preview, execution and replay within the fixture's burst budget.
         self.start_server()
-        for args, flag in [(DELETE, "zero-pts"), (DELETE, "absent"), (DELETE, "ignored"), (EDIT, "ignored"), (EDIT, "timeout")]:
+        for count, flag in enumerate(flags, 1):
             with self.subTest(flag=flag, op=args[0]):
                 key = self.approved(args)
                 marker = self.home / flag
                 marker.touch()
                 out = self.invoke(*ACC, *args, "--execute", key, code=1)
+                self.assertIsNotNone(out["data"], out["error"])
                 self.assertEqual(out["data"]["status"], "outcome_unknown" if flag == "timeout" else "submitted_unverified")
                 self.invoke(*ACC, *args, "--execute", key, code=1)
+                self.assertEqual(len(self.writes.read_text().splitlines()), count)
                 marker.unlink()
                 (self.home / "deleted").unlink(missing_ok=True)
-        self.assertEqual(len(self.writes.read_text().splitlines()), 5)
 
     def test_refuse_unsafe(self):
         self.start_server()

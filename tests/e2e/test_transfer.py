@@ -73,10 +73,16 @@ class Transfers(OfflineCase):
             self.assertEqual(self.invoke("receipt", key)["data"]["status"], "invalidated")
         self.assertFalse(self.writes.exists())
 
-    def test_unverified(self):
+    def test_unverified_forward(self):
+        self.check_unverified(FORWARD, ("bad-header", "no-map"))
+
+    def test_unverified_copy(self):
+        self.check_unverified(COPY, ("bad-header", "swapped", "transfer-timeout"))
+
+    def check_unverified(self, action, flags):
+        # Each case needs a preview, execution and replay within the fixture's burst budget.
         self.start_server()
-        for action, flag in [(FORWARD, "bad-header"), (COPY, "bad-header"), (COPY, "swapped"),
-                             (FORWARD, "no-map"), (COPY, "transfer-timeout")]:
+        for count, flag in enumerate(flags, 1):
             (self.home / "photo").touch()
             key = self.preview(action)["plan_id"]
             self.approve(key)
@@ -85,11 +91,12 @@ class Transfers(OfflineCase):
             args = (*ACC, *action, "--execute", key)
             out = self.invoke(*args, code=1)
             expected = "outcome_unknown" if flag in ("no-map", "transfer-timeout") else "submitted_unverified"
+            self.assertIsNotNone(out["data"], out["error"])
             self.assertEqual(out["data"]["status"], expected)
             self.assertFalse(out["error"]["retryable"])
             marker.unlink()
             self.invoke(*args, code=1)
-        self.assertEqual(len(self.writes.read_text().splitlines()), 5)
+            self.assertEqual(len(self.writes.read_text().splitlines()), count)
 
     def test_private_access(self):
         self.start_server()

@@ -16,7 +16,7 @@ from .operations import OPERATIONS
 FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
-SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "mcp_read"}
+SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "account_permissions", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"watch", "wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
@@ -29,6 +29,7 @@ INBOX_PREFIX = "scoped.inbox.v1."
 BUNDLE_PREFIX = "scoped.bundle.v1."
 GUARD_PREFIX = "scoped.guard.v1."
 DELEGATE_PREFIX = "scoped.delegate.v1."
+ADMIN_PREFIX = "scoped.delegation.admin.v1."
 SENDER_PREFIX = "scoped.sender.v1."
 BOT_PREFIX = "scoped.botapi.v1."
 MINIAPP_PREFIX = "scoped.miniapp.v1."
@@ -96,6 +97,14 @@ def _account_binding(cfg, names):
              account.kind.encode(), str(account.expected_id).encode())
     if account.protocol == "botapi":
         parts += (b"botapi",)
+    return hashlib.sha256(b"\0".join(parts)).hexdigest()
+
+
+def _admin_binding(cfg, names):
+    if not isinstance(names, list) or len(names) != 1 or not isinstance(names[0], str):
+        raise _mapping_error()
+    route = _account_binding(cfg, names) if names[0] in cfg.accounts else "new"
+    parts = (os.fsencode(cfg.config_path.resolve()), os.fsencode(cfg.workdir), names[0].encode(), route.encode())
     return hashlib.sha256(b"\0".join(parts)).hexdigest()
 
 
@@ -263,7 +272,7 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (DELEGATE_PREFIX, MINIAPP_PREFIX, BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
+            for prefix in (ADMIN_PREFIX, DELEGATE_PREFIX, MINIAPP_PREFIX, BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
                            FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
                            SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
                            ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
@@ -284,6 +293,10 @@ class HarnessIPCServer:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
+            if command == "account_permissions":
+                if (not wire.startswith(ADMIN_PREFIX) or request.get("all_accounts") or
+                        request.get("account_binding") != _admin_binding(self.client.config, request.get("account_names"))):
+                    raise _mapping_error()
             if command == "agent_login" or (command == "agent_write" and "_automatic" in args):
                 if not wire.startswith(DELEGATE_PREFIX):
                     raise _mapping_error()
@@ -466,11 +479,15 @@ async def send_ipc_command(
             prefix = BOT_PREFIX
         if command == "agent_login" or (command == "agent_write" and "_automatic" in (args or {})):
             prefix, sender = DELEGATE_PREFIX, True
+        if command == "account_permissions":
+            prefix = ADMIN_PREFIX
         wire_name = prefix + command if command in SCOPED or command == "account_add" else command
         streaming = command == "watch" and on_event is not None
         request = {"request_id": request_id, "command": wire_name, "args": args or {},
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
-        if identity or sender or bot_route:
+        if command == "account_permissions":
+            request["account_binding"] = _admin_binding(config, account_names)
+        elif identity or sender or bot_route:
             request["account_binding"] = _account_binding(config, account_names)
         if streaming:
             request["stream"] = True
@@ -483,7 +500,7 @@ async def send_ipc_command(
             await asyncio.wait_for(writer.drain(), timeout)
             seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
-            if command == "agent_login":
+            if command in {"agent_login", "account_permissions"}:
                 extra = 120
             if command == "agent_write" and (args or {}).get("operation") == "miniapp_run":
                 extra = 35

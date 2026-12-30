@@ -570,6 +570,22 @@ class Wire(OfflineCase):
             self.assertEqual(result["error"]["code"], "ACCESS_DENIED")
         self.assertFalse((self.home / "writes").exists())
 
+    def test_full_access_generated_config(self):
+        self.configure()
+        self.start_server()
+        cmd = ("account", "permissions", "work")
+        data = self.invoke(*cmd, "--full")["data"]
+        server = data["mcpServers"]["tgharness-work"]
+        self.assertEqual(server["args"][0], "mcp")
+        self.open_mcp(*server["args"][1:])
+        ref = dict(account="work", chat_id=CHAT, text="hello")
+        self.assertFalse(self.tool("send", **dict(ref, account="home"))["ok"])
+        self.assertEqual(self.tool("send", **ref)["data"]["status"], "verified")
+        self.invoke(*cmd, "--off")
+        self.assertFalse(self.tool("send", **ref)["ok"])
+        self.assertFalse(self.tool("login", account="work")["ok"])
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
     def test_delegated_writes_and_login(self):
         self.configure()
         self.config.write_text(self.config.read_text().replace("session_name: office",

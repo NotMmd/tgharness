@@ -237,9 +237,31 @@ tgharness --json account status work --check
 
 The first two commands inspect local configuration and file metadata only. A socket owned by the current user does not prove the daemon is running. A session file does not prove authorization: *** stays `unknown`. Only `--check` calls `get_me` for the named account and returns `verified` with its Telegram ID and username. Compare the ID with the intended account; a label is not proof of identity. This is not permission to send messages. Missing sessions are not created by a check.
 
-Run setup and interactive login in a private terminal, without `--json`. Only [delegated login](#delegate-login) on an existing account can sign in without a terminal. The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
+Run setup and interactive login in a private terminal, without `--json`. For unattended setup and sign-in, see [account delegation](#delegate-an-account). The CLI no longer takes `--api-hash`; use the private setup prompt. Never send secrets to the agent. Account startup and runtime failures expose error codes rather than raw exceptions.
 
 ## Delegate an account
+
+A trusted process with local operator access can provision a named account in one call. Only use this when the owner requests unattended access for that alias. This is not a tool for an MCP client or a restricted `--agent` invocation.
+
+```bash
+tgharness account permissions work --full
+tgharness account permissions work
+tgharness account permissions work --off
+```
+
+`--full` checks the session, pins its numeric ID and enables both immediate writes and helper login. Supply `--expected-id 202` to require a particular identity. The response includes `data.mcpServers` for [all chats on this account](mcp.md#delegate-actions). It does not install an MCP client or start a daemon. Without flags, the command only shows configuration. `--off` disables both grants, not the Telegram session, read access, or other operator permissions. Stop the bridge or remove its grants to revoke reads too.
+
+For a new **local alias** for an existing Telegram identity, use one of these examples with the intended ID:
+
+```bash
+tgharness account permissions work --full --create --expected-id 202
+tgharness account permissions service --full --create --kind bot --expected-id 303
+tgharness account permissions httpbot --full --create --kind bot --protocol botapi --expected-id 404
+```
+
+MTProto requires configured API credentials. For a new sign-in, provide the [private helper](#delegate-login) and a pinned ID. The command checks identity before saving grants. A failed sign-in may still have initiated a Telegram challenge. Check the account before trying again.
+
+### Delegate writes and login separately
 
 To let an agent act without terminal approval, **the owner** can add these keys to an existing entry in `~/.config/tgharness/config.yaml`. Keep the existing session name, API settings and other accounts. Replace `202` with the verified numeric Telegram ID, not a phone number, username or chat ID.
 
@@ -253,7 +275,7 @@ telegram:
       agent_login: false
 ```
 
-Both switches default to `false` and work independently. Restart the matching daemon and MCP bridge after a change. Removing a grant blocks new delegated requests; it cannot undo a request already sent to Telegram. Keep the config outside the agent's write access. A process with unrestricted shell access as the owner is not confined by CLI flags.
+Both switches default to `false` and work independently. After manual file edits, restart the matching daemon and MCP bridge. The permissions command updates the connected daemon directly; reconnect MCP with the desired grants. Removing a grant blocks new delegated requests; it cannot undo a request already sent to Telegram. Keep the config outside the agent's write access. A process with unrestricted shell access as the owner is not confined by CLI flags.
 
 ```bash
 # Check for write_mode: auto on this account without contacting Telegram.

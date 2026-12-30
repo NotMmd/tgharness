@@ -15,6 +15,24 @@ class BotAPI(OfflineCase):
         self.trace = self.home / 'http_calls'
         (self.home / 'fake-http').touch()
 
+    def test_full_access_bot_api(self):
+        self.token.unlink()
+        self.config.write_text("{}")
+        helper = self.home / 'login-helper'
+        helper.write_text('#!/bin/sh\n[ "$2" = bot_token ] && printf 202:synthetic\n')
+        helper.chmod(0o700)
+        cmd = ('account', 'permissions', 'service', '--full', '--create', '--kind', 'bot',
+               '--protocol', 'botapi', '--expected-id', '202')
+        (self.home / 'wrong-id').touch()
+        self.invoke(*cmd, code=1)
+        self.assertFalse(self.token.exists())
+        self.assertEqual(self.config.read_text(), '{}')
+        (self.home / 'wrong-id').unlink()
+        result = self.invoke(*cmd)
+        self.assertNotIn('synthetic', str(result))
+        self.assertEqual(result['data']['protocol'], 'botapi')
+        self.assertEqual(self.invoke(*self.send)['data']['status'], 'accepted')
+
     def test_delegated_bot_api(self):
         self.token.unlink()
         self.config.write_text(self.config.read_text().replace('expected_id: 202',

@@ -374,6 +374,14 @@ async def dispatch_request(
                 meta={"operation": command, "count": len(pool.config.account_names())},
             )
 
+        if command == "account_permissions":
+            from .delegation import configure
+            if all_accounts or not account_names or len(account_names) != 1 or "_skip_local_limit" in args:
+                raise policy.invalid()
+            name = account_names[0]
+            data = await configure(pool, name, **args)
+            return envelope(data, request_id=rid, meta={"operation": command, "account": name})
+
         if command == "account_add":
             account_cfg = pool.config.add_account(
                 args["name"],

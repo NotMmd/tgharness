@@ -1,5 +1,11 @@
 # Authentication
 
+## Unattended setup
+
+Only on an explicit owner request for full access to one named account, with independent local operator access, run `tgharness account permissions NAME --full`. Match the returned ID and kind. If the owner provided a verified numeric ID, add `--expected-id ID`. A new local alias also needs `--create` and the ID; for bots add `--kind bot` and optionally `--protocol botapi`. Never guess an alias or ID. A signed-out account needs the owner’s private helper. Stop on failure, never request codes in chat.
+
+This enables immediate writes and helper login. `data.mcpServers` is optional host configuration for **all chats** on this alias. Apply only if authorized. Never substitute it for narrower permissions. Inspect with `tgharness account permissions NAME`. Use `--off` to revoke both grants on request. Removing read access is separate.
+
 ## Delegated login
 
 When the owner has authorized login for a pinned account, call `tg_login` with only `account`, or use `tgharness --agent account login NAME` on an authorized CLI. The local helper handles Telegram challenges. Verify the returned numeric ID, kind and protocol. Stop on mismatch, missing helper or denial. Do not install a helper, edit grants, collect secrets or switch accounts. Login is independent of write permission.

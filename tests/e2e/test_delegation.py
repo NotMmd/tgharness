@@ -10,6 +10,101 @@ class Delegation(OfflineCase):
         self.config.write_text(self.config.read_text().replace(
             "session_name: office", f"session_name: office, expected_id: {uid}, {flags}"))
 
+    admin = ("account", "permissions", "work")
+
+    def test_full_access_direct(self):
+        self.configure()
+        before = self.config.read_bytes()
+        self.assertFalse(self.invoke(*self.admin)["data"]["agent_writes"])
+        self.invoke("--agent", *self.admin, "--full", code=1)
+        self.invoke(*self.admin, "--full", "--expected-id", "999", code=1)
+        self.invoke(*self.admin, "--full", "--create", "--expected-id", "202", code=1)
+        self.assertEqual(before, self.config.read_bytes())
+        data = self.invoke(*self.admin, "--full")["data"]
+        self.assertEqual(data["expected_id"], 202)
+        self.assertTrue(data["agent_writes"] and data["agent_login"])
+        self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(self.invoke("account", "permissions", "home")["data"]["agent_login"])
+        self.assertEqual(self.invoke(*self.send)["data"]["status"], "verified")
+        self.assertFalse(self.invoke(*self.admin, "--off")["data"]["agent_login"])
+        self.invoke(*self.send, code=1)
+        self.assertEqual(len((self.home / "writes").read_text().splitlines()), 1)
+
+    def test_full_access_login_needs_pin_and_helper(self):
+        self.configure()
+        (self.home / "delegated-login").touch()
+        before = self.config.read_bytes()
+        self.start_server(work_error="AUTH_REQUIRED")
+        cmd = (*self.admin, "--full", "--expected-id", "202")
+        self.assertEqual(self.invoke(*cmd, code=1)["error"]["code"], "LOGIN_HELPER_REQUIRED")
+        helper = self.home / "login-helper"
+        helper.write_text('#!/bin/sh\nprintf "PRIVATE_%s" "$2"\n')
+        helper.chmod(0o700)
+        self.invoke(*self.admin, "--full", code=1)
+        self.assertEqual(before, self.config.read_bytes())
+        self.assertFalse((self.home / "signed-in").exists())
+
+    def test_full_access_first_login(self):
+        self.configure()
+        (self.home / "delegated-login").touch()
+        helper = self.home / "login-helper"
+        helper.write_text('#!/bin/sh\nprintf "PRIVATE_%s" "$2"\n')
+        helper.chmod(0o700)
+        self.start_server(work_error="AUTH_REQUIRED")
+        result = self.invoke(*self.admin, "--full", "--expected-id", "202")
+        self.assertNotIn("PRIVATE", str(result))
+        self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertTrue((self.home / "signed-in").exists())
+        self.assertEqual(self.invoke(*self.send)["data"]["sender_id"], "202")
+
+    def test_full_access_stale_config_does_not_overwrite(self):
+        self.configure()
+        self.start_server()
+        self.config.write_text(self.config.read_text().replace("office", "other"))
+        before = self.config.read_bytes()
+        self.invoke(*self.admin, "--full", code=1)
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_full_access_stale_grant_type_is_not_restored(self):
+        self.enable()
+        self.start_server()
+        self.config.write_text(self.config.read_text().replace("agent_writes: true", "agent_writes: 1"))
+        before = self.config.read_bytes()
+        res = self.invoke("account", "permissions", "home", "--full", code=1)
+        self.assertEqual(res["error"]["code"], "CONFIG_CHANGED")
+        self.assertEqual(self.config.read_bytes(), before)
+
+    def test_full_access_owner_change_during_login(self):
+        self.configure()
+        (self.home / "delegated-login").touch()
+        helper = self.home / "login-helper"
+        helper.write_text('#!/bin/sh\nprintf "owner_change: true\\n" >> test.yaml\nprintf "PRIVATE_%s" "$2"\n')
+        helper.chmod(0o700)
+        result = self.invoke(*self.admin, "--full", "--expected-id", "202", code=1)
+        self.assertEqual(result["error"]["code"], "CONFIG_CHANGED")
+        self.assertNotIn("agent_writes", self.config.read_text())
+        self.assertFalse((self.home / "signed-in").exists())
+
+    def test_full_access_rejects_ambiguous_or_conflicting_selection(self):
+        self.enable("agent_login: false")
+        before = self.config.read_bytes()
+        self.invoke("--account", "home", *self.admin, "--full", code=1)
+        self.invoke("--no-rate-limit", *self.admin, "--full", code=1)
+        self.invoke(*self.admin, "--full", "--expected-id", "101", code=1)
+        self.invoke(*self.admin, "--full", "--kind", "bot", code=1)
+        self.invoke("account", "permissions", "office", "--full", "--create", "--expected-id", "202", code=1)
+        self.assertEqual(before, self.config.read_bytes())
+
+    def test_full_access_create_ipc(self):
+        self.configure()
+        self.start_server()
+        cmd = ("account", "permissions", "extra", "--full")
+        self.invoke(*cmd, "--create", code=1)
+        res = self.invoke(*cmd, "--create", "--kind", "user", "--expected-id", "101")
+        self.assertEqual(res["data"]["account"], "extra")
+        self.assertTrue(self.invoke(*cmd)["data"]["agent_writes"])
+        self.assertEqual(self.invoke("--agent", "--account", "extra", "me")["data"]["id"], 101)
+
     def test_delegated_send(self):
         self.enable()
         self.assertEqual(self.invoke("--direct", *self.send)["data"]["status"], "verified")

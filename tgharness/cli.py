@@ -288,6 +288,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     account = sub.add_parser("account", aliases=["accounts"], help="add, inspect, enable, disable, and manage account sessions")
     account_sub = account.add_subparsers(dest="account_command", required=True)
+    permissions = account_sub.add_parser("permissions", allow_abbrev=False,
+        help="inspect or set unattended access for one account",
+        description="Trusted local setup. No flags: inspect access. --full grants immediate writes and helper login.")
+    permissions.add_argument("name", help="exact account alias")
+    mode = permissions.add_mutually_exclusive_group()
+    mode.add_argument("--full", dest="access", action="store_const", const="full",
+                      help="verify sender, enable automation and return all-chat MCP settings")
+    mode.add_argument("--off", dest="access", action="store_const", const="off",
+                      help="revoke automated writes and helper login without signing out")
+    permissions.add_argument("--expected-id", type=int, help="Telegram sender ID; required for new or unpinned first login")
+    permissions.add_argument("--create", action="store_true", help="register a new local alias with --full")
+    permissions.add_argument("--kind", choices=("user", "bot"), help="new account type (default: user)")
+    permissions.add_argument("--protocol", choices=("mtproto", "botapi"), help="new account protocol (default: mtproto)")
     status = account_sub.add_parser("status", help="inspect one account locally")
     status.add_argument("name")
     status.add_argument("--check", action="store_true", help="connect to verify this account identity")
@@ -688,7 +701,7 @@ async def _dispatch_with_transport(
     response = None
     if namespace.no_rate_limit:
         args = dict(args, _skip_local_limit=True)
-    if (command in {"agent_write", "wait", "watch"} or namespace.agent or args.get("with_version")) and socket_info(config.ipc_socket)["state"] == "unsafe":
+    if (command in {"agent_write", "account_permissions", "wait", "watch"} or namespace.agent or args.get("with_version")) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
@@ -990,6 +1003,16 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             meta["count"] = len(data)
         print(dumps(envelope(data, request_id=namespace.request_id, meta=meta), pretty=not namespace.compact))
         return 0
+    if getattr(namespace, "account_command", None) == "permissions":
+        if namespace.agent or namespace.no_rate_limit or any(_selected_accounts(namespace)):
+            raise HarnessError("INVALID_ARGUMENT", "Account permissions require the local operator CLI.",
+                               "Use one explicit alias without global account or agent options.")
+        args = dict(mode=namespace.access or "status", create=namespace.create, kind=namespace.kind,
+                    protocol=namespace.protocol, expected_id=namespace.expected_id)
+        result = await _dispatch_with_transport("account_permissions", args, namespace=namespace,
+                                                account_names=[namespace.name])
+        print(dumps(result, pretty=not namespace.compact and config.pretty_json))
+        return 0 if result["ok"] else 1
     if namespace.command == "doctor" or getattr(namespace, "account_command", None) == "status":
         return await _diagnostics(namespace)
     interactive = (namespace.command in {"setup", "login"} or getattr(namespace, "account_command", None) == "login"

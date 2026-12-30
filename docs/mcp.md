@@ -26,6 +26,8 @@ By default MCP writes and login are off. Reviewed actions keep approval in the o
 
 ## Delegate actions
 
+For account-wide access, a trusted local operator can run `tgharness account permissions work --full` and merge `data.mcpServers` into the host configuration. Use the matching executable and config, and run one `tgharness serve` daemon. The generated entry enables automatic writes, login, all chats including Saved Messages, drafts, topic and folder management, checkpoints, downloads up to 64 MiB and Mini App link inspection. It does not grant external app launches, wallet access, pack access or live events. No MCP tool can grant itself these permissions.
+
 First [enable the chosen permissions](cli.md#delegate-an-account) on a pinned account. The following host setup allows immediate text sends to one chat and, independently, login to that account:
 
 ```bash

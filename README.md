@@ -88,13 +88,15 @@ Use `--view detail` when a short result omits evidence you need. For ongoing con
 
 ## Let an agent act without a terminal
 
-The account owner can [enable direct actions](docs/cli.md#delegate-an-account) for a specific Telegram ID. With `agent_writes: true`, a trusted CLI agent can send a reply in one call. No preview or approval command is required. For MCP, the host must also [enable `--writes auto`](docs/mcp.md#delegate-actions) and grant the chat.
+A trusted agent with operator shell access can set up one account when you ask it to. For an existing session, it can run `tgharness account permissions work --full` once. This verifies the sender, enables immediate actions and helper login, and returns MCP settings for **all chats on that account**. Use `--off` to revoke automation without signing out.
+
+For narrower access, [delegate writes or login separately](docs/cli.md#delegate-an-account) and [limit MCP to specific chats](docs/mcp.md#delegate-actions). Once enabled, a reply takes one call:
 
 ```bash
 tgharness --agent --account work send -1001234567890 "On my way" --reply-to 42
 ```
 
-**This sends immediately on a delegated account.** Replace the example IDs with your own. Add `--dry-run` to preview instead. Login is a separate opt-in: `agent_login: true` lets an agent start authorization using a [private helper](docs/cli.md#delegate-login), without passing credentials through the model.
+**This sends immediately on a delegated account.** Replace the example IDs with your own. Add `--dry-run` to preview instead. First login still needs Telegram’s authentication factors through a [private helper](docs/cli.md#delegate-login). Never send them to the model.
 
 ## Review a reply
 

@@ -257,10 +257,9 @@ def _verified_identity(user: Any) -> str:
     return f"{identity} · {user_id}"
 
 
-async def _login_value(cfg, route, field):
+async def _login_value(cfg, route, field, check):
     """Run only the owner's fixed helper. Neither caller nor model supplies secrets."""
-    from .policy import require_delegation
-    require_delegation(cfg, route.name, login=True)
+    check()
     folder = cfg.config_path.resolve().parent
     helper = folder / "login-helper"
     try:
@@ -279,7 +278,7 @@ async def _login_value(cfg, route, field):
             value = raw.decode().removesuffix("\n").removesuffix("\r")
             if not value or any(c in value for c in "\r\n\0"):
                 raise ValueError
-            require_delegation(cfg, route.name, login=True)
+            check()
             return value
         finally:
             if proc.returncode is None:
@@ -296,6 +295,11 @@ async def _login_value(cfg, route, field):
 
 async def login_delegated(cfg, route):
     from .policy import require_delegation
+    return await authorize_account(cfg, route, lambda: require_delegation(cfg, route.name, login=True))
+
+
+async def authorize_account(cfg, route, check):
+    """Shared noninteractive flow. Recheck authority at every private helper boundary."""
     if route.protocol == "botapi":
         from .bot_api import BotAPI, store, load
         try:
@@ -303,9 +307,9 @@ async def login_delegated(cfg, route):
         except HarnessError as exc:
             if exc.code != "AUTH_REQUIRED":
                 raise
-            token = await _login_value(cfg, route, "bot_token")
+            token = await _login_value(cfg, route, "bot_token", check)
             user = await BotAPI(route, token).get_me()
-            require_delegation(cfg, route.name, login=True)
+            check()
             store(route, token)
             return user
         return await BotAPI(route, token).get_me()
@@ -317,16 +321,16 @@ async def login_delegated(cfg, route):
             return await app.get_me()
         if route.kind == "bot":
             from .config import bot_id
-            token = route.bot_token or await _login_value(cfg, route, "bot_token")
+            token = route.bot_token or await _login_value(cfg, route, "bot_token", check)
             route.verify_sender(bot_id(token), True)
             return await app.sign_in_bot(token)
-        phone = await _login_value(cfg, route, "phone")
+        phone = await _login_value(cfg, route, "phone", check)
         sent = await app.send_code(phone)
-        code = await _login_value(cfg, route, "code")
+        code = await _login_value(cfg, route, "code", check)
         try:
             return await app.sign_in(phone, sent.phone_code_hash, code)
         except SessionPasswordNeeded:
-            return await app.check_password(await _login_value(cfg, route, "password"))
+            return await app.check_password(await _login_value(cfg, route, "password", check))
     finally:
         await app.disconnect()
 

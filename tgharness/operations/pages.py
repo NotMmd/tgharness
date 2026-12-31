@@ -18,7 +18,12 @@ def bounds(args):
     return limit
 
 
-def _token(scope, keys, position):
+def _token(scope, keys, position, positions=None):
+    if positions is not None:
+        # Single-chat server search can recheck one overlapping boundary row.
+        index = positions[position - 1]
+        data = json.dumps([scope, index, keys[position - 1]], sort_keys=True).encode()
+        return f"s1.{index}.{hashlib.sha256(data).hexdigest()[:24]}"
     # Re-check the prefix when a live list gets reordered between reads.
     data = json.dumps([scope, keys[:position]], sort_keys=True).encode()
     return f"p1.{position}.{hashlib.sha256(data).hexdigest()[:24]}"
@@ -29,12 +34,12 @@ def page_scope(command, args, account):
     return [command, account, {k: v for k, v in args.items() if k not in ignored}]
 
 
-def page(command, args, account, items, render, *, partial=False):
+def page(command, args, account, items, render, *, partial=False, positions=None):
     limit = bounds(args)
     keys = list(items)
     scope = page_scope(command, args, account)
-    start = position(args)
-    if start and (start >= len(keys) or args["cursor"] != _token(scope, keys, start)):
+    start = position(args) if positions is None else int(args.get("cursor") is not None)
+    if start and (start >= len(keys) or args["cursor"] != _token(scope, keys, start, positions)):
         raise invalid_cursor()
     data, size, cut = [], 2, False
     for key in keys[start:start + limit]:
@@ -50,11 +55,10 @@ def page(command, args, account, items, render, *, partial=False):
     more = end < len(keys)
     meta = dict(collected=len(data), collect_limit=limit, truncated=cut, partial=partial,
                 has_more=True if more else (None if partial else False),
-                next_cursor=_token(scope, keys, end) if more else None)
+                next_cursor=_token(scope, keys, end, positions) if more else None)
     if args.get("max_tokens") is not None:
         # Private continuation state consumed by budget.fit before serialization.
-        # Include prior pages: p1 fingerprints the entire ordered prefix.
-        meta["_page_resume"] = (account, keys[:end])
+        meta["_page_resume"] = (account, keys[:end], positions)
     if partial:
         meta["warning"] = "Incomplete source or scan cap reached. Do not claim completeness."
     return data, meta
@@ -65,11 +69,12 @@ def invalid_cursor():
                         "Restart without --cursor using the original account and filters.")
 
 
-def position(args, ceiling=4000):
+def position(args, ceiling=4000, *, kind="p1"):
     cursor = args.get("cursor")
     if cursor is None:
         return 0
-    match = re.fullmatch(r"p1\.([1-9][0-9]{0,3})\.[a-f0-9]{24}", cursor) if isinstance(cursor, str) else None
+    pattern = kind + r"\.([1-9][0-9]{0,3})\.[a-f0-9]{24}"
+    match = re.fullmatch(pattern, cursor) if isinstance(cursor, str) else None
     if not match or int(match[1]) >= ceiling:
         raise invalid_cursor()
     return int(match[1])
@@ -81,7 +86,18 @@ def window(args):
     return min(1000, bounds(args) + start + 1)
 
 
-def message_page(command, args, account, items, *, partial=False, legacy=False, matches=None, owner=None):
+def search_window(command, args):
+    cursor = args.get("cursor")
+    if (command == "search_global" or args.get("local")
+            or (isinstance(cursor, str) and cursor.startswith("p1."))):
+        return None, window(args)
+    start = position(args, 1000, kind="s1")
+    offset = max(0, start - 1)
+    return offset, min(1000, start + bounds(args) + 1) - offset
+
+
+def message_page(command, args, account, items, *, partial=False, legacy=False, matches=None, owner=None,
+                 positions=None):
     fields = fields_for(args.get("view", "brief"), None)
 
     def render(msg):
@@ -96,7 +112,7 @@ def message_page(command, args, account, items, *, partial=False, legacy=False, 
 
     if owner is not None:
         account = (account, owner)
-    data, meta = page(command, args, account, items, render, partial=partial)
+    data, meta = page(command, args, account, items, render, partial=partial, positions=positions)
     if not legacy:
         chats, senders = {}, {}
         for row in data:

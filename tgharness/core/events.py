@@ -97,7 +97,8 @@ class Subscription:
         self.overflow = False
 
     def matches(self, kind, chat_id, private):
-        return (kind in self.kinds and (self.chat_id is None or self.chat_id == chat_id)
+        return (self.remaining != 0 and kind in self.kinds
+                and (self.chat_id is None or self.chat_id == chat_id)
                 and (not self.args.get("private") or private))
 
     def push(self, data):
@@ -245,6 +246,8 @@ class EventHub:
         if details is None:
             return
         for mid in ids:
+            if all(sub.remaining == 0 for sub in targets):
+                break
             if type(mid) is not int or not 0 < mid < 2**31:
                 continue
             data = {"event_id": secrets.token_hex(12), "status": "reaction" if kind == "reactions" else "delete",

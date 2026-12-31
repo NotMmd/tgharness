@@ -257,9 +257,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
         result = error_envelope(exc, request_id=request_id, operation=command)
         if result["error"]["code"] == "PAGE_OVER_BUDGET" and isinstance(exc, limits.PageOverBudget):
             from .discovery import page_patch
-            op, fields = (args["op"], args["inputs"]) if command == "mcp_read" else (command, args)
+            op, fields = limits.read_inputs(args) if command == "mcp_read" else (command, args)
             correction = limits.page_correction(op, fields, exc.cap)
-            result["error"]["suggested_action"] = page_patch(op, fields, correction)
+            public = args["inputs"] if command == "mcp_read" else fields
+            result["error"]["suggested_action"] = page_patch(op, public, correction)
     error = result.get("error") or {}
     if command == "watch" and error.get("code") == "EVENT_GAP":
         result["meta"]["partial"] = True

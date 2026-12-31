@@ -34,6 +34,7 @@ def get_client(
         "workdir": str(account_cfg.workdir),
         "in_memory": account_cfg.in_memory,
         "no_updates": account_cfg.no_updates,
+        "fetch_replies": 0,  # Keep reply IDs; only explicit context reads need parent bodies.
         "sleep_threshold": account_cfg.sleep_threshold,
     }
     if account_cfg.bot_token:

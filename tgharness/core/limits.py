@@ -226,6 +226,13 @@ def review_reads(args):
     return 2 + extra + sum(args.get(k) is not None for k in ("topic", "reply_to_message_id", "execute"))
 
 
+def read_inputs(request):
+    op, fields = request["op"], request["inputs"]
+    if op == "dialogs" and "*" not in request.get("allowed", ()):
+        fields = dict(fields, _allowed=request.get("allowed", ()))
+    return op, fields
+
+
 def cost(command, args, *, media_cache=False):
     if command == "agent_write" and reviewed_native(args):
         if args.get("execute") is None:
@@ -233,7 +240,7 @@ def cost(command, args, *, media_cache=False):
         if args["operation"] == "send_album" and isinstance(args.get("items"), list):
             return max(1, min(10, len(args["items"])))
     if command == "mcp_read":
-        command, args = args["op"], args["inputs"]
+        command, args = read_inputs(args)
     link = args.get("link") or args.get("ref")
     comment = isinstance(link, str) and "?comment=" in link
     if media_cache and command in {"download", "download_album"}:
@@ -249,6 +256,9 @@ def cost(command, args, *, media_cache=False):
     if command == "resolve":
         return 4 if comment else 2
     if command in {"emoji_pack", "emoji_note", "emoji_save", "emoji_art"}:
+        if command in ("emoji_pack", "emoji_art"):
+            from ..operations.gallery import page_limit
+            page_limit(command, args)
         # Identity + fresh set metadata, then at most six original/thumbnail streams.
         if command == "emoji_art":
             return 3 if args.get("emoji_id") else 8
@@ -291,6 +301,8 @@ def cost(command, args, *, media_cache=False):
         return 4 if command == "context" else 5
 
     if command == "inbox":
+        from ..operations.pages import position
+        position(args, 100)
         # Reserve the ceiling before the first RPC; never fan out on a separate lease.
         budget = args.get("rpc_limit", 5)
         return budget if type(budget) is int and 2 <= budget <= 8 else 1
@@ -300,14 +312,15 @@ def cost(command, args, *, media_cache=False):
             return 3  # reserve one extra batched lookup, never one per message
         return 2 if args.get("since_last") or args.get("cursor") else 1
     if command in ("dialogs", "unread"):
-        scan = args.get("scan_limit") or 200
-        return min(20, max(1, (scan + 99) // 100)) * (2 if args.get("folder") == "all" else 1)
+        from ..operations.dialogs import scan_window
+        folder, cap, need = scan_window(command, args)
+        return math.ceil(min(cap, need) / 100) * (2 if folder == "all" else 1)
     if command == "history":
         return max(1, min(10, ((args.get("limit") or 20) + 99) // 100)) + int(bool(args.get("with_version")))
     if command in SEARCH_OPS:
-        from ..operations.pages import window
-        # Replaying a prefix for cursor validation can require multiple pages per folder.
-        chunks = 1 if args.get("local") else math.ceil(window(args) / 100)
+        from ..operations.pages import search_window
+        _, count = search_window(command, args)
+        chunks = 1 if args.get("local") else math.ceil(count / 100)
         base = 3 if command == "search_global" else 1
         folders = 2 if command == "search_global" and args.get("scope") == "all" else 1
         return base + (chunks - 1) * folders + int(bool(args.get("refs")))

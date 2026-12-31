@@ -969,7 +969,7 @@ class OfflineClient:
             user.is_premium = True
         return user
 
-    async def search_messages(self, chat_id, *, query, limit, filter, from_user=None,
+    async def search_messages(self, chat_id, *, query, limit, filter, from_user=None, offset=0,
                               message_thread_id=None, min_date=None, max_date=None):
         from pyrogram.enums import MessagesFilter
         if chat_id == "me":
@@ -985,9 +985,11 @@ class OfflineClient:
                 if filter == MessagesFilter.DOCUMENT and not item.document:
                     continue
                 if query.casefold() in (item.text or item.caption or "").casefold():
-                    yield item
                     found += 1
-                    if found >= limit:
+                    if found <= offset:
+                        continue
+                    yield item
+                    if found >= offset + limit:
                         return
             return
         if Path("filtered-search").exists():
@@ -1000,7 +1002,7 @@ class OfflineClient:
         if query == "denied":
             raise type("ChannelPrivate", (Exception,), {})("private")
         ids = {MessagesFilter.PINNED: [44], MessagesFilter.MENTION: [45]}.get(filter, [42, 41, 39])
-        for mid in ids[:limit]:
+        for mid in ids[offset:offset + limit]:
             yield rich_message(mid)
 
     async def search_global(self, query, *, filter, limit, chat_list):
@@ -1237,6 +1239,22 @@ class OfflineClient:
                               raw.functions.messages.EditMessage, raw.functions.messages.DeleteMessages,
                               raw.functions.channels.DeleteMessages)):
             return mutation_rpc(query)
+        if isinstance(query, raw.functions.messages.GetForumTopics):
+            from io import BytesIO
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            peer = r.PeerChannel(channel_id=1234567890)
+            author = r.PeerUser(user_id=202)
+            topic = r.ForumTopic(id=7, date=1, peer=peer, title="پروژه", icon_color=0, top_message=44,
+                                 read_inbox_max_id=0, read_outbox_max_id=0, unread_count=2, unread_mentions_count=0,
+                                 unread_reactions_count=0, unread_poll_votes_count=0, from_id=author,
+                                 notify_settings=r.PeerNotifySettings())
+            rows = [topic] if not query.q or query.q in topic.title else []
+            chat = r.Channel(id=peer.channel_id, title="Group", megagroup=True, forum=True, photo=r.ChatPhotoEmpty(), date=1)
+            msg = r.Message(id=44, peer_id=peer, date=100, from_id=author, message="example")
+            page = r.messages.ForumTopics(count=len(rows), topics=rows, messages=[msg], users=[r.User(id=202)],
+                                          chats=[chat], pts=1)
+            return TLObject.read(BytesIO(page.write()))
         if isinstance(query, raw.functions.messages.GetStickerSet):
             return pack_rpc(query)
         if isinstance(query, (raw.functions.messages.SendReaction, raw.functions.messages.GetCustomEmojiDocuments)):
@@ -1559,10 +1577,6 @@ class OfflineClient:
         if message_thread_ids == 7:
             from pyrogram.types import ForumTopic
             return ForumTopic(message_thread_id=7, name="پروژه", icon_color=0, unread_count=2, last_message=rich_message(44))
-
-    async def get_forum_topics(self, chat_id, query, limit):
-        if query in ("", "پروژه"):
-            yield await self.get_forum_topic(chat_id, 7)
 
     async def get_discussion_message(self, chat_id, message_id):
         if message_id == 67:

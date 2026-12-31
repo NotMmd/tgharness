@@ -23,17 +23,29 @@ def note_state(note, version):
     return "current" if note["pack_version"] == version else "stale"
 
 
-def select(docs, notes, args, limit, version=None):
-    from ..core.emoji_library import matches
+def page_limit(command, args):
+    cap = 6 if command == "emoji_art" else 48
+    limit = args.get("limit", min(24, cap))
+    if type(limit) is not int or not 1 <= limit <= cap:
+        raise invalid()
     query = args.get("query")
     unknown = args.get("unknown", False)
     eid = args.get("emoji_id")
     after = args.get("after")
     if (type(unknown) is not bool or (query is not None and
             (not isinstance(query, str) or not query.strip() or len(query) > 128))
-            or (after is not None and (type(after) is not int or not 1 <= after <= len(docs)
+            or (after is not None and (type(after) is not int or after < 1
                                       or not args.get("pack_version") or eid is not None))
             or sum([unknown, query is not None, eid is not None]) > 1):
+        raise invalid()
+    return limit
+
+
+def select(docs, notes, args, limit, version=None):
+    from ..core.emoji_library import matches
+    query, unknown = args.get("query"), args.get("unknown", False)
+    eid, after = args.get("emoji_id"), args.get("after")
+    if after is not None and after > len(docs):
         raise invalid()
     items = []
     for position, (key, (doc, attr)) in enumerate(docs.items(), 1):
@@ -86,6 +98,8 @@ async def gallery(app, command, args, account):
     eid = args.get("emoji_id")
     if eid is not None and not emoji.valid(eid):
         raise invalid()
+    if command in ("emoji_pack", "emoji_art"):
+        limit = page_limit(command, args)
     owner = getattr(await app.get_me(), "id", None)
     if type(owner) is not int or owner <= 0:
         raise HarnessError("IDENTITY_UNVERIFIED", "Cannot identify the account.", "Check account status.")
@@ -116,10 +130,6 @@ async def gallery(app, command, args, account):
                                        clear_interpretation=args.get("clear_interpretation", False))
         return dict(pack=info, emoji_id=eid, note=note, deleted=note is None, local=True), {}
     notes = {} if library == "off" else await asyncio.to_thread(emoji_library.notes, *scope)
-    cap = 6 if command == "emoji_art" else 48
-    limit = args.get("limit", min(24, cap))
-    if type(limit) is not int or not 1 <= limit <= cap:
-        raise invalid()
     items, meta = select(docs, notes, args, limit, info["version"])
     data = dict(pack=info, items=items)
     if library != "off":

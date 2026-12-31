@@ -177,12 +177,22 @@ def _label_spans(row, source):
 def project(msg, fields):
     media = getattr(msg, "media", None)
     kind = media.name.lower() if media else None
-    row = present(id=sid(msg.id), sender_id=sender(msg).get("id"), date=timestamp(getattr(msg, "date", None)),
-                  text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind,
-                  reply_to=sid(getattr(msg, "reply_to_message_id", None)), topic_id=sid(topic(msg)))
-    file = getattr(msg, kind, None) if kind else None
-    entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
-    reactions = getattr(getattr(msg, "reactions", None), "reactions", None)
+    row = present(id=sid(msg.id), text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind)
+    if "sender_id" in fields:
+        source = getattr(msg, "sender_chat", None) or getattr(msg, "from_user", None)
+        row["sender_id"] = sid(getattr(source, "id", None))
+    if "date" in fields:
+        row["date"] = timestamp(getattr(msg, "date", None))
+    if "reply_to" in fields:
+        row["reply_to"] = sid(getattr(msg, "reply_to_message_id", None))
+    if "topic_id" in fields:
+        row["topic_id"] = sid(topic(msg))
+    file = getattr(msg, kind, None) if kind and ("more" in fields or "file" in fields) else None
+    entities = reactions = None
+    if "entities" in fields or "more" in fields:
+        entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
+    if "reactions" in fields or "more" in fields:
+        reactions = getattr(getattr(msg, "reactions", None), "reactions", None)
     adaptive = fields is AUTO
     if adaptive:
         fields = _adaptive(msg, file, entities, reactions)
@@ -201,17 +211,24 @@ def project(msg, fields):
             row["quote"] = quote
     if scan and hints:
         row["more"] = sorted(hints)
-    if fields - BRIEF:
-        info = present(name=getattr(file, "file_name", None), size=getattr(file, "file_size", None),
-                       mime_type=getattr(file, "mime_type", None))
-        row.update(present(edited_at=timestamp(getattr(msg, "edit_date", None)), file=info or None,
-                           album_id=sid(getattr(msg, "media_group_id", None)), link=getattr(msg, "link", None),
-                           forward=_origin(getattr(msg, "forward_origin", None)),
-                           entities=[_entity(e) for e in entities] if entities else None,
-                           reactions=[_reaction(r) for r in reactions] if reactions else None))
+    if "file" in fields and file is not None:
+        row["file"] = present(name=getattr(file, "file_name", None), size=getattr(file, "file_size", None),
+                              mime_type=getattr(file, "mime_type", None)) or None
+    if "edited_at" in fields:
+        row["edited_at"] = timestamp(getattr(msg, "edit_date", None))
+    if "album_id" in fields:
+        row["album_id"] = sid(getattr(msg, "media_group_id", None))
+    if "link" in fields:
+        row["link"] = getattr(msg, "link", None)
+    if "forward" in fields:
+        row["forward"] = _origin(getattr(msg, "forward_origin", None))
+    if "entities" in fields and entities:
+        row["entities"] = [_entity(e) for e in entities]
+    if "reactions" in fields and reactions:
+        row["reactions"] = [_reaction(r) for r in reactions]
     if adaptive and entities:
         _label_spans(row, "text" if getattr(msg, "entities", None) else "caption")
-    return {k: v for k, v in row.items() if k in fields}
+    return {k: v for k, v in row.items() if k in fields and v is not None}
 
 
 def menu_digest(msg, row):

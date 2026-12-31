@@ -59,7 +59,7 @@ class PageCorrection(unittest.TestCase):
         for command, args, cap, expected in (
             ("dialogs", {"view": "brief", "limit": 100, "scan_limit": None}, 1, 100),
             ("unread", {}, 1, 100),
-            ("dialogs", {"scan_limit": 301, "cursor": None}, 3, 300),
+            ("dialogs", {"scan_limit": 301, "cursor": None, "chat_type": "private"}, 3, 300),
             ("unread", {"folder": "archive", "scan_limit": 2000}, 19, 1900),
             ("dialogs", {"folder": "all"}, 3, 100),
             ("unread", {"folder": "all", "scan_limit": 2000}, 6, 300),

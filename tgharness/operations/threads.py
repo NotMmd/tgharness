@@ -50,6 +50,48 @@ def describe_topic(item, detail):
                    last_message=project(last, DETAIL) if detail and last else None)
 
 
+async def _topics(app, chat_id, query, count, detail):
+    # The fork drops q and dereferences the last message even for deleted topics.
+    from pyrogram import raw, types, utils
+    peer = await app.resolve_peer(chat_id)
+    items, partial, scanned = {}, False, 0
+    date = mid = tid = 0
+    while scanned < count:
+        result = await app.invoke(raw.functions.messages.GetForumTopics(
+            peer=peer, q=query or None, offset_date=date, offset_id=mid, offset_topic=tid,
+            limit=min(100, count - scanned)), sleep_threshold=0, retries=0)
+        batch = result.topics[:count - scanned]
+        if not batch:
+            break
+        scanned += len(batch)
+        messages = {m.id: m for m in result.messages if isinstance(m, (raw.types.Message, raw.types.MessageService))
+                    and utils.get_peer_id(m.peer_id) == chat_id}
+        if detail:
+            users = {u.id: u for u in result.users}
+            chats = {c.id: c for c in result.chats}
+        for obj in batch:
+            if (not isinstance(obj, raw.types.ForumTopic) or obj.id in items
+                    or utils.get_peer_id(obj.peer) != chat_id):
+                partial = True
+                continue
+            last = messages.get(obj.top_message)
+            if last is None:
+                partial = True
+            elif detail:
+                last = await types.Message._parse(app, last, users, chats, replies=0)
+            items[obj.id] = (obj, last)
+        if scanned >= result.count or scanned >= count:
+            break
+        tail = batch[-1]
+        last = messages.get(getattr(tail, "top_message", None))
+        if last is None or tail.id == tid or tail.id not in items:
+            partial = True
+            break
+        date = tail.date if result.order_by_create_date else last.date
+        mid, tid = last.id, tail.id
+    return items, partial or scanned >= 1000
+
+
 async def browse_thread(app, command, args, account):
     count = window(args)
     source = None
@@ -63,14 +105,16 @@ async def browse_thread(app, command, args, account):
         raise HarnessError("NOT_FORUM", "This chat is not a forum.", "Use replies for a message or channel post.")
     items, partial, scanned = {}, False, 0
     if command == "topics":
-        async for obj in app.get_forum_topics(chat.id, query=args.get("query", ""), limit=count):
-            scanned += 1
-            if not obj or obj.is_deleted or obj.message_thread_id in items:
-                partial = True
-                continue
-            items[obj.message_thread_id] = obj
-        data, meta = page(command, args, account, items, lambda t: describe_topic(t, detail),
-                          partial=partial or scanned >= 1000)
+        items, partial = await _topics(app, chat.id, args.get("query"), count, detail)
+
+        def render(entry):
+            obj, last = entry
+            return present(topic_id=sid(obj.id), name=obj.title, unread=obj.unread_count,
+                           pinned=obj.pinned, closed=obj.closed, hidden=obj.hidden,
+                           last_message_id=sid(last.id) if last else None,
+                           last_message=project(last, DETAIL) if detail and last else None)
+
+        data, meta = page(command, args, account, items, render, partial=partial)
         meta["chat"] = peer(chat)
         return data, meta
 

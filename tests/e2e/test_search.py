@@ -144,3 +144,24 @@ class SearchTests(OfflineCase):
         self.assertEqual(page["meta"]["before"], 0)
         self.assertEqual(page["meta"]["after"], 3)
         self.assertIsNone(page["meta"]["has_more"])
+
+    def test_server_search_continues_from_last_retained_row(self):
+        from tgharness.core.budget import ROOT
+        if not (ROOT / "o200k_base.json").exists():
+            # The missing-tokenizer branch is covered by test_views.
+            return
+        cmd = ("--agent", "--account", "work", "--view", "detail", "search", "@example", "match", "--refs")
+        full = self.invoke(*cmd)["data"]
+        self.start_server()
+        flags, rows = [], []
+        for i in range(3):
+            result = self.invoke(*cmd, *flags, "--max-tokens", "600")
+            meta = result["meta"]
+            self.assertLessEqual(meta["tokens"], 600)
+            self.assertNotIn("_page_resume", meta)
+            rows.extend(result["data"])
+            if i < 2:
+                self.assertTrue(meta["truncated"])
+                flags = ["--cursor", meta["next_cursor"]]
+        self.assertIsNone(meta["next_cursor"])
+        self.assertEqual(rows, full)

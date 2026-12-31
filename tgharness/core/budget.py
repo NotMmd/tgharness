@@ -100,7 +100,7 @@ def fit(result, options, account, encoder, transport, *, operation="history"):
         scope = meta.pop("_page_scope")
     else:
         from ..operations.pages import _token, page_scope
-        identity, keys = meta.pop("_page_resume")
+        identity, keys, positions = meta.pop("_page_resume")
         scope = page_scope(operation, options, identity)
     full = {**result, "meta": meta}
     if _measure(full, encoder) <= cap:
@@ -118,7 +118,7 @@ def fit(result, options, account, encoder, transport, *, operation="history"):
         elif operation == "history":
             info["next_cursor"] = _cursor(scope, ids[n - 1])
         else:
-            info["next_cursor"] = _token(scope, keys, len(keys) - len(rows) + n)
+            info["next_cursor"] = _token(scope, keys, len(keys) - len(rows) + n, positions)
             chats = {row["chat_id"] for row in prefix}
             info["chats"] = {k: v for k, v in meta["chats"].items() if k in chats}
         if "senders" in info:

@@ -3,15 +3,14 @@ from ..core.views import DETAIL, peer, present, project, sid
 from .pages import bounds, page, position
 
 
-async def list_dialogs(app, command, args, account):
+def scan_window(command, args):
     limit = bounds(args)
     cap = args.get("scan_limit")
     cap = 200 if cap is None else cap
     if type(cap) is not int or not 1 <= cap <= 2000:
         raise HarnessError("INVALID_ARGUMENT", "Invalid scan budget.", "Use --scan-limit 1..2000.")
     folder = args.get("folder") or "main"
-    folders = {"main": 0, "archive": 1}
-    if folder not in (*folders, "all"):
+    if folder not in ("main", "archive", "all"):
         raise HarnessError("INVALID_ARGUMENT", "Unknown folder.", "Use main, archive or all.")
     start = position(args, cap * (2 if folder == "all" else 1))
     # Filtered pages need the full scan. Otherwise only replay the cursor prefix
@@ -20,6 +19,12 @@ async def list_dialogs(app, command, args, account):
     if (command == "dialogs" and folder != "all" and "_allowed" not in args
             and not args.get("pinned_only") and not args.get("chat_type")):
         need = min(need, start + limit + 1)
+    return folder, cap, need
+
+
+async def list_dialogs(app, command, args, account):
+    folder, cap, need = scan_window(command, args)
+    folders = {"main": 0, "archive": 1}
     items, stats = {}, {}
     partial = False
     for name, number in folders.items():

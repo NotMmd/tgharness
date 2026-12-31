@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
 from ..core.views import BRIEF, project
-from .pages import message_page, window
+from .pages import message_page, search_window
 
 # Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
 FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
@@ -81,8 +81,22 @@ async def _nearby(app, args):
                        before=len(older), after=len(newer), scan_incomplete=len(ids) < before + after)
 
 
+async def _chat_search(app, chat, offset, count, **filters):
+    # The SDK repeats the initial limit on the last RPC, even for a one-row tail.
+    while count:
+        size = min(100, count)
+        end = offset + size
+        async for msg in app.search_messages(chat, offset=offset, limit=size, **filters):
+            yield msg
+            offset += 1
+        if offset < end:
+            break
+        count -= size
+
+
 async def search_messages(app, command, args, account):
-    count = window(args)
+    offset, count = search_window(command, args)
+    positions = [] if offset is not None else None
     topic = args.get("topic")
     if topic is not None and topic < 1:
         raise HarnessError("INVALID_ARGUMENT", "Invalid topic.", "Provide a positive topic ID.")
@@ -125,9 +139,9 @@ async def search_messages(app, command, args, account):
             streams.append(app.get_chat_history(args["chat_id"], limit=count, min_id=0, max_id=0,
                                                 reverse=False, is_scheduled=False))
         else:
-            streams.append(app.search_messages(args["chat_id"], query="" if local else query, filter=kind,
-                                               limit=count, from_user=args.get("from_user"),
-                                               message_thread_id=topic, **dates))
+            streams.append(_chat_search(app, args["chat_id"], offset or 0, count,
+                                        query="" if local else query, filter=kind, from_user=args.get("from_user"),
+                                        message_thread_id=topic, **dates))
     owner = (await app.get_me()).id if args.get("refs") else None
     for stream in streams:
         seen = 0
@@ -141,8 +155,10 @@ async def search_messages(app, command, args, account):
             key = (msg.chat.id, msg.id)
             if key in items:
                 partial = True
+            elif positions is not None:
+                positions.append(offset + seen)
             items[key] = msg
-        partial |= seen == 1000 or (local and seen >= count)
+        partial |= (offset or 0) + seen >= 1000 or (local and seen >= count)
     matches = None
     if local or args.get("explain"):
         matches = {}
@@ -162,7 +178,8 @@ async def search_messages(app, command, args, account):
         items = dict(sorted(items.items(), key=lambda pair: pair[1].date, reverse=True))
     legacy = command == "search" and matches is None and owner is None and not any(args.get(k) for k in (
         "view", "media", "topic", "from_user", "since", "until"))
-    data, meta = message_page(command, args, account, items, partial=partial, legacy=legacy, matches=matches, owner=owner)
+    data, meta = message_page(command, args, account, items, partial=partial, legacy=legacy,
+                              matches=matches, owner=owner, positions=positions)
     if neighborhood is not None:
         meta.update(neighborhood)
     elif local:

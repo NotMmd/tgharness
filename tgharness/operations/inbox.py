@@ -6,7 +6,7 @@ from ..core.errors import HarnessError
 from ..core.refs import format_ref
 from ..core.rich import add_rich
 from ..core.views import fields_for, peer, present
-from .pages import bounds, page
+from .pages import bounds, page, position
 
 
 def _mention(msg, me):
@@ -163,6 +163,7 @@ async def inbox(app, command, args, account):
     # pages and fetch replies while parsing. Only use explicit single-page reads.
     from pyrogram import raw, utils
     bounds(args)
+    position(args, 100)
     view = args.get("view", "brief")
     fields_for(view, None)
     cap, budget = args.get("scan_limit", 30), args.get("rpc_limit", 5)

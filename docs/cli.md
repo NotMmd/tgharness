@@ -542,7 +542,7 @@ tgharness --account work media preview @example 80 --frames 4 --allow-original
 tgharness --account work media preview @example 62 --frames 3 --allow-original --emoji-id 9007199254740993
 ```
 
-Check size with `media-info` first. Motion mode reads one selected original in memory (8 MiB maximum; custom emoji 1 MiB), not just its thumbnail. No `--album`. See [sampling limits and times](../skills/telegram-harness/references/JSON_PROTOCOL.md#timed-previews).
+Check size with `media-info` first. Motion mode reads one selected original in memory (8 MiB by default; custom emoji 1 MiB), not just its thumbnail. No `--album`. See [sampling limits and times](../skills/telegram-harness/references/JSON_PROTOCOL.md#timed-previews).
 
 Local saves are not available under `--agent`. For a vision agent use `tg_media_preview` with an explicit [MCP download grant](mcp.md); it returns an inline image, not a saved file. See [preview limits](../skills/telegram-harness/references/JSON_PROTOCOL.md#photo-previews).
 
@@ -786,7 +786,22 @@ For independent reads on the same account, pipe one JSON object to `batch`:
 printf '%s' '{"requests":[{"id":"recent","op":"history","args":{"chat_id":"-1001234567890","limit":3}},{"id":"pins","op":"pinned","args":{"chat_id":"-1001234567890","limit":1}}]}' | tgharness --agent --json --compact --account work batch
 ```
 
-Use `examples batch` for a machine-readable stdin example. Each of the 1–8 reads has a unique ID, its own timeout and byte budget, and pays its normal rate cost. Results stay in input order. **Check each `data[i].ok`** even on exit 0: a denied or slow read does not discard its siblings. Only retry eligible failed items. One tool call does not mean one Telegram request or an atomic snapshot. See [MCP batch rules](mcp.md#group-independent-reads) for limits and `tg_batch`.
+Use `examples batch` for a machine-readable stdin example. Each read (up to eight by default) has a unique ID, its own timeout and byte budget, and pays its normal rate cost. Results stay in input order. **Check each `data[i].ok`** even on exit 0: a denied or slow read does not discard its siblings. Only retry eligible failed items. One tool call does not mean one Telegram request or an atomic snapshot. See [MCP batch rules](mcp.md#group-independent-reads) for limits and `tg_batch`.
+
+### Batch and preview budgets
+
+These optional `config.yaml` settings show the defaults. Merge them into the existing `harness` section. Restart the daemon and MCP bridge after changing them so their limits and schemas agree.
+
+```yaml
+harness:
+  batch_items: 8
+  batch_item_bytes: 131072
+  ipc_frame_bytes: 2097152
+  preview_input_bytes: 8388608
+  preview_output_bytes: 262144
+```
+
+Use positive integers. `batch_item_bytes` and `ipc_frame_bytes` must be at least 1024. A read defaults to the smaller of 32768 bytes and the item ceiling. Allow room in the IPC frame for the whole JSON response, including metadata and base64 for inline images. File uploads do not travel in the JSON frame. Preview budgets apply to the renderer, not to ordinary file transfers. Larger budgets do not change Telegram quotas, decoder memory limits or MCP grants.
 
 ### Reuse a message without a lookup database
 

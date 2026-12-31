@@ -193,6 +193,13 @@ class Config:
         ipc_socket = _env("TGHARNESS_IPC_SOCKET", harness.get("ipc_socket") or default_socket)
         self.ipc_socket = Path(ipc_socket).expanduser()
         self.ipc_timeout = float(_env("TGHARNESS_IPC_TIMEOUT", harness.get("ipc_timeout", 60)))
+        for key, default, minimum in (("batch_items", 8, 1), ("batch_item_bytes", 131072, 1024),
+                                      ("ipc_frame_bytes", 2 * 1024**2, 1024),
+                                      ("preview_input_bytes", 8 * 1024**2, 1), ("preview_output_bytes", 256 * 1024, 1)):
+            value = harness.get(key, default)
+            if type(value) is not int or value < minimum:
+                raise ValueError(f"{key} must be an integer >= {minimum}")
+            setattr(self, key, value)
         self.max_batch_operations = int(_env("TGHARNESS_MAX_BATCH_OPERATIONS", harness.get("max_batch_operations", 20)))
         self.collect_limit = int(_env("TGHARNESS_COLLECT_LIMIT", harness.get("collect_limit", 100)))
         self.download_dir = Path(

@@ -41,7 +41,7 @@ Follow MCP schemas: `tg_search(account, chat_id, query)` takes a numeric chat st
 
 ## Procedure
 
-1. Read only what you need. Request refs for reuse. Set `max_tokens` / `--max-tokens` on supported pages. Continue with `meta.next_cursor` only if needed, same scope and filters. Batch up to eight independent reads on one account; inspect every child.
+1. Read only what you need. Request refs for reuse. Set `max_tokens` / `--max-tokens` on supported pages. Continue with `meta.next_cursor` only if needed, same scope and filters. Batch independent reads on one account (eight by default); inspect every child.
 2. If unsure of rights, use `capabilities` / `tg_capabilities`, never a test write. Check `limits` / `tg_limits` for local quota. Respect `retry_after` in seconds (not `tg_wait`). Never raise or bypass limits to force success.
 3. Replies/reactions: read with `with_version`; use `target_version` as `expect_version`. If `tg_accounts` or `--account NAME schema COMMAND` shows `write_mode: auto`, execute requested actions once without approval flags. Preview only: `dry_run: true` or `--dry-run`. Never escalate on denial. Only on explicit owner request with trusted operator access, use `tgharness account permissions NAME --full` for [unattended setup](references/AUTH.md#unattended-setup).
 4. Reviewed mode: preview (`--dry-run` or omit MCP `execute`). Show `data.effect`: sender ID, target, topic, reply, content, files. Require human terminal approval, not just a plan ID. Never self-approve. Only on explicit execution intent submit identical inputs once within five minutes of preview.

@@ -174,7 +174,7 @@ OPERATIONS = {
                                           ("--emoji-id", dict(help="with --frames: custom emoji ID on this message")),
                                           ("--frames", dict(type=int, help="2–6 timed samples of a video or sticker; needs --allow-original")),
                                           ("--allow-original", dict(action="store_true", help="permit original for frames or missing still thumbnail")),
-                                          ("--max-bytes", dict(type=int, default=8388608, help="total input bytes, up to 8 MiB"))),
+                                          ("--max-bytes", dict(type=int, help="total input bytes (defaults to harness.preview_input_bytes)"))),
                                "preview", "media preview @example 42", effect="local_write", views=False),
     "media_info": Operation("inspect file metadata without downloading", media_operation,
                             ADDRESS, "media", "media-info @example 42", views=False),

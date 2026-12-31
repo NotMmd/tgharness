@@ -26,7 +26,7 @@ READS = {
     "wallet": "Validate an address or draft a Gram transfer offline. Only --lookup shares it with toncenter.com for mainnet reads.",
     "watch": "Stream live events from one opted-in account as NDJSON.",
     "wait": "Wait for the first new message in one chat, including outgoing messages.",
-    "batch": "Pipe JSON on stdin for 1–8 independent reads on one explicit account.",
+    "batch": "Pipe JSON on stdin for independent reads on one explicit account.",
     "me": "Get the current Telegram identity, not the account registry.",
     "account list": "List configured accounts and runtime state, not proof of authorization.",
     "history": "Read a chronological or newest-first page from one chat.",

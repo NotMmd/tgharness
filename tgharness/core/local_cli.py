@@ -48,6 +48,18 @@ def validate(items, cap):
     return operations
 
 
+class _VerifiedRead:
+    """Only a single trusted read may borrow the checked session identity."""
+    def __init__(self, app, user):
+        self.app, self.user = app, user
+
+    def __getattr__(self, name):
+        return getattr(self.app, name)
+
+    async def get_me(self):
+        return self.user
+
+
 class _LocalRequest:
     """Reuse sender verification only for consecutive reads on the same connection."""
     def __init__(self, pool, name):
@@ -83,7 +95,7 @@ class _LocalRequest:
         stable = (not writing and not self.route.in_memory and session is not None
                   and not getattr(self.pool, "mutable_calls", 0))
         if stable and command != "me" and app is self.app and session is self.session and epoch is self.epoch:
-            return None
+            return self.user
         # Invalidate before the await: failed checks and arbitrary operator calls
         # must not leave a usable binding under --continue-on-error.
         self.app = None
@@ -94,6 +106,7 @@ class _LocalRequest:
                                "Stop. Check the selected session and restart the daemon.")
         if stable:
             self.app, self.session, self.epoch = app, session, epoch
+            self.user = user
         return user
 
 

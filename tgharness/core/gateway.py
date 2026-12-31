@@ -286,7 +286,8 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         options[kind] = args["file"]
         if args.get("caption") is not None and kind not in {"sticker", "video_note"}:
             options["caption"] = args["caption"]
-        return await getattr(app, f"send_{kind}")(**options), {}
+        from ..operations.send_media import send_once
+        return await send_once(app, kind, options), {}
     if command == "edit":
         return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}
     if command == "delete":

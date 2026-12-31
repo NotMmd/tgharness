@@ -13,7 +13,6 @@ from .history import token_options
 from .refs import SEARCH_OPS, uses_refs
 from .operations import OPERATIONS
 
-FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
 SCOPED = set(OPERATIONS) | {"local_cli", "batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "account_permissions", "mcp_read"}
@@ -164,7 +163,7 @@ def _encode(value):
 
 
 def _oversize():
-    return HarnessError("FRAME_TOO_LARGE", "IPC frame exceeds 2 MiB.",
+    return HarnessError("FRAME_TOO_LARGE", "IPC frame exceeds the configured ipc_frame_bytes.",
                         "Check request and result size. Verify writes before retrying.")
 
 
@@ -228,7 +227,7 @@ class HarnessIPCServer:
                 writer.close()
                 await writer.wait_closed()
                 raise RuntimeError(f"IPC server already active at {self.socket_path}")
-        self.server = await asyncio.start_unix_server(self._handle, path=str(self.socket_path), limit=FRAME_LIMIT)
+        self.server = await asyncio.start_unix_server(self._handle, path=str(self.socket_path), limit=config.ipc_frame_bytes)
         os.chmod(self.socket_path, 0o600)
         self._owns_socket = True
 
@@ -257,7 +256,7 @@ class HarnessIPCServer:
                 raise _oversize() from None
             if not line:
                 return None
-            if len(line) > FRAME_LIMIT:
+            if len(line) > config.ipc_frame_bytes:
                 raise _oversize()
             parsed = json.loads(line)
             if not isinstance(parsed, dict) or not line.endswith(b"\n"):
@@ -304,7 +303,7 @@ class HarnessIPCServer:
                 if command == "watch" and request.get("stream") is True:
                     async def emit(event):
                         frame = _encode(event)
-                        if len(frame) > FRAME_LIMIT:
+                        if len(frame) > config.ipc_frame_bytes:
                             raise _oversize()
                         writer.write(frame)
                         try:
@@ -330,7 +329,7 @@ class HarnessIPCServer:
             else:
                 response = await self.handler(self.client, command, args, **handler_kwargs)
             frame = _encode(response)
-            if len(frame) > FRAME_LIMIT:
+            if len(frame) > config.ipc_frame_bytes:
                 if command == "agent_write" and args.get("execute") is not None:
                     # The handler ran; a delivery failure is not evidence of rejection.
                     raise unknown_outcome()
@@ -401,7 +400,7 @@ async def send_ipc_command(
     timeout = config.ipc_timeout if timeout is None else timeout
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_unix_connection(path=str(socket_path), limit=FRAME_LIMIT), timeout)
+            asyncio.open_unix_connection(path=str(socket_path), limit=config.ipc_frame_bytes), timeout)
     except FileNotFoundError:
         return {"transport_available": False}
     except (OSError, asyncio.TimeoutError):
@@ -435,7 +434,7 @@ async def send_ipc_command(
         if streaming:
             request["stream"] = True
         frame = _encode(request)
-        if len(frame) > FRAME_LIMIT:
+        if len(frame) > config.ipc_frame_bytes:
             raise _oversize()
         # After write() even a broken connection cannot prove non-delivery.
         try:
@@ -451,30 +450,32 @@ async def send_ipc_command(
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
             # The final reply includes the receipt. Do not abandon a working
             # transfer just because it takes longer than a metadata request.
-            transfer = (command in {"local_cli", "upload", "send_media", "download", "download_album"}
+            files = {"upload", "send_media", "download", "download_album"}
+            local_transfer = command == "local_cli" and any(
+                isinstance(item, dict) and str(item.get("command")).replace("-", "_") in files
+                for item in args.get("operations", []))
+            transfer = (command in files or local_transfer
                         or (command == "agent_write" and args.get("operation") in
                             {"upload", "send_media", "send_album"})
                         or (command == "mcp_read" and args.get("op") in {"download", "download_album"}))
-            deadline = None if (streaming and seconds is None) or (transfer and on_progress is None) else timeout + extra
-            if on_progress is not None:
-                end = asyncio.get_running_loop().time() + deadline
-                previous = frames = 0
+            # Progress is optional and can be coalesced. Bound the callback,
+            # not the whole transfer or the gap after the last progress frame.
+            deadline = None if (streaming and seconds is None) or transfer else timeout + extra
+            previous = frames = 0
             while True:
-                if on_progress is not None:
-                    deadline = end - asyncio.get_running_loop().time()
                 line = await asyncio.wait_for(reader.readline(), deadline)
                 response = json.loads(line)
                 if on_progress is not None and isinstance(response, dict) and "progress_bytes" in response:
                     count = response["progress_bytes"]
                     frames += 1
-                    if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or frames > PROGRESS_LIMIT
+                    if (not line.endswith(b"\n") or len(line) > config.ipc_frame_bytes or frames > PROGRESS_LIMIT
                             or set(response) != {"request_id", "progress_bytes"} or response["request_id"] != request_id
                             or type(count) is not int or not previous < count <= 2**53 - 1):
                         raise ValueError("Invalid IPC progress")
                     previous = count
-                    await asyncio.wait_for(on_progress(count), end - asyncio.get_running_loop().time())
+                    await asyncio.wait_for(on_progress(count), timeout)
                     continue
-                if (not line.endswith(b"\n") or len(line) > FRAME_LIMIT or not isinstance(response, dict)
+                if (not line.endswith(b"\n") or len(line) > config.ipc_frame_bytes or not isinstance(response, dict)
                         or not isinstance(response.get("ok"), bool) or not isinstance(response.get("meta"), dict)
                         or (request_id and response["meta"].get("request_id") != request_id)):
                     raise ValueError("Invalid IPC response")

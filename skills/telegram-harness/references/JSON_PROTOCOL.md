@@ -41,7 +41,7 @@ Failure:
 }
 ```
 
-Inspect `error.code`, `retryable` and `next_action`. `FLOOD_WAIT` may carry `retry_after` in seconds. Do not replay a batch wholesale or treat `OUTCOME_UNKNOWN` as proof of a failed write. An absent socket allows direct fallback before delivery; a dropped or malformed reply never does. IPC frames are limited to 2 MiB including the newline. Use `--json` to receive parser errors as envelopes (exit 2); runtime failures exit 1.
+Inspect `error.code`, `retryable` and `next_action`. `FLOOD_WAIT` may carry `retry_after` in seconds. Do not replay a batch wholesale or treat `OUTCOME_UNKNOWN` as proof of a failed write. An absent socket allows direct fallback before delivery; a dropped or malformed reply never does. IPC frames default to 2 MiB including the newline (`harness.ipc_frame_bytes`). Use `--json` to receive parser errors as envelopes (exit 2); runtime failures exit 1.
 
 ## Message views and links
 
@@ -344,7 +344,7 @@ With a managed `recheck` window, handle both `data` and `meta.updates` before AC
 
 ## Batch results
 
-`batch` and `tg_batch` keep up to eight reads in input order under `data`. Match each by its unique `id`. Outer success means at least one item succeeded, not that all data is complete. Check `meta.partial`, `meta.failure_count`, each item's `ok`, and its own `meta.next_cursor`. All failed items produce `BATCH_FAILED` with the array still available. Retry only eligible failed items after `retry_after`. Each item's `timeout_ms` includes queue time (50–30000, default 10000); `max_bytes` bounds its compact success JSON (1024–131072, default 32768). Put both outside `args`.
+`batch` and `tg_batch` keep reads in input order (default `harness.batch_items`: 8) under `data`. Match each by its unique `id`. Outer success means at least one item succeeded, not that all data is complete. Check `meta.partial`, `meta.failure_count`, each item's `ok`, and its own `meta.next_cursor`. All failed items produce `BATCH_FAILED` with the array still available. Retry only eligible failed items after `retry_after`. Each item's `timeout_ms` includes queue time (50–30000, default 10000); `max_bytes` bounds its compact success JSON (minimum 1024; `harness.batch_item_bytes` defaults to 131072; request default 32768 or the configured ceiling if lower). Put both outside `args`.
 
 ## Message addresses
 
@@ -360,7 +360,7 @@ When caching is enabled, `download` and each member of `download_album.data.file
 
 `data.input_bytes` counts verified media bytes, not network overhead. `size` is the resulting JPEG byte count. CLI returns `path` under the fixed download root; MCP returns one separate image block. No original saved by the renderer. A restricted or temporary member rejects the selection before file streams. A short or overlong stream fails the call. An unsupported, corrupt or oversized image can leave a numbered placeholder; if none can be shown the operation fails.
 
-Limits: still JPEG/PNG/WebP, 16 million pixels per input and 16384 per edge, 8 MiB total input, 256 KiB JPEG output, 640px single-image edge or up to ten 224px cells. One active job per download root. The isolated decoder has 12s wall time inside a 30s transfer/render deadline (Linux: 8 CPU seconds and 512 MiB address-space ceiling). `BUSY` means another job holds the slot; `PREVIEW_UNAVAILABLE` means the session owner needs the preview extra. Local read reservation: 4 units per single or 14 per album, plus 2 for a comment link.
+Limits: still JPEG/PNG/WebP, 16 million pixels per input and 16384 per edge, 8 MiB total input and 256 KiB JPEG output by default (`harness.preview_input_bytes` and `harness.preview_output_bytes`), 640px single-image edge or up to ten 224px cells. One active job per download root. The isolated decoder has 12s wall time inside a 30s transfer/render deadline (Linux: 8 CPU seconds and 512 MiB address-space ceiling). `BUSY` means another job holds the slot; `PREVIEW_UNAVAILABLE` means the session owner needs the preview extra. Local read reservation: 4 units per single or 14 per album, plus 2 for a comment link.
 
 ## Timed previews
 
@@ -370,7 +370,7 @@ Same byte, renderer and deadline limits as above, except custom emoji input is a
 
 ## Emoji sheets
 
-`emojis:true` selects custom emoji **instead** of the message attachment; incompatible with `album` or `emoji_id`. A single JPEG (up to 256 KiB) uses one-based `items[].index`. `ref` binds the source. Each item has `emoji_id` (string), `count` and up to 12 `occurrences` (source, UTF-16 offset/length or one-based row/column and visible `inline_button` or `reply_button` label). No callback data. Resolved documents add `format` and `fallback`. An omitted document has `error: EMOJI_NOT_FOUND` and retains its number. `source` on the item distinguishes a thumbnail from the emoji file. Telegram may recolor `recolorable` icons. A fallback character is never proof of the artwork.
+`emojis:true` selects custom emoji **instead** of the message attachment; incompatible with `album` or `emoji_id`. A single JPEG (up to 256 KiB by default) uses one-based `items[].index`. `ref` binds the source. Each item has `emoji_id` (string), `count` and up to 12 `occurrences` (source, UTF-16 offset/length or one-based row/column and visible `inline_button` or `reply_button` label). No callback data. Resolved documents add `format` and `fallback`. An omitted document has `error: EMOJI_NOT_FOUND` and retains its number. `source` on the item distinguishes a thumbnail from the emoji file. Telegram may recolor `recolorable` icons. A fallback character is never proof of the artwork.
 
 Without original access: small static WebP or a thumbnail, at most 256 KiB each. With `allow_original:true`: up to 1 MiB per emoji, still subject to the total `max_bytes`. For motion, `times_ms` lists the samples (default three, `frames` 2–6). A decoded single-frame original such as a static TGS returns `single_frame: true` instead of a timeline on both message and pack sheets. It is not partial merely because multiple samples were requested. Check `error`, `motion_error`, and `meta.partial` for gaps. `unique_count` counts distinct detected IDs, not pack size; `meta.has_more` and `meta.next_emoji_page` refer to the current message. Pages are fresh reads, not snapshots across edits.
 

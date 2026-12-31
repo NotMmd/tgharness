@@ -129,13 +129,13 @@ def main():
             _, hard = resource.getrlimit(key)
             bound = cap if hard == resource.RLIM_INFINITY else min(hard, cap)
             resource.setrlimit(key, (bound, bound))
-    return process(sys.stdin.buffer, sys.stdout.buffer)
+    return process(sys.stdin.buffer, sys.stdout.buffer, *map(int, sys.argv[1:]))
 
 
-def process(stream, output):
+def process(stream, output, max_input=8 * 1024**2, max_output=MAX_OUTPUT):
     lengths, motion = json.loads(stream.readline(256))
     if (not isinstance(lengths, list) or not 1 <= len(lengths) <= 10
-            or any(type(n) is not int or n < 0 for n in lengths) or sum(lengths) > 8 * 1024**2):
+            or any(type(n) is not int or n < 0 for n in lengths) or sum(lengths) > max_input):
         return 1
     emoji = motion and motion[0] == "emoji"
     layout = motion and motion[0] == "layout"
@@ -182,7 +182,7 @@ def process(stream, output):
                 image.thumbnail((648, 720))
             out = BytesIO()
             image.save(out, format="JPEG", quality=quality)
-            if out.tell() <= MAX_OUTPUT:
+            if out.tell() <= max_output:
                 data = out.getvalue()
                 break
         if not data:

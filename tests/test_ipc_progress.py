@@ -55,6 +55,30 @@ class ProgressFrames(unittest.IsolatedAsyncioTestCase):
                     finally:
                         self.assertEqual(received, ["scoped.progress.v1.download"])
 
+    async def test_transfer_can_outlive_timeout_with_progress(self):
+        # Each callback finishes promptly; the sum exceeds the metadata deadline.
+        updates = [dict(request_id="r1", progress_bytes=n) for n in range(1, 5)]
+        async def receive(count):
+            await asyncio.sleep(0.07)
+        reply = await self.exchange(updates, receive, timeout=0.2)
+        self.assertTrue(reply["ok"])
+
+    async def test_local_read_has_deadline_but_local_upload_does_not(self):
+        async def delayed():
+            await asyncio.sleep(0.12)
+            return b'{"ok":true,"meta":{"request_id":"r1"}}\n'
+
+        reader = Mock(readline=AsyncMock(side_effect=delayed))
+        writer = Mock(drain=AsyncMock(), wait_closed=AsyncMock())
+        with patch("asyncio.open_unix_connection", AsyncMock(return_value=(reader, writer))), \
+                patch("tgharness.core.ipc._account_binding", return_value={}):
+            async def send(name):
+                return await send_ipc_command("local_cli", {"operations": [{"command": name}]},
+                                              timeout=0.05, request_id="r1", account_names=["work"])
+            with self.assertRaises(HarnessError):
+                await send("history")
+            self.assertTrue((await send("send-media"))["ok"])
+
     async def test_invalid_updates_never_reach_callback(self):
         good = {"request_id": "r1", "progress_bytes": 5}
         for bad in (dict(good, request_id="r2", progress_bytes=6), dict(good, progress_bytes=True),

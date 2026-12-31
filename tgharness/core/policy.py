@@ -157,6 +157,9 @@ async def _prepare(cfg, app, name, args, files):
         raise invalid()
     user = await app.get_me()
     account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+    if operation in {"upload", "send_media", "send_album"}:
+        # PyroTGFork consults Client.me, not get_me(), for Premium upload limits.
+        app.me = user
     if operation == "send_media":
         from ..operations import send_media
         kind = args.get("media_type")

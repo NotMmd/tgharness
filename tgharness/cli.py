@@ -591,6 +591,8 @@ def _command_args(namespace: argparse.Namespace) -> tuple[str, dict[str, Any]]:
         "account_command",
     }:
         raw.pop(key, None)
+    if command == "media-preview" and raw.get("max_bytes") is None:
+        raw.pop("max_bytes", None)
     if raw.get("expect_version") is None:
         raw.pop("expect_version", None)
     if not raw.get("with_version"):
@@ -1217,7 +1219,7 @@ def main() -> None:
         try:
             namespace.requests = batch.parse(sys.stdin.buffer.read(batch.MAX_INPUT + 1))
         except (ValueError, OSError, HarnessError, RecursionError):
-            parser.error("batch expects one UTF-8 JSON object up to 64 KiB with 1-8 uniquely named requests")
+            parser.error("batch expects one UTF-8 JSON object up to 64 KiB with uniquely named requests within harness.batch_items")
     if namespace.command == "send-album":
         from .operations import send_album
         if not namespace.account or sys.stdin.isatty():

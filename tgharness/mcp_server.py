@@ -353,7 +353,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
         yield descriptor("changes", text, inputs, "array", write=checkpoints)
     if include("batch"):
         inputs, _ = inputs_for(parser, "batch")
-        yield descriptor("batch", "Group 1–8 independent reads for one account. Use tool names without tg_. "
+        yield descriptor("batch", "Group independent reads for one account. Use tool names without tg_. "
                          "Check each item, not just the outer ok. No writes, downloads or nested batches.", inputs, "array")
     if download_mib:
         for key in DOWNLOADS:
@@ -374,7 +374,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                 inputs["properties"]["max_bytes"].update(maximum=1048576, default=1048576)
                 text = "View one custom emoji on this message (static image up to 256 KiB); original saves up to 1 MiB."
             if key == "media_preview":
-                limit = min(amount, 8 * 1024**2)
+                limit = min(amount, config.preview_input_bytes)
                 inputs["properties"]["max_bytes"].update(maximum=limit, default=limit)
                 inputs["properties"]["album"] = {"type": "boolean", "default": False,
                                                   "description": "One numbered sheet of visible members. Match index to ref."}

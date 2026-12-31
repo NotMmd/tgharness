@@ -21,7 +21,8 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name).resolve()
-        self.cfg = Obj(workdir=root, download_dir=root / "downloads", media_cache_mib=4, media_cache_ttl=3600)
+        self.cfg = Obj(workdir=root, download_dir=root / "downloads", media_cache_mib=4, media_cache_ttl=3600,
+                       preview_input_bytes=8 * 1024**2)
         cfg = patch.object(media, "config", self.cfg)
         cfg.start()
         self.addCleanup(cfg.stop)

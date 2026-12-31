@@ -39,17 +39,17 @@ def matches(message, effect, mid, sent=None):
     return message.text == effect["text"]
 
 
-async def submit(app, effect, content):
+async def submit(app, effect, content, receipt=None):
     from pyrogram import enums, types
     options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
                    reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)
     if effect["operation"] in {"upload", "send_media"}:
+        if receipt is not None:
+            receipt["status"] = "not_applied"
         content.seek(0)
-        if effect["operation"] == "send_media":
-            from ..operations import send_media
-            return await send_media.submit(app, effect, content, options)
-        return await app.send_document(document=content, file_name=content.name, caption=effect["caption"], **options)
+        from ..operations import send_media
+        return await send_media.submit(app, effect, content, options, receipt)
     if effect.get("custom_emoji"):
         options["entities"] = content
     return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),
@@ -149,7 +149,7 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, auto
             mid = await rich_send.submit(app, content)
             destination = effect["chat_id"]  # Request peer was verified before claim.
         else:
-            sent = await submit(app, effect, content)
+            sent = await submit(app, effect, content, data)
             mid = getattr(sent, "id", None)
             destination = str(getattr(getattr(sent, "chat", None), "id", None))
         if type(mid) is int and mid > 0:
@@ -197,6 +197,9 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, auto
         if data["status"] == "not_applied":
             error = HarnessError("TOPIC_CHANGED", "Final topic check failed. No write attempted.",
                                  "Inspect the original forum and review a fresh plan.")
+    if effect["operation"] in {"upload", "send_media"} and data["status"] == "not_applied":
+        error = HarnessError("UPLOAD_PREPARATION_FAILED", "File preparation failed. No message was submitted.",
+                             "Check the file and account upload limit before a fresh review.")
     if effect["operation"] == "send_album":
         error = HarnessError(error.code, "Album delivery could not be fully verified.",
                              "Check the saved receipt and each member at the destination. Do not resend the group.")

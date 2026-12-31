@@ -48,6 +48,34 @@ class LocalCLI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out["data"]["results"][0]["response"]["error"]["code"], "SENDER_MISMATCH")
         self.assertEqual(self.app.get_chat.await_count, 10)
 
+    async def test_reference_history_shares_the_verified_identity(self):
+        async def empty(*args, **kwargs):
+            for row in ():
+                yield row
+
+        self.app.get_chat_history = empty
+        op = dict(command="history", args=dict(chat_id=73, refs=True, view="brief", limit=1))
+        out = await self.batch(*[op] * 10)
+        self.assertTrue(out["data"]["completed"], out)
+        self.assertEqual(self.app.get_me.await_count, 1)
+
+    async def test_local_upload_passes_premium_status_to_fork(self):
+        self.app.me = None
+        self.app.get_me.return_value.is_premium = True
+        self.app.send_document = AsyncMock(return_value=Obj(id=1))
+        out = await self.batch(dict(command="upload", args=dict(chat_id=73, file="doc")))
+        self.assertTrue(out["data"]["completed"], out)
+        self.assertIs(self.app.me, self.app.get_me.return_value)
+        self.app.get_me.assert_awaited_once()
+
+    async def test_operator_upload_initializes_premium_status(self):
+        self.app.me = None
+        self.app.get_me.return_value.is_premium = True
+        self.app.send_document = AsyncMock(return_value=Obj(id=1))
+        out = await dispatch_request(self.pool, "upload", {"chat_id": 73, "file": "doc"}, account_names=["work"])
+        self.assertTrue(out["ok"], out)
+        self.assertIs(self.app.me, self.app.get_me.return_value)
+
     async def test_unchanged_grants_parse_once_per_request(self):
         for item in (self.chat, {"command": "me"}):
             with self.subTest(item=item), patch.object(yaml, "safe_load", wraps=yaml.safe_load) as parse:

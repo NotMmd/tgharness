@@ -16,7 +16,7 @@ class RecoveryTransport(unittest.IsolatedAsyncioTestCase):
             args = {"operation": "send", "execute": execute}
             request = {"command": "agent_write", "args": args, "request_id": "small"}
             reader.feed_data(json.dumps(request).encode() + b"\n")
-            with patch.object(ipc, "FRAME_LIMIT", 1024):
+            with patch.object(ipc.config, "ipc_frame_bytes", 1024):
                 reply = json.loads(await server._response_frame(reader, None))
             self.assertEqual(reply["error"]["code"], code)
             self.assertNotIn("PRIVATE", str(reply))

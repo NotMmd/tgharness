@@ -13,8 +13,6 @@ from ..core.refs import format_ref, target
 from ..core.views import topic
 from .media import _collision, _fetch_asset, _members, protected, save_asset
 
-MAX_INPUT = 8 * 1024**2
-
 
 @contextmanager
 def _slot():
@@ -61,7 +59,8 @@ async def _render(parts, motion=None):
     header = json.dumps([list(map(len, parts)), motion]).encode() + b"\n"
     pipe = asyncio.subprocess.PIPE
     process = await asyncio.create_subprocess_exec(
-        sys.executable, "-I", "-m", "tgharness.operations.preview_worker", env={"MALLOC_ARENA_MAX": "2"},
+        sys.executable, "-I", "-m", "tgharness.operations.preview_worker",
+        str(config.preview_input_bytes), str(config.preview_output_bytes), env={"MALLOC_ARENA_MAX": "2"},
         stdin=pipe, stdout=pipe, stderr=asyncio.subprocess.DEVNULL)
     try:
         out, _ = await asyncio.wait_for(process.communicate(b"".join([header, *parts])), 12)
@@ -75,12 +74,12 @@ async def _render(parts, motion=None):
             # for exit before draining that pipe can hang even after kill().
             await process.stdout.read()
             await process.wait()
-    if process.returncode or not out or len(out) > 256 * 1024 + 2048:
+    if process.returncode or not out or len(out) > config.preview_output_bytes + 2048:
         raise HarnessError("PREVIEW_FAILED", "Preview worker stopped.", "Verify decoder dependencies and input limits.")
     header, image = out.split(b"\n", 1)
     status = json.loads(header)
     if image and (not image.startswith(b"\xff\xd8") or not image.endswith(b"\xff\xd9")
-                  or len(image) > 256 * 1024):
+                  or len(image) > config.preview_output_bytes):
         raise HarnessError("PREVIEW_FAILED", "Invalid JPEG output.", "Check the preview worker.")
     return status, image
 
@@ -91,11 +90,12 @@ async def _build(app, assets, motion):
 
 
 async def preview(app, command, args, account):
-    budget = args.get("max_bytes", MAX_INPUT)
+    budget = args.get("max_bytes", config.preview_input_bytes)
     album, allow = args.get("album", False), args.get("allow_original", False)
-    if (type(budget) is not int or not 1 <= budget <= MAX_INPUT
+    if (type(budget) is not int or not 1 <= budget <= config.preview_input_bytes
             or type(album) is not bool or type(allow) is not bool):
-        raise HarnessError("INVALID_ARGUMENT", "Invalid preview options.", "Use boolean flags and --max-bytes 1..8388608.")
+        raise HarnessError("INVALID_ARGUMENT", "Invalid preview options.",
+                           f"Use boolean flags and --max-bytes 1..{config.preview_input_bytes}.")
     count = args.get("frames")
     eid = args.get("emoji_id")
     sheet = args.get("emojis", False)

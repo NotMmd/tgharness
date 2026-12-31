@@ -6,6 +6,7 @@ import threading
 import time
 from functools import lru_cache
 
+from .config import config
 from .errors import HarnessError, public_error
 from .gateway import envelope, error_envelope
 from .mcp_scope import READS, check_chat, denied
@@ -13,20 +14,18 @@ from .refs import ADDRESS_OPS
 from .views import VIEWS
 
 MAX_INPUT = 65536
-MAX_ITEMS = 8
-MAX_BYTES = 131072
 ID = r"[A-Za-z0-9_-]{1,32}"
 
 
 def request_schema(ops=READS):
-    return {"type": "array", "minItems": 1, "maxItems": MAX_ITEMS,
+    return {"type": "array", "minItems": 1, "maxItems": config.batch_items,
             "description": "Ordered independent reads. Check each ok/error; never replay successful items.",
             "items": {"type": "object", "required": ["id", "op"], "additionalProperties": False,
                       "properties": {
                           "id": {"type": "string", "pattern": f"^{ID}$", "description": "Unique within this batch."},
                           "op": {"type": "string", "description": "Enabled reads: " + ", ".join(ops)},
                           "args": {"type": "object", "description": "Read fields only, e.g. {\"chat_id\":\"123\",\"limit\":3}. Omit account, limits overrides, max_tokens and short_refs."},
-                          "max_bytes": {"type": "integer", "minimum": 1024, "maximum": MAX_BYTES, "default": 32768},
+                          "max_bytes": {"type": "integer", "minimum": 1024, "maximum": config.batch_item_bytes, "default": min(32768, config.batch_item_bytes)},
                           "timeout_ms": {"type": "integer", "minimum": 50, "maximum": 30000, "default": 10000}}}}
 
 
@@ -57,7 +56,7 @@ def size(value):
 
 
 def validate(rows):
-    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS or size(rows) > MAX_INPUT:
+    if not isinstance(rows, list) or not 1 <= len(rows) <= config.batch_items or size(rows) > MAX_INPUT:
         raise invalid()
     seen = set()
     for row in rows:
@@ -141,7 +140,7 @@ def prepare(row, allowed, enabled, *, cli):
         args.setdefault("limit", 10)
     if op == "history":
         args["is_scheduled"] = args.pop("scheduled", False)
-        args["max_bytes"] = row.get("max_bytes", 32768)
+        args["max_bytes"] = row.get("max_bytes", min(32768, config.batch_item_bytes))
     if op == "search" and re.fullmatch(r"-?[0-9]+", args.get("from_user", "")):
         args["from_user"] = int(args["from_user"])
     return {"op": op, "inputs": args, "allowed": allowed}
@@ -190,9 +189,9 @@ async def run(pool, account, command, args, rid, perform):
         key = row["id"]
         op = row.get("op") if row.get("op") in READS else "batch"
         try:
-            cap = row.get("max_bytes", 32768)
+            cap = row.get("max_bytes", min(32768, config.batch_item_bytes))
             millis = row.get("timeout_ms", 10000)
-            if (type(cap) is not int or not 1024 <= cap <= MAX_BYTES or
+            if (type(cap) is not int or not 1024 <= cap <= config.batch_item_bytes or
                     type(millis) is not int or not 50 <= millis <= 30000):
                 raise invalid()
             request = prepare(row, allowed, enabled, cli=cli)

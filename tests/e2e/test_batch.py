@@ -24,6 +24,17 @@ class BatchCLI(OfflineCase):
         self.assertEqual((proc.returncode, proc.stderr), (code, ""), proc.stdout)
         return json.loads(proc.stdout)
 
+    def test_configured_batch_reaches_daemon(self):
+        import yaml
+        cfg = yaml.safe_load(self.config.read_text())
+        cfg["harness"].update(batch_items=10, batch_item_bytes=200000)
+        self.config.write_text(yaml.safe_dump(cfg))
+        limits.configure(self.session, {"burst": 12})
+        self.start_server()
+        result = self.pipe([dict(WHO, id=str(i), max_bytes=200000) for i in range(9)])
+        self.assertEqual(result["meta"]["transport"], "ipc")
+        self.assertEqual(result["meta"]["success_count"], 9, result)
+
     def test_direct_and_ipc_order_quota(self):
         limits.configure(self.session, {"burst": 8, "connections": 1})
         for transport in ("direct", "ipc"):

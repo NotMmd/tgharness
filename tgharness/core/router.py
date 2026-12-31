@@ -154,6 +154,15 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 started = time.monotonic()
                 user = await local.verify(app, command, writing)
                 local.require(fresh=writing)
+                if command in {"upload", "send_media"}:
+                    app.me = user
+                elif not writing and command != "me":
+                    from .local_cli import _VerifiedRead
+                    app = _VerifiedRead(app, user)
+            elif command in {"upload", "send_media"} and getattr(app, "me", None) is None:
+                user = await app.get_me()
+                route.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+                app.me = user
             if local is not None and command == "me":
                 result = envelope(user, request_id=request_id, meta={"operation": command,
                                   "duration_ms": round((time.monotonic() - started) * 1000, 3)})

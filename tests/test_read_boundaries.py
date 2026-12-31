@@ -1,0 +1,151 @@
+"""Pagination and dispatch against the installed fork with synthetic RPCs."""
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+from tgharness.core import limits, views
+from tgharness.core.errors import HarnessError
+from tgharness.operations import changes, context, reactions, saved, search, threads
+
+
+class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.chat = NS(id=-1001234567890, type=NS(name="SUPERGROUP"), available_reactions=None)
+        self.app = NS(get_me=AsyncMock(return_value=NS(id=202)), get_chat=AsyncMock(return_value=self.chat),
+                      get_messages=AsyncMock(return_value=NS(id=100, chat=self.chat, empty=False)))
+
+    async def test_invalid_input_before_admission_or_reads(self):
+        for op, args, handler in (("thread", dict(topic_id=0), threads.browse_thread),
+                                  ("replies", dict(message_id=-1), threads.browse_thread),
+                                  ("saved", dict(message_id=0), saved.saved),
+                                  ("saved", dict(ref="bad"), saved.saved)):
+            if op != "saved":
+                args["chat_id"] = self.chat.id
+            with self.subTest(op=op, args=args):
+                with self.assertRaises(HarnessError):
+                    limits.cost(op, args)
+                with self.assertRaises(HarnessError):
+                    await handler(self.app, op, args, "work")
+                self.app.get_me.assert_not_awaited()
+                self.app.get_chat.assert_not_awaited()
+
+    async def test_reaction_ref_reuses_bound_identity_and_full_chat(self):
+        await reactions.inspect_reactions(self.app, "reactions", dict(ref=f"m1:202:{self.chat.id}:100"), "work")
+        self.app.get_chat.assert_awaited_once_with(self.chat.id, force_full=True)
+        self.app.get_me.assert_awaited_once()
+        with self.assertRaises(HarnessError) as cm:
+            await reactions.inspect_reactions(self.app, "reactions", dict(ref=f"m1:303:{self.chat.id}:100"), "work")
+        self.assertEqual(cm.exception.code, "REF_ACCOUNT_MISMATCH")
+        self.app.get_chat.assert_awaited_once()
+
+    async def test_reaction_link_reads_full_chat_once(self):
+        args = dict(ref="https://t.me/example/100")
+        await reactions.inspect_reactions(self.app, "reactions", args, "work")
+        self.app.get_chat.assert_awaited_once()
+        self.assertTrue(self.app.get_chat.await_args.kwargs["force_full"])
+        self.app.get_me.assert_awaited_once()
+
+    async def test_project_once(self):
+        async def stream(*args, **kwargs):
+            yield NS(chat=self.chat, id=8, text="match")
+        self.app.search_messages = self.app.get_chat_history = stream
+        for opts in (dict(local=True), dict(explain=True)):
+            with patch.object(views, "add_rich", wraps=views.add_rich) as rich:
+                args = dict(chat_id=self.chat.id, query="match", view="brief", **opts)
+                rows, _ = await search.search_messages(self.app, "search", args, "work")
+                self.assertEqual(rows[0]["match"]["kind"], "literal")
+                self.assertEqual(rich.call_count, 1)
+
+    async def test_dialog_lookahead_without_a_top_message(self):
+        from pyrogram import Client, raw
+        from tgharness.operations.dialogs import list_dialogs
+        r = raw.types
+        users = [r.User(id=i, first_name="A") for i in (5, 6, 7)]
+        dialogs = [r.Dialog(peer=r.PeerUser(user_id=u.id), top_message=42, read_inbox_max_id=0,
+                            read_outbox_max_id=0, unread_count=1, unread_mentions_count=0,
+                            unread_reactions_count=0, unread_poll_votes_count=0,
+                            notify_settings=r.PeerNotifySettings()) for u in users]
+        self.app.get_dialogs = Client.get_dialogs.__get__(self.app)
+        self.app.get_dialogs_count = AsyncMock(return_value=10)
+        from io import BytesIO
+        from pyrogram.raw.core import TLObject
+        result = r.messages.DialogsSlice(count=10, dialogs=dialogs, users=users, messages=[], chats=[])
+        self.app.invoke = AsyncMock(return_value=TLObject.read(BytesIO(result.write())))
+        rows, meta = await list_dialogs(self.app, "dialogs", dict(view="brief", limit=2), "work")
+        self.assertEqual([d["id"] for d in rows], ["5", "6"])
+        self.assertTrue(meta["has_more"])
+
+    async def test_sparse_forward(self):
+        from pyrogram import Client, raw, utils
+        from tgharness.core.history import history_page
+        ids = [109, 105, 103, 100, 99, 97]
+
+        async def invoke(q, **kw):
+            start = max(0, sum(i >= q.offset_id for i in ids) + q.add_offset)
+            return [NS(id=i, chat=self.chat, text="hi") for i in ids[start:start + q.limit]
+                    if i > q.min_id and (not q.max_id or i < q.max_id)]
+
+        self.app.invoke = invoke
+        self.app.resolve_peer = AsyncMock(return_value=raw.types.InputPeerSelf())
+        self.app.get_chat_history = Client.get_chat_history.__get__(self.app)
+        with patch.object(utils, "parse_messages", AsyncMock(side_effect=lambda app, rows, **kw: rows)):
+            args = dict(chat_id=self.chat.id, view="brief", limit=5, min_id=100, reverse=True)
+            rows, meta = await history_page(self.app, args, "work")
+            self.assertEqual([r["id"] for r in rows], ["103", "105", "109"])
+            self.assertFalse(meta["has_more"])
+            data, _ = await context.message_context(self.app, "https://t.me/example/100", parents=0, around=1)
+            self.assertEqual([r["id"] for r in data["after"]], ["103"])
+            rows = await changes.scan(self.app, self.chat.id, 3, after=100, through=109)
+            self.assertEqual([r.id for r in rows], [103, 105, 109])
+
+    async def test_global_rate_and_empty_tail(self):
+        from pyrogram import Client, raw, utils
+        self.app.search_global = Client.search_global.__get__(self.app)
+        self.app.resolve_peer = AsyncMock(return_value=raw.types.InputPeerSelf())
+        calls = []
+        async def invoke(q, **kw):
+            calls.append((q.offset_id, q.offset_rate, q.limit))
+            rows = [NS(id=i, chat=self.chat, date=None) for i in range(101, 1, -1)]
+            if q.offset_id:
+                rows = [NS(id=1, chat=self.chat, date=None)] if q.offset_rate == 73 else []
+            elif empty:
+                rows[-1] = NS(empty=True, chat=None, date=None)
+            return NS(messages=rows, next_rate=73)
+        self.app.invoke = invoke
+        args = dict(query="abc", scope="main", limit=100)
+        with patch.object(utils, "parse_messages", AsyncMock(side_effect=lambda app, r, **kw: r.messages)):
+            for empty in (False, True):
+                calls.clear()
+                rows, meta = await search.search_messages(self.app, "search_global", args, "work")
+                if empty:
+                    self.assertTrue(meta["partial"])
+                    self.assertGreaterEqual(len(rows), 99)
+                else:
+                    self.assertTrue(meta["has_more"])
+                    self.assertEqual(calls[-1], (2, 73, 1))
+
+    async def test_offset_reads(self):
+        from pyrogram import Client, raw, utils
+        limits_seen = []
+        async def invoke(q, **kw):
+            self.assertLess(len(limits_seen), 25)
+            limits_seen.append(q.limit)
+            chat = self.chat if isinstance(q, raw.functions.messages.GetReplies) else NS(id=202)
+            start = 5000 - q.add_offset
+            return NS(messages=[NS(id=i, chat=chat, empty=False) for i in range(start, start - q.limit, -1)])
+        self.app.invoke = invoke
+        self.app.resolve_peer = AsyncMock(return_value=raw.types.InputPeerSelf())
+        for name in ("get_chat_history", "search_messages", "get_discussion_replies"):
+            setattr(self.app, name, getattr(Client, name).__get__(self.app))
+        with patch.object(utils, "parse_messages", AsyncMock(side_effect=lambda app, r, **kw: r.messages)):
+            for op, method, args in [("saved", saved.saved, {}), ("saved", saved.saved, {"query": "abc"}),
+                                     ("replies", threads.browse_thread, dict(chat_id=self.chat.id, message_id=100))]:
+                args.update(limit=100, view="brief")
+                limits_seen.clear()
+                ids = []
+                for _ in range(10):
+                    rows, meta = await method(self.app, op, args, "work")
+                    args["cursor"] = meta["next_cursor"]
+                    ids.extend(int(row["id"]) for row in rows)
+                self.assertEqual(ids, list(range(5000, 4000, -1)))
+                self.assertEqual(sum(limits_seen), 1018)

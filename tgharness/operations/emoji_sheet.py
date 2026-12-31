@@ -103,8 +103,10 @@ async def render_sheet(app, args, chat, msg, owner, page, budget, allow, count):
     plan = None
     if args.get('layout'):
         from .message_layout import prepare, snapshot
-        version = snapshot(msg)
-        plan = prepare(msg, page)
+        from ..core.views import AUTO, project
+        row = project(msg, AUTO)
+        version = snapshot(msg, row)
+        plan = prepare(msg, page, row)
         items, total = plan.items, len(plan.slots)
     else:
         items, total = _inventory(msg, page)

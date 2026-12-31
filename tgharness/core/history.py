@@ -48,7 +48,39 @@ async def _scope(app, account, args, owner, chat):
     return (*cursor_scope(account, args), owner, chat)
 
 
+async def _forward(app, chat, count, low, high):
+    from pyrogram.methods.messages.get_chat_history import get_chunk
+    # Position just *above* the exclusive lower ID, not on the anchor itself.
+    # Move min_id too: a short last page may overlap when Telegram clamps the offset.
+    while count and low < 2**31 - 1:
+        size = min(count, 100)
+        rows = await get_chunk(client=app, chat_id=chat, limit=size, min_id=low, max_id=high,
+                               offset_id=low + 1, offset=-size, reverse=True)
+        if not rows:
+            return
+        advanced = False
+        for msg in rows:
+            if msg.id <= low:
+                continue
+            if high and msg.id >= high:
+                return
+            yield msg
+            advanced = True
+            low = msg.id
+            count -= 1
+            if not count:
+                return
+        if not advanced or len(rows) < size:
+            return
+
+
 async def _messages(app, chat, count, low, high, reverse, scheduled):
+    if reverse and not scheduled:
+        from pyrogram.client import Client
+        if getattr(app.get_chat_history, "__func__", None) is Client.get_chat_history:
+            async for msg in _forward(app, chat, count, low, high):
+                yield msg
+            return
     # The fork repeats the first RPC's limit on every page. Split off the
     # short final page, not scheduled history (one unpaged Telegram RPC).
     tail = count % 100 if count > 100 and not scheduled else 0

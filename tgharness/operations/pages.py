@@ -20,7 +20,7 @@ def bounds(args):
 
 def _token(scope, keys, position, positions=None):
     if positions is not None:
-        # Single-chat server search can recheck one overlapping boundary row.
+        # Offset-addressable reads can recheck one overlapping boundary row.
         index = positions[position - 1]
         data = json.dumps([scope, index, keys[position - 1]], sort_keys=True).encode()
         return f"s1.{index}.{hashlib.sha256(data).hexdigest()[:24]}"
@@ -96,14 +96,28 @@ def search_window(command, args):
     return offset, min(1000, start + bounds(args) + 1) - offset
 
 
+async def offset_pages(method, chat, offset, count, **filters):
+    # The SDK repeats the initial limit on the last RPC, even for a one-row tail.
+    while count > 0:
+        size = min(100, count)
+        end = offset + size
+        async for msg in method(chat, offset=offset, limit=size, **filters):
+            yield msg
+            offset += 1
+        if offset < end:
+            break
+        count -= size
+
+
 def message_page(command, args, account, items, *, partial=False, legacy=False, matches=None, owner=None,
-                 positions=None):
+                 positions=None, projected=None):
     fields = fields_for(args.get("view", "brief"), None)
 
     def render(msg):
         if legacy:
             return msg
-        row = {"chat_id": str(msg.chat.id), **project(msg, fields)}
+        body = projected[(msg.chat.id, msg.id)] if projected is not None else project(msg, fields)
+        row = {"chat_id": str(msg.chat.id), **body}
         if owner is not None:
             row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
         if matches is not None:

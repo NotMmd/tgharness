@@ -7,8 +7,9 @@ from ..core.views import AUTO, menu_digest, project
 from . import emoji
 
 
-def snapshot(msg):
-    row = project(msg, AUTO)
+def snapshot(msg, row=None):
+    if row is None:
+        row = project(msg, AUTO)
     return digest(row, menu_digest(msg, row))
 
 
@@ -144,8 +145,9 @@ class Plan:
         return status['items']
 
 
-def prepare(msg, page):
-    row = project(msg, AUTO)
+def prepare(msg, page, row=None):
+    if row is None:
+        row = project(msg, AUTO)
     plan = Plan(page)
     quote = row.get('quote')
     if quote:

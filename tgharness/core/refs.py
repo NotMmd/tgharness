@@ -44,7 +44,7 @@ def parse_ref(value):
     return parts
 
 
-async def target(app, args, *, identify=False):
+async def target(app, args, *, identify=False, user=None, full=False):
     """Resolve exactly once; keep the checked chat for its media protections."""
     from .mcp_scope import check_chat
     from ..operations.context import linked_message, _fetch
@@ -57,7 +57,7 @@ async def target(app, args, *, identify=False):
         if "chat_id" in args or "message_id" in args:
             raise invalid()
         if isinstance(value, str) and value.startswith(("https://", "t.me/")):
-            chat, msg = await linked_message(app, value, allowed=allowed)
+            chat, msg = await linked_message(app, value, allowed=allowed, full=full)
             return chat, msg, (await app.get_me()).id if identify else None
         owner, chat_id, mid, thread = parse_ref(value)
     else:
@@ -68,12 +68,12 @@ async def target(app, args, *, identify=False):
     if isinstance(chat_id, int):
         check_chat(chat_id, allowed)
     if owner is not None or identify:
-        current = (await app.get_me()).id
+        current = (user if user is not None else await app.get_me()).id
         if owner is not None and current != owner:
             raise HarnessError("REF_ACCOUNT_MISMATCH", "Reference belongs to another account.",
                                "Verify the selected identity. Do not switch accounts automatically.")
         owner = current
-    chat = await checked_chat(app, chat_id)
+    chat = await checked_chat(app, chat_id, full=full)
     check_chat(chat.id, allowed)
     msg = await _fetch(app, chat.id, mid)
     if thread is not None and topic(msg) != thread:

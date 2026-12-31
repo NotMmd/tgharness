@@ -34,9 +34,10 @@ def state(msg):
     return counts, None if unavailable else [key for _, key in sorted(chosen)]
 
 
-async def policy(app, chat_id, user):
+async def policy(app, chat_id, user, *, chat=None):
     from pyrogram import raw
-    chat = await app.get_chat(chat_id, force_full=True)
+    if chat is None:
+        chat = await app.get_chat(chat_id, force_full=True)
     if chat.id != chat_id:
         raise HarnessError("TARGET_MISMATCH", "Unexpected reaction destination.", "Check the original chat.")
     rule = chat.available_reactions
@@ -58,15 +59,15 @@ async def policy(app, chat_id, user):
 
 
 async def inspect_reactions(app, command, args, account):
-    chat, msg, _ = await target(app, args)
+    me = await app.get_me()
+    chat, msg, _ = await target(app, args, user=me, full=True)
     counts, mine = state(msg)
     selected = args.get("recall_pack")
     restricted = emoji.protected(chat, msg)
     if selected is not None and restricted:
         raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral message.", "Do not recall notes here.")
-    me = await app.get_me()
     data = dict(reference(chat.id, msg.id), counts=counts, mine=mine, custom_emoji=emoji.occurrences(msg),
-                protected=restricted, policy=await policy(app, chat.id, me))
+                protected=restricted, policy=await policy(app, chat.id, me, chat=chat))
     if args.get("with_version"):
         from ..core.views import observed_version
         data["target_version"] = observed_version(msg, me.id)

@@ -22,8 +22,8 @@ async def scan(app, chat, count, *, after=None, through=None):
     previous = after if after is not None else 2**31
     # Leave room for the exclusive lower boundary when the forward page is one item.
     fetch = max(2, count) if after is not None else count
-    async for msg in app.get_chat_history(chat, min_id=after or 0, max_id=0, limit=fetch,
-                                          reverse=after is not None, is_scheduled=False):
+    from ..core.history import _messages
+    async for msg in _messages(app, chat, fetch, after or 0, 0, after is not None, False):
         if getattr(getattr(msg, "chat", None), "id", None) != chat:
             raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the chat.")
         mid = checked_id(msg.id)

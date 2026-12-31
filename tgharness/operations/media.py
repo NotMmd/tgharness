@@ -10,7 +10,7 @@ from pathlib import Path
 from ..core.config import config
 from ..core.errors import HarnessError
 from ..core.progress import reporter
-from ..core.views import DETAIL, present, project, sid, topic
+from ..core.views import present, project, sid, topic
 from ..core.refs import target as resolve_target
 from .pages import message_page
 from .threads import reference
@@ -111,6 +111,8 @@ async def _fetch_asset(app, file_id, size):
     report = reporter.get()
     async with aclosing(app.stream_media(file_id)) as stream:
         async for chunk in stream:
+            if not chunk and len(data) == size:
+                break  # PyroTGFork emits an empty terminal chunk on exact MiB boundaries.
             if not chunk or len(data) + len(chunk) > size:
                 raise _incomplete()
             data.extend(chunk)
@@ -286,7 +288,7 @@ async def media_operation(app, command, args, account):
     mid = target.id
     if command == "media_info":
         restricted = _restricted(target, chat)
-        info = project(target, DETAIL)
+        info = project(target, {"media", "file", "link"})
         return dict(reference(chat.id, mid), protected=restricted,
                     **present(media=info.get("media"), album_id=sid(target.media_group_id),
                               file=info.get("file"), link=info.get("link"))), {}

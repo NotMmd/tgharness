@@ -2,8 +2,8 @@ import re
 from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
-from ..core.views import BRIEF, project
-from .pages import message_page, search_window
+from ..core.views import fields_for, project
+from .pages import message_page, offset_pages, search_window
 
 # Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
 FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
@@ -81,17 +81,29 @@ async def _nearby(app, args):
                        before=len(older), after=len(newer), scan_incomplete=len(ids) < before + after)
 
 
-async def _chat_search(app, chat, offset, count, **filters):
-    # The SDK repeats the initial limit on the last RPC, even for a one-row tail.
-    while count:
-        size = min(100, count)
-        end = offset + size
-        async for msg in app.search_messages(chat, offset=offset, limit=size, **filters):
+async def _global(app, query, kind, folder, count):
+    # The fork discards next_rate and dereferences the tail before yielding any hits.
+    from pyrogram import raw, utils
+    peer = raw.types.InputPeerEmpty()
+    rate = mid = 0
+    while count > 0:
+        response = await app.invoke(raw.functions.messages.SearchGlobal(
+            q=query, filter=kind.value(), min_date=0, max_date=0, folder_id=folder,
+            offset_rate=rate, offset_peer=peer, offset_id=mid, limit=min(100, count)),
+            sleep_threshold=0, retries=0)
+        rows = (await utils.parse_messages(app, response, replies=0))[:count]
+        for msg in rows:
             yield msg
-            offset += 1
-        if offset < end:
-            break
-        count -= size
+        count -= len(rows)
+        if not rows or count <= 0 or isinstance(response, raw.types.messages.Messages):
+            return
+        last = rows[-1]
+        if not last or getattr(last, "empty", False) or not getattr(last, "chat", None):
+            return  # Already marked partial by the caller. No trustworthy continuation.
+        rate = getattr(response, "next_rate", None)
+        if rate is None:
+            rate = utils.datetime_to_timestamp(last.date)
+        mid, peer = last.id, await app.resolve_peer(last.chat.id)
 
 
 async def search_messages(app, command, args, account):
@@ -129,7 +141,7 @@ async def search_messages(app, command, args, account):
         if not query.strip() or scope not in ("main", "archive", "all"):
             raise HarnessError("INVALID_ARGUMENT", "Query and scope required.", "Provide text and --scope main|archive|all.")
         for folder in {"main": [0], "archive": [1], "all": [0, 1]}[scope]:
-            streams.append(app.search_global(query, filter=kind, limit=count, chat_list=folder))
+            streams.append(_global(app, query, kind, folder, count))
     else:
         dates = {field: _date(args[key]) for key, field in (("since", "min_date"), ("until", "max_date"))
                  if args.get(key) is not None}
@@ -139,7 +151,7 @@ async def search_messages(app, command, args, account):
             streams.append(app.get_chat_history(args["chat_id"], limit=count, min_id=0, max_id=0,
                                                 reverse=False, is_scheduled=False))
         else:
-            streams.append(_chat_search(app, args["chat_id"], offset or 0, count,
+            streams.append(offset_pages(app.search_messages, args["chat_id"], offset or 0, count,
                                         query="" if local else query, filter=kind, from_user=args.get("from_user"),
                                         message_thread_id=topic, **dates))
     owner = (await app.get_me()).id if args.get("refs") else None
@@ -159,11 +171,12 @@ async def search_messages(app, command, args, account):
                 positions.append(offset + seen)
             items[key] = msg
         partial |= (offset or 0) + seen >= 1000 or (local and seen >= count)
-    matches = None
+    matches = projected = None
     if local or args.get("explain"):
-        matches = {}
+        matches, projected = {}, {}
+        fields = fields_for(args.get("view", "brief"), None)
         for key, msg in items.items():
-            row = project(msg, BRIEF)
+            row = project(msg, fields)
             partial |= bool(row.get("rich_partial"))
             hit = _match(row, query, needle) if needle.strip() else None
             if not hit and not local:
@@ -172,6 +185,7 @@ async def search_messages(app, command, args, account):
                 if media and hit["kind"] == "telegram":
                     hit["filter"] = media
                 matches[key] = hit
+                projected[key] = row
         if local:
             items = {key: items[key] for key in matches}
     if len(streams) > 1:
@@ -179,7 +193,7 @@ async def search_messages(app, command, args, account):
     legacy = command == "search" and matches is None and owner is None and not any(args.get(k) for k in (
         "view", "media", "topic", "from_user", "since", "until"))
     data, meta = message_page(command, args, account, items, partial=partial, legacy=legacy,
-                              matches=matches, owner=owner, positions=positions)
+                              matches=matches, owner=owner, positions=positions, projected=projected)
     if neighborhood is not None:
         meta.update(neighborhood)
     elif local:

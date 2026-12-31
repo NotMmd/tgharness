@@ -22,6 +22,50 @@ def scan_window(command, args):
     return folder, cap, need
 
 
+async def _dialogs(app, limit, folder, include_pinned):
+    from pyrogram import raw, types, utils
+    from pyrogram.client import Client
+    if getattr(app.get_dialogs, "__func__", None) is not Client.get_dialogs:
+        async for dialog in app.get_dialogs(limit=limit, pinned_only=include_pinned, chat_list=folder):
+            yield dialog
+        return
+    # The SDK drops a whole page if the last dialog has no visible top message.
+    peer = raw.types.InputPeerEmpty()
+    date = mid = 0
+    seen = set()
+    while len(seen) < limit:
+        result = await app.invoke(raw.functions.messages.GetDialogs(
+            offset_date=date, offset_id=mid, offset_peer=peer, limit=min(100, limit - len(seen)),
+            hash=0, exclude_pinned=not include_pinned, folder_id=folder), retries=0, sleep_threshold=0)
+        users = {u.id: u for u in result.users}
+        chats = {c.id: c for c in result.chats}
+        tops = {(utils.get_peer_id(m.peer_id), m.id): m for m in result.messages
+                if not isinstance(m, raw.types.MessageEmpty)}
+        last = None
+        for item in result.dialogs:
+            if not isinstance(item, raw.types.Dialog):
+                continue
+            cid = utils.get_peer_id(item.peer)
+            if cid in seen:
+                continue
+            dialog = types.Dialog._parse(app, item, {}, users, chats)
+            if not dialog or not dialog.chat:
+                continue
+            top = tops.get((cid, item.top_message))
+            if top:
+                dialog.top_message = await types.Message._parse(app, top, users, chats, replies=0)
+                if dialog.top_message and dialog.top_message.date:
+                    last = dialog
+            seen.add(cid)
+            yield dialog
+            if len(seen) == limit:
+                return
+        if last is None or isinstance(result, raw.types.messages.Dialogs):
+            return
+        mid, date = last.top_message.id, utils.datetime_to_timestamp(last.top_message.date)
+        peer = await app.resolve_peer(last.chat.id)
+
+
 async def list_dialogs(app, command, args, account):
     folder, cap, need = scan_window(command, args)
     folders = {"main": 0, "archive": 1}
@@ -33,13 +77,13 @@ async def list_dialogs(app, command, args, account):
         found = {}
         # Fork 2.2.24.1 maps pinned_only to NOT exclude_pinned. True can
         # return both kinds. Check the actual flag, never trust the name.
-        async for dialog in app.get_dialogs(limit=need, pinned_only=True, chat_list=number):
+        async for dialog in _dialogs(app, need, number, True):
             found.setdefault(dialog.chat.id, dialog)
         reported = None
         if len(found) < need or need > cap:
             reported = await app.get_dialogs_count(chat_list=number)
         if reported is not None and len(found) < min(reported, need, cap):
-            async for dialog in app.get_dialogs(limit=min(need, cap), pinned_only=False, chat_list=number):
+            async for dialog in _dialogs(app, min(need, cap), number, False):
                 found.setdefault(dialog.chat.id, dialog)
                 if len(found) >= min(need, cap):
                     break

@@ -84,7 +84,7 @@ def video(raw, codec, count, *, alpha=False):
             if last is not None and ms <= last[0]:
                 raise ValueError
             last = ms, frame
-            if n % step == 0:
+            if n == 0 or (count > 2 and n % step == 0):
                 samples.append((ms, small(frame, alpha=alpha)))
                 if len(samples) == 48:
                     samples = samples[::2]

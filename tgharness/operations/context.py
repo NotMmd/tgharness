@@ -25,7 +25,7 @@ async def discussion_root(app, chat, mid):
     return root
 
 
-async def _comment(app, chat, mid, comment, allowed):
+async def _comment(app, chat, mid, comment, allowed, full):
     from ..core.mcp_scope import check_chat
     from .threads import checked_chat, reference
 
@@ -34,7 +34,7 @@ async def _comment(app, chat, mid, comment, allowed):
     root = await discussion_root(app, chat, mid)
     group_id = root.chat.id
     check_chat(group_id, allowed)
-    group = await checked_chat(app, group_id)
+    group = await checked_chat(app, group_id, full=full)
     if group.type.name != "SUPERGROUP":
         raise HarnessError("TARGET_MISMATCH", "Unexpected discussion peer.", "Check the original link.")
     msg = await _fetch(app, group.id, comment)
@@ -47,27 +47,27 @@ async def _comment(app, chat, mid, comment, allowed):
     return group, msg, {"source": reference(chat.id, mid), "root": reference(group.id, root.id)}
 
 
-async def _locate(app, link, *, allowed=None):
+async def _locate(app, link, *, allowed=None, full=False):
     from ..core.mcp_scope import check_chat
     ref, thread, mid, comment = parse_target(link)
     if isinstance(ref, int):
         check_chat(ref, allowed)
-    chat = await app.get_chat(ref, force_full=False)
+    chat = await app.get_chat(ref, force_full=full and comment is None)
     if chat:
         check_chat(chat.id, allowed)
     if (not chat or getattr(getattr(chat, "type", None), "name", "") not in {"SUPERGROUP", "CHANNEL"}
             or (isinstance(ref, int) and chat.id != ref)):
         raise HarnessError("TARGET_MISMATCH", "Unexpected peer for this link.", "Check the chat and account.")
     if comment is not None:
-        return await _comment(app, chat, mid, comment, allowed)
+        return await _comment(app, chat, mid, comment, allowed, full)
     msg = await _fetch(app, chat.id, mid)
     if thread is not None and thread != topic(msg):
         raise HarnessError("TOPIC_MISMATCH", "Topic ID does not match the message.", "Check the original topic link.")
     return chat, msg, None
 
 
-async def linked_message(app, link, *, allowed=None):
-    chat, msg, _ = await _locate(app, link, allowed=allowed)
+async def linked_message(app, link, *, allowed=None, full=False):
+    chat, msg, _ = await _locate(app, link, allowed=allowed, full=full)
     return chat, msg
 
 
@@ -286,8 +286,9 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
             continue
         newer = side == "after"
         try:
-            async for msg in app.get_chat_history(chat_id, limit=around, reverse=newer, is_scheduled=False,
-                                                  min_id=target.id if newer else 0, max_id=0 if newer else target.id):
+            from ..core.history import _messages
+            async for msg in _messages(app, chat_id, around, target.id if newer else 0,
+                                       0 if newer else target.id, newer, False):
                 if getattr(msg, "empty", False) or msg.id in seen or msg.chat.id != chat_id:
                     continue
                 if (msg.id > target.id) != newer or topic(msg) != topic(target):

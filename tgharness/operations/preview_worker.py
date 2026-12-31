@@ -135,10 +135,12 @@ def main():
 def process(stream, output, max_input=8 * 1024**2, max_output=MAX_OUTPUT):
     lengths, motion = json.loads(stream.readline(256))
     if (not isinstance(lengths, list) or not 1 <= len(lengths) <= 10
-            or any(type(n) is not int or n < 0 for n in lengths) or sum(lengths) > max_input):
+            or any(type(n) is not int or n < 0 for n in lengths)):
         return 1
     emoji = motion and motion[0] == "emoji"
     layout = motion and motion[0] == "layout"
+    if sum(lengths[1:] if layout else lengths) > max_input:
+        return 1
     if layout or emoji:
         if layout:
             if lengths[0] > 128 * 1024:

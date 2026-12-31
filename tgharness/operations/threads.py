@@ -2,7 +2,7 @@
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid, topic
 from .context import _fetch, discussion_root
-from .pages import message_page, page, window
+from .pages import message_page, page, search_window, window
 
 
 def checked_id(value):
@@ -11,8 +11,8 @@ def checked_id(value):
     return value
 
 
-async def checked_chat(app, ref):
-    chat = await app.get_chat(ref, force_full=False)
+async def checked_chat(app, ref, *, full=False):
+    chat = await app.get_chat(ref, force_full=full)
     if not chat or not chat.id or (isinstance(ref, int) and chat.id != ref):
         raise HarnessError("TARGET_MISMATCH", "Unexpected chat.", "Verify the chat and account.")
     return chat
@@ -92,8 +92,33 @@ async def _topics(app, chat_id, query, count, detail):
     return items, partial or scanned >= 1000
 
 
+def thread_id(command, args):
+    if command == "thread":
+        return checked_id(args.get("topic_id"))
+    if command == "replies" and "ref" not in args:
+        return checked_id(args.get("message_id"))
+
+
+async def _replies(app, chat, mid, offset, count):
+    from pyrogram import raw, utils
+    peer = await app.resolve_peer(chat)
+    while count > 0:
+        response = await app.invoke(raw.functions.messages.GetReplies(
+            peer=peer, msg_id=mid, offset_id=0, offset_date=0, add_offset=offset,
+            limit=min(count, 100), max_id=0, min_id=0, hash=0), retries=0, sleep_threshold=0)
+        rows = (await utils.parse_messages(app, response, replies=0))[:count]
+        for msg in rows:
+            yield msg
+        if not rows or isinstance(response, raw.types.messages.Messages):
+            return
+        count -= len(rows)
+        offset += len(rows)
+
+
 async def browse_thread(app, command, args, account):
-    count = window(args)
+    offset, count = (None, window(args)) if command == "topics" else search_window(command, args)
+    positions = [] if offset is not None else None
+    mid = thread_id(command, args)
     source = None
     if command == "replies" and "ref" in args:
         from ..core.refs import target
@@ -119,12 +144,11 @@ async def browse_thread(app, command, args, account):
         return data, meta
 
     if command == "thread":
-        mid = checked_id(args["topic_id"])
         obj = await checked_topic(app, chat.id, mid)
         root_chat, root_id = chat.id, mid
         extra = {"topic": describe_topic(obj, detail)}
     else:
-        mid = source.id if source is not None else checked_id(args["message_id"])
+        mid = source.id if source is not None else mid
         if chat.type.name == "CHANNEL":
             root = await discussion_root(app, chat, mid)
         else:
@@ -134,12 +158,15 @@ async def browse_thread(app, command, args, account):
         root_chat, root_id = root.chat.id, root.id
         extra = {"source": reference(chat.id, mid), "root": reference(root_chat, root_id)}
 
-    async for msg in app.get_discussion_replies(root_chat, root_id, limit=count):
+    async for msg in _replies(app, root_chat, root_id, offset or 0, count):
         scanned += 1
         if (not msg or msg.empty or not msg.chat or msg.chat.id != root_chat or msg.id == root_id
                 or (command == "thread" and topic(msg) != mid) or (root_chat, msg.id) in items):
             partial = True
             continue
         items[root_chat, msg.id] = msg
-    data, meta = message_page(command, args, account, items, partial=partial or scanned >= 1000)
+        if positions is not None:
+            positions.append(offset + scanned)
+    data, meta = message_page(command, args, account, items, positions=positions,
+                              partial=partial or (offset or 0) + scanned >= 1000)
     return data, {**meta, **extra}

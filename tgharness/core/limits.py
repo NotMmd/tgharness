@@ -271,11 +271,16 @@ def cost(command, args, *, media_cache=False):
         return (14 if args.get("album") else 4) + 2 * int(comment) + int(bool(args.get("emoji_id")))
     if command in {"emoji", "reactions"}:
         return (5 if command == "reactions" else 4) + (2 if comment else int(bool(args.get("ref"))))
+    if command in ("thread", "replies"):
+        from ..operations.threads import thread_id
+        thread_id(command, args)
     if command == "saved":
-        from ..operations.pages import window
+        from ..operations.saved import validate_address
+        from ..operations.pages import search_window
+        validate_address(args)
         if args.get("message_id") is not None or args.get("ref") is not None:
             return 2
-        return 1 + math.ceil(window(args) / 100)  # identity + bounded search/history
+        return 1 + math.ceil(search_window(command, args)[1] / 100)  # identity + bounded search/history
     if command in ("poll_results", "draft", "folders"):
         return 2  # identity or chat + raw snapshot
     if command in ("permissions", "capabilities"):

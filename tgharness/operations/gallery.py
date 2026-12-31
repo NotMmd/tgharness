@@ -150,7 +150,7 @@ async def render(app, docs, data, meta, args):
     from .media import _collision, save_asset
     allow = args.get("allow_original", False)
     frames = args.get("frames")
-    size = budget(args, 6 * emoji.MAX_ORIGINAL)
+    size = min(budget(args, 6 * emoji.MAX_ORIGINAL), config.preview_input_bytes)
     if type(allow) is not bool or (frames is not None and (not allow or type(frames) is not int or not 2 <= frames <= 6)):
         raise invalid()
     items = data["items"]

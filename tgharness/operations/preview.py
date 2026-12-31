@@ -33,7 +33,7 @@ def _slot():
         os.close(fd)
 
 
-def _select(msg, allow):
+def _select(msg, allow, budget=None, *, smallest=False):
     # Photo.thumbs can omit the only smaller size under a progressive original.
     # The fork sorts Photo.sizes by file size and exposes its last as the original.
     photo, doc = getattr(msg, "photo", None), getattr(msg, "document", None)
@@ -49,10 +49,33 @@ def _select(msg, allow):
                   and (not photo or (original.file_size and t.file_size < original.file_size
                                      and t.width * t.height < original.width * original.height))]
     if candidates:
-        return max(candidates, key=lambda t: t.width * t.height), "thumbnail"
+        if smallest:
+            return min(candidates, key=lambda t: t.file_size), "thumbnail"
+        fitting = [t for t in candidates if budget is None or t.file_size <= budget]
+        if not fitting:
+            raise HarnessError("SIZE_LIMIT", "No thumbnail fits.", "Check the preview budget.")
+        return max(fitting, key=lambda t: t.width * t.height), "thumbnail"
     if allow and original.file_id and original.file_size and original.file_size > 0:
         return original, "original"
     return None, None
+
+
+async def _exchange(process, header, parts):
+    # Bound writes instead of joining the payload or buffering a full copy in the pipe.
+    try:
+        process.stdin.write(header)
+        for part in parts:
+            view = memoryview(part)
+            for start in range(0, len(view), 65536):
+                process.stdin.write(view[start:start + 65536])
+                await process.stdin.drain()
+    except (BrokenPipeError, ConnectionResetError):
+        pass  # The worker can reject a header before consuming the payload.
+    finally:
+        process.stdin.close()
+    out = await process.stdout.read()
+    await process.wait()
+    return out
 
 
 async def _render(parts, motion=None):
@@ -63,14 +86,14 @@ async def _render(parts, motion=None):
         str(config.preview_input_bytes), str(config.preview_output_bytes), env={"MALLOC_ARENA_MAX": "2"},
         stdin=pipe, stdout=pipe, stderr=asyncio.subprocess.DEVNULL)
     try:
-        out, _ = await asyncio.wait_for(process.communicate(b"".join([header, *parts])), 12)
+        out = await asyncio.wait_for(_exchange(process, header, parts), 12)
     finally:
         if process.returncode is None:
             try:
                 process.kill()
             except ProcessLookupError:
                 pass
-            # A cancelled communicate() may leave pipe reads paused. Waiting
+            # A cancelled read may leave pipe reads paused. Waiting
             # for exit before draining that pipe can hang even after kill().
             await process.stdout.read()
             await process.wait()
@@ -85,7 +108,15 @@ async def _render(parts, motion=None):
 
 
 async def _build(app, assets, motion):
-    parts = [await _fetch_asset(app, asset.file_id, asset.file_size) if asset else b"" for asset in assets]
+    fetched, parts = {}, []
+    for asset in assets:
+        if not asset:
+            parts.append(b"")
+            continue
+        key = (asset.file_id, asset.file_size)
+        if key not in fetched:
+            fetched[key] = await _fetch_asset(app, *key)
+        parts.append(fetched[key])
     return await _render(parts, motion)
 
 
@@ -135,13 +166,24 @@ async def preview(app, command, args, account):
             asset, codec = await select_asset(app, msg, args)
             source, motion = "original", (codec, count)
         else:
-            asset, source = _select(msg, allow)
+            asset, source = _select(msg, allow, budget)
         assets.append(asset)
         items.append({"index": index, "ref": format_ref(owner, chat.id, msg.id, topic(msg)), "source": source})
     total = sum(asset.file_size for asset in assets if asset)
     if not total:
         raise HarnessError("NO_PREVIEW", "No usable thumbnail or still image.",
                            "Inspect media-info. Only allow original images with explicit permission.")
+    if album and total > budget:
+        # Reserve the smallest available rendition for every other tile before upgrades.
+        smallest = [_select(msg, allow, smallest=True) for msg in messages]
+        assets = [a for a, _ in smallest]
+        total = sum(a.file_size for a in assets if a)
+        if total <= budget:
+            for i, asset in enumerate(assets):
+                if asset and items[i]["source"] == "thumbnail":
+                    total -= asset.file_size
+                    assets[i], _ = _select(messages[i], allow, budget - total)
+                    total += assets[i].file_size
     if total > budget:
         raise HarnessError("SIZE_LIMIT", "Media exceeds the total budget.", "Check media-info and the download grant.")
     kind = "sheet" if album else "preview"

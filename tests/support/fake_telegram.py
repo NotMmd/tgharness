@@ -974,7 +974,8 @@ class OfflineClient:
         from pyrogram.enums import MessagesFilter
         if chat_id == "me":
             assert query == "طرح" and filter == MessagesFilter.EMPTY
-            yield self.saved_message(90)
+            if not offset:
+                yield self.saved_message(90)
             return
         if Path("agent-hard").exists():
             found = 0
@@ -1004,15 +1005,6 @@ class OfflineClient:
         ids = {MessagesFilter.PINNED: [44], MessagesFilter.MENTION: [45]}.get(filter, [42, 41, 39])
         for mid in ids[offset:offset + limit]:
             yield rich_message(mid)
-
-    async def search_global(self, query, *, filter, limit, chat_list):
-        assert query == "report" and chat_list in (0, 1)
-        item = rich_message(42)
-        item.chat.id -= chat_list
-        if chat_list:
-            item.chat.username = "archive_test"
-        yield item
-        yield item
 
     def native_send(self, query):
         from io import BytesIO
@@ -1187,6 +1179,29 @@ class OfflineClient:
         from runpy import run_path
         assert sleep_threshold == 0 and retries == 0
         from pyrogram import raw
+        if isinstance(query, (raw.functions.messages.SearchGlobal, raw.functions.messages.GetReplies)):
+            from io import BytesIO
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            cid = 1234567890
+            text, username = "fixture", "example"
+            if isinstance(query, raw.functions.messages.SearchGlobal):
+                assert query.q == "report" and query.folder_id in (0, 1)
+                cid += query.folder_id
+                # Exercise token cuts and ensure the hidden archive peer is not leaked.
+                username = "archive_test" if query.folder_id else "example"
+                text = "report: " + "گزارش گروه پروژه " * 12
+                ids = [42, 42][:query.limit]
+            else:
+                assert query.peer.channel_id == cid and query.msg_id in (7, 42)
+                ids = ([44, 43, 41] if query.msg_id == 7 else [44, 43])[query.add_offset:query.add_offset + query.limit]
+            channel = r.Channel(id=cid, title="forum", username=username, photo=r.ChatPhotoEmpty(),
+                                date=1, forum=True, megagroup=True)
+            rows = [r.Message(id=i, date=1735819200+i, message=text, from_id=r.PeerUser(user_id=83),
+                              peer_id=r.PeerChannel(channel_id=cid), reply_to=r.MessageReplyHeader(
+                                  forum_topic=True, reply_to_msg_id=i - 1, reply_to_top_id=8 if i == 41 else 7)) for i in ids]
+            result = r.messages.Messages(messages=rows, users=[r.User(id=83, first_name="مینا")], chats=[channel], topics=[])
+            return TLObject.read(BytesIO(result.write()))
         if isinstance(query, (raw.functions.messages.RequestMainWebView, raw.functions.messages.RequestAppWebView)):
             assert query.peer.user_id == 74 and query.platform == 'web'
             name = '@main'
@@ -1584,14 +1599,6 @@ class OfflineClient:
         assert chat_id == -1001111111111 and message_id == 66
         return rich_message(42)
 
-    async def get_discussion_replies(self, chat_id, message_id, limit):
-        assert chat_id == -1001234567890 and message_id in (7, 42)
-        for mid in ([44, 43, 41] if message_id == 7 else [44, 43])[:limit]:
-            msg = rich_message(mid)
-            if mid == 41:
-                msg.message_thread_id = 8
-            yield msg
-
     async def _media(self, kind, **kwargs):
         from pyrogram import enums
         from pyrogram.client import Client as ForkClient
@@ -1686,7 +1693,7 @@ class OfflineClient:
         if self.dispatcher is not None:
             await self.dispatcher.stop()
 
-    async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled):
+    async def get_chat_history(self, chat_id, *, limit, min_id, max_id, reverse, is_scheduled, offset=0):
         if Path("trace-context").exists():
             with Path("trace-context").open("a") as log:
                 print("history", file=log)
@@ -1701,7 +1708,7 @@ class OfflineClient:
             await self.pause_read("history")
         if chat_id == "me":
             assert not is_scheduled and not reverse
-            for mid in (91, 90)[:limit]:
+            for mid in (91, 90)[offset:offset + limit]:
                 yield self.saved_message(mid)
             return
         if is_scheduled and hasattr(self, "queued"):

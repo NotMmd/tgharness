@@ -1,7 +1,7 @@
 """Account-local Saved Messages. 'me' is fixed by the session, never by a caller."""
 from ..core.errors import HarnessError
 from ..core.refs import parse_ref
-from .pages import message_page, window
+from .pages import message_page, offset_pages, search_window
 from .threads import checked_id
 
 
@@ -30,6 +30,13 @@ def check_message(msg, uid, mid=None):
     return uid, checked_id(msg.id)
 
 
+def validate_address(args):
+    if args.get("message_id") is not None:
+        checked_id(args["message_id"])
+    if args.get("ref") is not None:
+        return parse_ref(args["ref"])
+
+
 async def saved(app, command, args, account):
     from pyrogram.enums import MessagesFilter
     query, ref, mid = (args.get(k) for k in ("query", "ref", "message_id"))
@@ -41,29 +48,36 @@ async def saved(app, command, args, account):
                            "Use saved [QUERY], --ref ADDRESS or --message-id ID. Page only lists and searches.")
     args = {k: v for k, v in args.items() if v is not None}
     args.setdefault("view", "brief")
-    size = window(args)
+    offset, size = search_window(command, args)
+    positions = [] if offset is not None else None
+    address = validate_address(args)
     uid = await identity(app)
     if ref is not None:
-        owner, chat, mid, thread = parse_ref(ref)
+        owner, chat, mid, thread = address
         if owner != uid or chat != uid or thread is not None:
             raise mismatch()
     items = {}
     scanned = 0
     if mid is not None:
-        msg = await app.get_messages("me", message_ids=checked_id(mid), replies=0)
+        msg = await app.get_messages("me", message_ids=mid, replies=0)
         items[check_message(msg, uid, mid)] = msg
     else:
         if query is not None:
-            stream = app.search_messages("me", query=query, limit=size, filter=MessagesFilter.EMPTY)
+            stream = offset_pages(app.search_messages, "me", offset or 0, size, query=query,
+                                  filter=MessagesFilter.EMPTY)
         else:
-            stream = app.get_chat_history("me", limit=size, min_id=0, max_id=0, reverse=False, is_scheduled=False)
+            stream = offset_pages(app.get_chat_history, "me", offset or 0, size, min_id=0, max_id=0,
+                                  reverse=False, is_scheduled=False)
         async for msg in stream:
             scanned += 1
-            items[check_message(msg, uid)] = msg
+            key = check_message(msg, uid)
+            if positions is not None and key not in items:
+                positions.append(offset + scanned)
+            items[key] = msg
             if scanned >= size:
                 break
-    partial = scanned == 1000 or scanned > len(items)
-    return message_page(command, args, account, items, owner=uid, partial=partial)
+    partial = (offset or 0) + scanned >= 1000 or scanned > len(items)
+    return message_page(command, args, account, items, owner=uid, partial=partial, positions=positions)
 
 
 async def prepare(app, name, args):

@@ -272,38 +272,21 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         if args.get("chat_id") is not None:
             params["chat_id"] = args["chat_id"]
         return await app.get_messages(**params), {}
-    if command == "send":
-        return await app.send_message(
-            args["chat_id"],
-            args["text"],
-            reply_to_message_id=args.get("reply_to_message_id"),
-            disable_notification=args.get("disable_notification", False),
-        ), {}
-    if command == "send_media":
-        media_type = args["media_type"]
-        allowed = {"photo", "audio", "document", "video", "animation", "voice", "video_note", "sticker"}
-        if media_type not in allowed:
-            raise ValueError(f"Unsupported convenience media type: {media_type}. Use 'call' for other PyroTGFork methods.")
-        method = getattr(app, f"send_{media_type}")
-        kwargs = {
-            "chat_id": args["chat_id"],
-            media_type if media_type != "video_note" else "video_note": args["file"],
-        }
-        if args.get("disable_notification"):
-            kwargs["disable_notification"] = True
-        if args.get("caption") is not None and media_type not in {"sticker", "video_note"}:
-            kwargs["caption"] = args["caption"]
-        if args.get("reply_to_message_id") is not None:
-            kwargs["reply_to_message_id"] = args["reply_to_message_id"]
-        return await method(**kwargs), {}
-    if command == "upload":
-        return await app.send_document(
-            args["chat_id"],
-            args["file"],
-            caption=args.get("caption"),
-            reply_to_message_id=args.get("reply_to_message_id"),
-            disable_notification=args.get("disable_notification", False),
-        ), {}
+    if command in {"send", "upload", "send_media"}:
+        from pyrogram import types
+        reply = args.get("reply_to_message_id")
+        options = dict(chat_id=args["chat_id"], message_thread_id=args.get("topic"),
+                       reply_parameters=types.ReplyParameters(message_id=reply) if reply else None,
+                       disable_notification=args.get("disable_notification", False))
+        if command == "send":
+            return await app.send_message(text=args["text"], **options), {}
+        kind = "document" if command == "upload" else args["media_type"]
+        if kind not in {"photo", "audio", "document", "video", "animation", "voice", "video_note", "sticker"}:
+            raise ValueError("Unsupported media type")
+        options[kind] = args["file"]
+        if args.get("caption") is not None and kind not in {"sticker", "video_note"}:
+            options["caption"] = args["caption"]
+        return await getattr(app, f"send_{kind}")(**options), {}
     if command == "edit":
         return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}
     if command == "delete":

@@ -298,6 +298,18 @@ For a new session, provide an executable named `login-helper` next to the config
 - User login requests `phone`, then `code` after Telegram dispatches it, then `password` only if Telegram requires 2FA. A bot can request `bot_token`. Return one UTF-8 line (up to 4096 bytes) on stdout, exit zero on success, or exit nonzero to cancel. Never log secrets. The overall login timeout is 110 seconds.
 - The helper can use the owner's local credential provider. The agent receives the verified account ID, kind, protocol and status, not the secret values. A missing helper or mismatched identity stops the operation. Login does not grant writes or change accounts.
 
+## Trusted local scripts
+
+An operator can restore the single-account scripting interface for an existing MTProto user or bot. This is **shell-level access**: scripts can execute Python and use arbitrary files. Never grant it to a scoped agent. It is separate from `--full`, `--agent` and MCP. The operator verifies the sender once:
+
+```sh
+tgharness account permissions work --local-cli --expected-id 123456789
+tgharness --account work upload me ./build.apk
+tgharness --account work batch --operations '[{"command":"me"},{"command":"get-chat","args":{"chat_id":"me"}}]'
+```
+
+Use one explicit `--account` without `--agent` for these scripts. Native `send`, `upload`, all eight `send-media` types, `call`, `raw` and `python` run without terminal prompts or harness quotas. Telegram waits still apply. Native sends are immediate, not reviewed or deduplicated. Mixed batches execute in order, stop on error unless `--continue-on-error` is set and use `harness.max_batch_operations` (default 20). Do not replay a batch. `account permissions work --off` revokes local access **and** delegated writes and helper login.
+
 ## Reviewed agent writes
 
 Use `--agent` on every agent invocation. It allows scoped reads and reviewed actions for plain text, native rich blocks, single media, albums and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
@@ -317,24 +329,19 @@ Replace `PLAN_ID` with `data.plan_id`. The ID alone grants no permission. A plan
 
 For native Rich Messages, pipe JSON into `tgharness --agent --json --account work send-rich @example --dry-run`. Run `tgharness --agent --json examples send-rich` for a sample with a heading, formatted link, quote and table. Review all blocks and URLs, not just the visible text. After approval, pipe the same body with `--execute PLAN_ID` instead of `--dry-run`. There is no plain-text fallback.
 
-For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
+For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. No symlinks or hard links. There is no harness size cap. Telegram and the installed library enforce account limits.
 
-For a single Telegram attachment, stage the file in the same outbox and run `tgharness --agent --json --account work send-media photo @example sample.png --caption Report --dry-run`. Use `--reply-to`, `--topic` and `--silent` as needed. The session owner needs a system `ffprobe` with the `fd` protocol (the test suite also needs `ffmpeg`). The reviewed path accepts:
+Preview reads metadata only. Upload passes the original file to PyroTGFork for streaming, with no content hash or temporary copy. Review binds the file name, size and filesystem version, not the bytes. Finish writing the file before preview and leave it alone until transfer completes. A changed file needs a new review. Plain text and captions disable markup parsing. Text link previews are off.
 
-- `photo`: JPEG or static PNG, up to 10 MiB, width + height at most 10000, ratio at most 20:1.
-- `video`: H.264 MP4 with optional AAC, up to 16 MiB.
-- `voice`: Ogg Opus (`.ogg`), up to 16 MiB.
-- `sticker`: static WebP, up to 512 KiB, longest side 512 pixels. Omit the caption.
+For a single Telegram attachment use `send-media photo @example sample.png --caption Report --dry-run` with the same account options. Choose `photo`, `video`, `audio`, `animation`, `video_note`, `voice` or `sticker`. Omit sticker captions. No codec scan or `ffprobe` is needed. Check the requested type, filename, size, caption and destination. Never silently switch to a document after an error.
 
-Review the media type, filename, size, digest, caption and destination before approval. The probe checks the container and stream metadata, not every decoded frame. A changed file needs a new review. Never silently switch to a document or an interactive send.
-
-For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order, up to 32 MiB combined. The same per-file limits and probe requirements apply. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
+For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order. There is no aggregate byte cap. Album videos use `ffprobe` with `fd` support at send time for MP4 dimensions and duration. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
 
 ```bash
 printf '%s' '{"items":[{"media_type":"photo","file":"sample.png","caption":"Overview"},{"media_type":"video","file":"clip.mp4","caption":"Details"}]}' | tgharness --agent --json --account work send-album @example --dry-run
 ```
 
-Check every digest and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
+Check every filename and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
 
 - `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Media checks the Telegram type, attachment identity and caption. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
 - `accepted`: the HTTP Bot API returned a matching sender, chat, message ID and text. This is an API response, not an independent readback or proof of delivery.
@@ -345,7 +352,7 @@ A local SQLite claim is committed **before** submitting. Concurrent attempts wit
 
 The private `.<config filename>.reviews/` directory beside the config stores pending content in plaintext (not file bytes). Consumption clears the effect. Successful ledger accesses clean expired effects and remove records a day after expiry. Protect this directory as you would the config.
 
-**Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
+**Compatibility and trust boundary:** unless the owner enabled trusted local scripts for that exact alias, noninteractive and `--json` invocations reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
 ## Resume a watch
 
@@ -847,7 +854,7 @@ Use `--explain` for match evidence on Telegram results and `--refs` for an addre
 
 For unread counts, check `meta.partial` before reporting a total. Pinned chats (`dialogs --pinned-only`) and pinned messages (`pinned CHAT`) are different. `mentions` includes read mentions too. A search result is identified by **both** `chat_id` and `id`. For channel comments, `meta.source` describes the post and `meta.root` identifies the discussion-group message. Forum topics use `thread` rather than `replies`.
 
-When a local copy is requested, inspect file metadata first. `download` and `download-album` stage and size-check the visible attachments before publishing files. Do not supply paths outside the configured download folder. A named file must not already exist. The default total budget is 64 MiB per account and can be set with `--max-bytes` up to 512 MiB. An album may have inaccessible members. See [CLI reference](../skills/telegram-harness/references/CLI.md) for details, bounds and compatibility changes.
+When a local copy is requested, inspect file metadata first. `download` and `download-album` stage and size-check the visible attachments before publishing files. Do not supply paths outside the configured download folder. A named file must not already exist. Set `--max-bytes` to limit the total transfer. No byte budget applies by default. An album may have inaccessible members. See [CLI reference](../skills/telegram-harness/references/CLI.md) for details, bounds and compatibility changes.
 
 ## Common Telegram operations (trusted interactive CLI)
 

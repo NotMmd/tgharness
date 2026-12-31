@@ -1,11 +1,8 @@
 """Ordered visual albums: one reviewed manifest, one SendMultiMedia, one readback."""
-from io import BytesIO
 
 from ..core.errors import HarnessError
-from ..core.policy import snapshot
-from .send_media import inspect_file
+from ..core.policy import open_upload
 
-MAX_TOTAL = 32 * 1024**2
 MAX_INPUT = 128 * 1024
 KINDS = ("photo", "video")
 
@@ -22,14 +19,14 @@ def parse(data):
 
 def schema():
     return {"type": "array", "minItems": 2, "maxItems": 10, "x-cli-position": "stdin",
-            "description": "Ordered outbox photos and videos, 32 MiB total. Captions are literal.",
+            "description": "Ordered outbox photos and videos. Captions are literal.",
             "items": {"type": "object", "required": ["media_type", "file"], "additionalProperties": False,
                       "properties": {"media_type": {"type": "string", "enum": list(KINDS)},
                                      "file": {"type": "string", "minLength": 1, "maxLength": 240},
                                      "caption": {"type": "string", "maxLength": 1024}}}}
 
 
-def stage(cfg, items):
+def stage(cfg, items, files):
     invalid = HarnessError("INVALID_ARGUMENT", "Invalid album manifest.",
                            "Use 2–10 ordered photo/video items with file, media_type and optional plain caption.")
     if not isinstance(items, list) or not 2 <= len(items) <= 10:
@@ -48,30 +45,41 @@ def stage(cfg, items):
     manifest, payloads = [], []
     total = 0
     for item in items:
-        file, content = snapshot(cfg, item["file"])
+        file, content = open_upload(cfg, item["file"], files)
         total += file["size"]
-        if total > MAX_TOTAL:
-            raise HarnessError("INVALID_FILE", "Album exceeds 32 MiB.", "Reduce the staged files and preview again.")
         kind = item["media_type"]
-        info = inspect_file(kind, file["name"], content)
-        manifest.append(dict(file=file, media_type=kind, media=info, caption=item.get("caption", "")))
+        manifest.append(dict(file=file, media_type=kind, caption=item.get("caption", "")))
         payloads.append(content)
     return {"items": manifest, "total_bytes": total}, payloads
 
 
+def _video_info(stream):
+    """Only the raw album RPC needs video dimensions. Never scan packets."""
+    import json
+    import math
+    import os
+    import subprocess
+    result = subprocess.run([
+        "ffprobe", "-v", "error", "-protocol_whitelist", "fd", "-threads", "1", "-f", "mov",
+        "-i", "fd:", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration",
+        "-of", "json"], stdin=stream, capture_output=True, check=True, timeout=10, env={"PATH": os.defpath})
+    video = json.loads(result.stdout)["streams"][0]
+    return dict(width=video["width"], height=video["height"], duration=math.ceil(float(video["duration"])))
+
+
 async def _upload(app, peer, item, content):
+    import asyncio
     from pyrogram import raw
     r = raw.types
-    with BytesIO(content) as stream:
-        stream.name = item["file"]["name"]
-        file = await app.save_file(stream)
+    photo = item["media_type"] == "photo"
+    info = None if photo else await asyncio.to_thread(_video_info, content)
+    content.seek(0)
+    file = await app.save_file(content)
     if not file:
         raise RuntimeError("Upload unavailable")
-    photo = item["media_type"] == "photo"
     if photo:
         media = r.InputMediaUploadedPhoto(file=file)
     else:
-        info = item["media"]
         media = r.InputMediaUploadedDocument(file=file, mime_type="video/mp4", nosound_video=True,
             attributes=[r.DocumentAttributeVideo(duration=info["duration"], w=info["width"], h=info["height"]),
                         r.DocumentAttributeFilename(file_name=item["file"]["name"])])

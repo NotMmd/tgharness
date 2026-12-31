@@ -111,9 +111,9 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
     return result
 
 
-async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None):
+async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None, trusted_local=False):
     args = dict(args)
-    skip = args.pop("_skip_local_limit", False)
+    skip = trusted_local or args.pop("_skip_local_limit", False)
     automatic = args.pop("_automatic", False)
     path = None
     try:
@@ -148,6 +148,10 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 return envelope(data, request_id=request_id, meta={"account": account, "operation": command})
             else:
                 app = await connection.get(pool, account) if connection else await pool.get(account)
+            if trusted_local:
+                user = await app.get_me()
+                route.verify_sender(user.id, user.is_bot)
+                policy.require_delegation(pool.config, account, local=True)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
             if command == "agent_write" and args.get("operation") == "miniapp_run":
@@ -155,20 +159,22 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 data = await run_app(pool.config, app, account, args, skip, automatic=automatic)
                 result = envelope(data, request_id=request_id, meta={"operation": "miniapp_run"})
             elif command == "agent_write":
-                try:
-                    effect, content = await policy.prepare(pool.config, app, account, args)
-                except HarnessError:
-                    if writing and not automatic and args.get("expect_version"):
-                        review.invalidate_guard(pool.config, args["execute"], account, args["operation"], args["expect_version"])
-                    if writing and not automatic and args.get("operation") in review.MUTATIONS:
-                        review.invalidate_mutation(pool.config, args["execute"], account, args["operation"])
-                    raise
-                if args.get("execute") is not None:
-                    result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content,
-                                                    skip_limit=skip, automatic=automatic)
-                else:
-                    result = envelope(review.preview(pool.config, effect), request_id=request_id,
-                                      meta={"operation": args["operation"]})
+                from contextlib import ExitStack
+                with ExitStack() as files:
+                    try:
+                        effect, content = await policy.prepare(pool.config, app, account, args, files)
+                    except HarnessError:
+                        if writing and not automatic and args.get("expect_version"):
+                            review.invalidate_guard(pool.config, args["execute"], account, args["operation"], args["expect_version"])
+                        if writing and not automatic and args.get("operation") in review.MUTATIONS:
+                            review.invalidate_mutation(pool.config, args["execute"], account, args["operation"])
+                        raise
+                    if args.get("execute") is not None:
+                        result = await receipts.execute(pool.config, app, effect, args["execute"], request_id, content,
+                                                        skip_limit=skip, automatic=automatic)
+                    else:
+                        result = envelope(review.preview(pool.config, effect), request_id=request_id,
+                                          meta={"operation": args["operation"]})
             elif command in {"wait", "watch"}:
                 from ..operations.threads import checked_chat
                 chat_id = None
@@ -335,6 +341,10 @@ async def dispatch_request(
                 or (command == "mcp_read" and args.get("op") == "capabilities")):
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
+        if command == "local_cli":
+            from . import local_cli
+            name = policy.single_account(pool.config, account_names, all_accounts)
+            return await local_cli.run(pool, name, args, rid, _perform)
         if command in {"batch", "mcp_batch"}:
             from . import batch
             name = policy.single_account(pool.config, account_names, all_accounts)

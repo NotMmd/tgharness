@@ -45,6 +45,8 @@ class AlbumTests(OfflineCase):
         self.assertEqual(self.album(key, code=1)["error"]["code"], "SCOPE_CHANGED")
         (self.folder / "one.png").write_bytes(sample("png"))
         self.assertFalse((self.home / "uploads").exists())
+        key = self.album()["data"]["plan_id"]
+        self.approve(key)
         result = self.album(key)
         self.assertEqual(result["meta"]["transport"], "direct")
         receipt = result["data"]
@@ -95,11 +97,9 @@ class AlbumTests(OfflineCase):
 
 
 class LimitsTests(unittest.TestCase):
-    def test_aggregate_bound_includes_repeated_members(self):
+    def test_aggregate_above_old_limit_includes_repeated_members(self):
         from tgharness.operations import send_album
-        from tgharness.core.errors import HarnessError
-        with patch.object(send_album, "MAX_TOTAL", 3), patch.object(send_album, "snapshot", return_value=(
-                {"size": 2, "name": "one.png"}, b"xy")), patch.object(send_album, "inspect_file", return_value={}):
-            with self.assertRaises(HarnessError) as failure:
-                send_album.stage(None, [ITEMS[0]] * 2)
-            self.assertEqual(failure.exception.code, "INVALID_FILE")
+        with patch.object(send_album, "open_upload", return_value=(
+                {"size": 20 * 1024**2, "name": "two.mp4"}, b"xy")):
+            manifest, _ = send_album.stage(None, [ITEMS[1]] * 2, None)
+            self.assertEqual(manifest["total_bytes"], 40 * 1024**2)

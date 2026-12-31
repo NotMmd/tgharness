@@ -1,18 +1,18 @@
-# Migration to 1.0.0
+# Migration to 1.0.1
 
-Use a separate environment to try 1.0.0 without replacing an existing CLI or
+Use a separate environment to try 1.0.1 without replacing an existing CLI or
 daemon. This guide distinguishes the public v0.5.2 release from a separate
 single-account 0.7.3 build. Review [command compatibility](#command-compatibility)
 before switching.
 
-## Replacing the original 1.0.0 build
+## Upgrading from 1.0.0
 
-The `v1.0.0` tag moved from `3d20b48`. Existing installations will not detect a version increase. Download all three replacement assets into an empty directory and verify them as shown below. For an existing wheel install, activate the original environment and run `python -m pip install --force-reinstall --no-deps ./tgharness-1.0.0-py3-none-any.whl`. Refresh the [bundled skill](../skills/telegram-harness/SKILL.md) separately. For a Git checkout, review local changes and fetch the replacement tag explicitly with `git fetch origin +refs/tags/v1.0.0:refs/tags/v1.0.0` before upgrading the checkout. Restart the daemon and bridge together. Verify `tgharness account permissions --help`; the old build lacks that command.
+Update the CLI, daemon, MCP bridge and [skill](../skills/telegram-harness/SKILL.md) together. Keep the existing configuration and session. Re-preview pending file sends: the new plan identifies a file by metadata rather than a content digest. To restore older script behavior, see [trusted local scripts](cli.md#trusted-local-scripts).
 
 ## Install into a fresh directory
 
-From [v1.0.0 release assets](https://github.com/NotMmd/tgharness/releases/tag/v1.0.0), download
-`tgharness-1.0.0-py3-none-any.whl`, `tgharness-1.0.0.tar.gz` and `SHA256SUMS`
+From [v1.0.1 release assets](https://github.com/NotMmd/tgharness/releases/tag/v1.0.1), download
+`tgharness-1.0.1-py3-none-any.whl`, `tgharness-1.0.1.tar.gz` and `SHA256SUMS`
 into one directory. Use the package archive, not GitHub's automatic source
 snapshot. Run `sha256sum -c SHA256SUMS` there (macOS: `shasum -a 256 -c SHA256SUMS`).
 Checksums detect corruption but do not prove authorship. The bootstrap script
@@ -21,7 +21,7 @@ tracks `main`; use the wheel below for the pinned version.
 ```sh
 umask 077
 python3.12 -m venv ./tg-env
-./tg-env/bin/python -m pip install ./tgharness-1.0.0-py3-none-any.whl
+./tg-env/bin/python -m pip install ./tgharness-1.0.1-py3-none-any.whl
 ./tg-env/bin/tgharness --version
 ./tg-env/bin/tgharness help account login
 ./tg-env/bin/tgharness --agent --compact examples history
@@ -51,7 +51,7 @@ in the source archive. Review before copying it; the wheel does not update skill
   For example, with Python 3.12 and the wheel in the current directory:
 
 ```sh
-./tg-env/bin/python -m pip install './tgharness-1.0.0-py3-none-any.whl[mcp,tokens,preview,frames]'
+./tg-env/bin/python -m pip install './tgharness-1.0.1-py3-none-any.whl[mcp,tokens,preview,frames]'
 ./tg-env/bin/tgharness mcp --help
 ```
 
@@ -63,11 +63,11 @@ See [token preparation](cli.md#optional-token-budget-for-history) and
 Counts are unique top-level argparse names including aliases, not numbers of
 MCP tools or guarantees about behavior. They exclude nested subcommands.
 
-| Source | Names | Same names in 1.0.0 | New in 1.0.0 vs source |
+| Source | Names | Same names in 1.0.1 | New in 1.0.1 vs source |
 |---|---:|---:|---:|
 | GitHub `v0.5.2` | 27 | 27 | 67 |
 | Single-account installation 0.7.3 | 36 | 31 | 63 |
-| TGHarness 1.0.0 | 94 | 94 | 0 |
+| TGHarness 1.0.1 | 94 | 94 | 0 |
 
 The public tag `v0.5.2` (`5da5c7c`) and the pre-release `main` snapshot (`a51d992`) differ in packaging, license
 and presentation, not CLI code. All public global flags remain. The public
@@ -78,7 +78,7 @@ below. Use an explicit `--account NAME` **before** the command.
 
 | Old invocation | Migration and limits |
 |---|---|
-| `act` | Split into independent reads and individually authorized actions. Use `batch` for reads only. Replies use `send --reply-to`; reactions use `react`. No mixed action replay or continue-on-error switch. |
+| `act` | Split into independent reads and individually authorized actions. Use the stdin form of `batch` for reads only. Replies use `send --reply-to`; reactions use `react`. Do not replay mixed batches. |
 | `member` | `members CHAT --limit 5` pages visible members. For an exact user, an authorized operator can use `call get_chat_member` with `chat_id,user_id`. A missing page entry is not absence. |
 | `read` | This **marks messages as seen**. It was not a history fetch. Use Telegram manually or an expressly authorized operator's `call read_chat_history` with `chat_id,max_id`. `history` for passive reads. |
 | `resolve-chat` | Use `dialogs --limit 20` and its cursor, match the requested title or username locally, confirm the ID with `get-chat`. Ask on ambiguity. No implicit fuzzy pick. `resolve` is for t.me message links. |
@@ -86,7 +86,7 @@ below. Use an explicit `--account NAME` **before** the command.
 | `setup` | Enter credentials privately in the interactive wizard. Do not supply the hash on argv, send it to an agent or rerun setup on a working session. |
 | `capabilities` | For local discovery use `--agent commands`. For a specific account use `capabilities --chat CHAT --local`. Omitting `--local` can make online checks. |
 | `context` | Replace `CHAT --focus ID` with `context LINK --focus auto` using a message link or complete native ref. `quote` targets the row containing the quote. For a recent window use bounded `history`; old truncation and exclusion flags are not accepted. |
-| `batch` | Pipe a JSON object with `requests` (1–8 independent reads). See `--agent examples batch`. Check each result; no `--operations` array or mixed writes. |
+| `batch` | Pipe a JSON object with `requests` (1–8 independent reads). See `--agent examples batch`. Check each result; trusted local scripts can also use `batch --operations` for mixed reads and writes. |
 | `watch` | Requires an events-enabled owner. Use `--new`, `--edits`, `--reactions`, `--deletes` and `--limit` instead of `--types` and `--count`. Filter incoming messages downstream only when `outgoing` is explicitly false. No membership-update stream or exact `--incoming-only` parity. |
 | `send` | `--thread` becomes `--topic`; use `--dry-run` to preview. Reviewed mode needs approval. [Delegated mode](cli.md#delegate-an-account) sends immediately by default. |
 | `search` | `--topic` replaces `--thread`. Use a bounded view and pagination instead of `--max-text`; no identical character cutoff. |

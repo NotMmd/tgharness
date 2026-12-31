@@ -12,6 +12,67 @@ class Delegation(OfflineCase):
 
     admin = ("account", "permissions", "work")
 
+    def test_local_cli_compatibility(self):
+        import json
+        self.configure()
+        args = ("--account", "work")
+        self.invoke(*args, "python", "return 3", code=1)
+        self.invoke("--agent", *self.admin, "--local-cli", code=1)
+        grant = self.invoke(*self.admin, "--local-cli", "--expected-id", "202")["data"]
+        self.assertTrue(grant["local_cli"])
+        self.assertFalse(grant["agent_login"] or grant["agent_writes"])
+        self.assertEqual(self.invoke(*args, "python", "return 3")["data"], 3)
+        self.invoke("--agent", *args, "python", "return 3", code=1)
+        self.invoke("--account", "home", "python", "return 3", code=1)
+        self.start_server()
+        batch = [{"command": "me"}] * 9 + [{"command": "send", "args": {"chat_id": 73, "text": "local"}}]
+        out = self.invoke(*args, "batch", "--operations", json.dumps(batch))["data"]
+        self.assertEqual(out["executed"], 10)
+        self.assertTrue(out["completed"], out)
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office 73"])
+        self.assertFalse(self.invoke(*self.admin, "--off")["data"]["local_cli"])
+        self.invoke(*args, "python", "return 3", code=1)
+
+    def test_local_cli_path_and_flood(self):
+        self.enable("local_cli: true")
+        args = ("--account", "work")
+        (self.home / "outside.apk").write_bytes(b"native")
+        self.start_server()
+        out = self.invoke(*args, "upload", "73", "outside.apk", "--reply-to", "42", "--silent")
+        self.assertTrue(out["meta"]["local_limit_skipped"])
+        self.invoke(*args, "send", "73", "write-flood", code=1)
+        self.invoke(*args, "send", "73", "never", code=1)
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office 73", "office 73"])
+
+    def test_local_cli_all_media_signatures(self):
+        import asyncio
+        import inspect
+        from pyrogram import Client
+        from tgharness.core.gateway import dispatch_convenience
+
+        class Stub:
+            def __getattr__(self, name):
+                async def send(**kwargs):
+                    inspect.signature(getattr(Client, name)).bind(self, **kwargs)
+                    self_name = name.removeprefix("send_")
+                    return kwargs[self_name]
+                return send
+
+        for kind in ("voice", "photo", "document", "video", "video_note", "sticker", "audio", "animation"):
+            with self.subTest(kind=kind):
+                args = dict(media_type=kind, file="/media/local", chat_id=73, reply_to_message_id=42)
+                self.assertEqual(asyncio.run(dispatch_convenience(Stub(), "send_media", args))[0], args["file"])
+
+    def test_unattended_big_document(self):
+        self.enable()
+        (self.home / "outbox").mkdir()
+        with (self.home / "outbox" / "build.apk").open("wb") as stream:
+            stream.truncate(109 * 1024**2)
+        self.start_server()
+        out = self.invoke("--agent", "--account", "work", "upload", "@example", "build.apk")
+        self.assertEqual(out["data"]["status"], "verified")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office -1001234567890"])
+
     def test_full_access_direct(self):
         self.configure()
         before = self.config.read_bytes()
@@ -165,6 +226,13 @@ class Delegation(OfflineCase):
         self.assertEqual(self.invoke("--agent", "--account", "work", "me")["data"]["id"], 202)
         (self.home / "switched").touch()
         self.assertEqual(self.invoke(*cmd, code=1)["error"]["code"], "SENDER_MISMATCH")
+
+    def test_local_cli_mtproto_bot_upload(self):
+        self.enable("local_cli: true, kind: bot")
+        (self.home / "office-bot").touch()
+        (self.home / "outside.apk").write_bytes(b"native")
+        self.invoke("--account", "work", "upload", "73", "outside.apk", "--reply-to", "42", "--silent")
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office 73"])
 
     def test_delegated_mtproto_bot(self):
         self.enable("agent_login: true, agent_writes: true, kind: bot")

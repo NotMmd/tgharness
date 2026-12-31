@@ -76,7 +76,7 @@ SEARCH = CHAT + (("query", dict(nargs="?", default="")),
 
 MESSAGE = CHAT + (("message_id", dict(type=int)),)
 
-BUDGET = (("--max-bytes", dict(type=int, help="total file budget, default 64 MiB, maximum 512 MiB")),)
+BUDGET = (("--max-bytes", dict(type=int, help="optional positive byte budget for the whole download")),)
 
 ADDRESS = (("chat_id", dict(help="Chat before message ID, or an m1 reference or t.me message link alone.")),
            ("message_id", dict(type=int, nargs="?", help="Required with a chat; omit for a link or reference.")))

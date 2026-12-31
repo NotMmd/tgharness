@@ -238,7 +238,30 @@ class ReceiptTests(OfflineCase):
                        dict(caption="changed"), dict(reply_to_message_id=41), dict(message_thread_id=8)):
             self.assertFalse(matches(Obj(**dict(vars(sent), **change)), effect, 11, sent))
 
-    def test_outbox_snapshot_and_readback(self):
+    def test_preview_only_uses_metadata(self):
+        folder = self.home / "outbox"
+        folder.mkdir()
+        with (folder / "large.apk").open("wb") as stream:
+            stream.truncate(3000 * 1024**2)
+        result = self.invoke("--agent", "--account", "work", "upload", "@example", "large.apk", "--dry-run")
+        self.assertEqual(result["data"]["effect"]["file"]["size"], 3000 * 1024**2)
+        self.assertFalse((self.home / "writes").exists())
+
+    def test_big_document(self):
+        folder = self.home / "outbox"
+        folder.mkdir(exist_ok=True)
+        with (folder / "build.apk").open("wb") as f:
+            f.truncate(109 * 1024**2)
+        cmd = ("--agent", "--account", "work", "upload", "@example", "build.apk")
+        plan = self.invoke(*cmd, "--dry-run")["data"]
+        self.assertEqual(plan["effect"]["file"]["size"], 109 * 1024**2)
+        self.assertNotIn("sha256", plan["effect"]["file"])
+        key = plan["plan_id"]
+        self.approve(key)
+        self.start_server()
+        self.assertEqual(self.invoke(*cmd, "--execute", key)["data"]["status"], "verified")
+
+    def test_outbox_version_and_readback(self):
         folder = self.home / "outbox"
         folder.mkdir()
         file = folder / "report.txt"
@@ -257,6 +280,9 @@ class ReceiptTests(OfflineCase):
         self.assertEqual(self.invoke(*cmd, "--execute", key, code=1)["error"]["code"], "SCOPE_CHANGED")
         self.assertFalse((self.home / "writes").exists())
         file.write_bytes(b"original")
+        # Metadata has changed even if the original bytes were restored.
+        key = self.invoke(*cmd, "--dry-run")["data"]["plan_id"]
+        self.approve(key)
         receipt = self.invoke(*cmd, "--execute", key)["data"]
         self.assertEqual(receipt["status"], "verified")
         self.assertEqual(receipt["file"]["name"], "report.txt")

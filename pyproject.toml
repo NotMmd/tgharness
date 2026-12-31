@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tgharness"
-version = "1.0.0"
+version = "1.0.1"
 description = "Telegram CLI and local MCP server for AI agents. Manage user accounts and bots via MTProto or the HTTP Bot API. Search chats and review messages before sending."
 readme = "README.md"
 requires-python = ">=3.10"

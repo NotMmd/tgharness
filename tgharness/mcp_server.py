@@ -420,7 +420,7 @@ def catalog(scope, writes, download_mib, manage_limits=False, checkpoints=False,
                              ("react", "your selected reaction; set replaces non-paid choices, no Stars"),
                              ("send", "a plain text message or reply"),
                              ("send_album", "one ordered outbox photo/video album; check every item, never resend a partial group"),
-                             ("send_media", "one outbox photo, video, voice or sticker (requires ffprobe)"),
+                             ("send_media", "one outbox attachment; use tg_upload for documents"),
                              ("send_rich", "native rich blocks; no plain-text fallback"),
                              ("upload", "one staged outbox document")):
             if key == "manage_folder" and not folders:
@@ -484,7 +484,7 @@ class Bridge:
     def __init__(self, allowed, writes="off", download_mib=0, tools=None, manage_limits=False, checkpoints=False,
                  drafts=False, manage_topics=False, manage_folders=False, events=False, *, profile="full", discovery=False,
                  allow_pack=(), emoji_library="off", check_updates=False, miniapps=False, allow_wallet=(), allow_app=(), allow_login=()):
-        if writes not in ("off", "preview", "reviewed", "auto") or not 0 <= download_mib <= 64:
+        if writes not in ("off", "preview", "reviewed", "auto") or type(download_mib) is not int or download_mib < 0:
             raise ValueError("invalid grant options")
         self.check_updates = check_updates
         self.wallets = wallet_grants(allow_wallet) if allow_wallet else {}

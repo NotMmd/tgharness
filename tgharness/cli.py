@@ -191,7 +191,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser("mcp", help="serve scoped MCP tools on stdio (Python 3.11+, optional extra)")
     mcp.add_argument("--allow", action="append", default=[], metavar="ACCOUNT:CHAT_ID",
                      help="repeat per chat; ACCOUNT:* grants all chats/global search; ACCOUNT:self enables Saved tools")
-    mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; 1–64 MiB per call")
+    mcp.add_argument("--download-mib", type=int, default=0, help="opt in to fixed-root downloads; positive MiB budget per call")
     mcp.add_argument("--allow-pack", action="append", default=[], metavar="ACCOUNT:NAME",
                      help="repeat for exact emoji pack names; does not grant chat access")
     mcp.add_argument("--emoji-library", choices=("off", "read", "edit"), default="off",
@@ -295,8 +295,10 @@ def build_parser() -> argparse.ArgumentParser:
     mode = permissions.add_mutually_exclusive_group()
     mode.add_argument("--full", dest="access", action="store_const", const="full",
                       help="verify sender, enable automation and return all-chat MCP settings")
+    mode.add_argument("--local-cli", dest="access", action="store_const", const="local",
+                      help="trust local scripts with native MTProto, files and Python; no --agent or MCP grant")
     mode.add_argument("--off", dest="access", action="store_const", const="off",
-                      help="revoke automated writes and helper login without signing out")
+                      help="revoke local script access, automated writes and helper login without signing out")
     permissions.add_argument("--expected-id", type=int, help="Telegram sender ID; required for new or unpinned first login")
     permissions.add_argument("--create", action="store_true", help="register a new local alias with --full")
     permissions.add_argument("--kind", choices=("user", "bot"), help="new account type (default: user)")
@@ -382,7 +384,9 @@ def build_parser() -> argparse.ArgumentParser:
     context.add_argument("--parents", type=int, help="reply depth (0-8, default 2; omit with --focus)")
     context.add_argument("--around", type=int, help="messages per side (0-10, default 2; omit with --focus)")
 
-    sub.add_parser("batch", help="pipe JSON {requests:[...]} for 1-8 independent reads on --account NAME")
+    batch = sub.add_parser("batch", help="pipe JSON reads or use --operations for trusted local scripts")
+    batch.add_argument("--operations", type=json.loads, help="trusted CLI only: array of {command,args}")
+    batch.add_argument("--continue-on-error", dest="stop_on_error", action="store_false")
     history = sub.add_parser("history", help="read chat history")
     history.add_argument("chat_id", type=_chat_id)
     history.add_argument("--limit", type=int, default=20)
@@ -415,7 +419,7 @@ def build_parser() -> argparse.ArgumentParser:
     send.add_argument("--reply-to", dest="reply_to_message_id", type=int)
     send.add_argument("--silent", dest="disable_notification", action="store_true")
 
-    media = sub.add_parser("send-media", help="review photo/video/voice/sticker from outbox; other types interactive only")
+    media = sub.add_parser("send-media", help="send a Telegram attachment; use upload for reviewed documents")
     media.add_argument("media_type", choices=["photo", "audio", "document", "video", "animation", "voice", "video_note", "sticker"])
     media.add_argument("chat_id", type=_chat_id)
     media.add_argument("file")
@@ -701,7 +705,7 @@ async def _dispatch_with_transport(
     response = None
     if namespace.no_rate_limit:
         args = dict(args, _skip_local_limit=True)
-    if (command in {"agent_write", "account_permissions", "wait", "watch"} or namespace.agent or args.get("with_version")) and socket_info(config.ipc_socket)["state"] == "unsafe":
+    if (command in {"local_cli", "agent_write", "account_permissions", "wait", "watch"} or namespace.agent or args.get("with_version")) and socket_info(config.ipc_socket)["state"] == "unsafe":
         raise HarnessError("UNSAFE_SOCKET", "Unsafe daemon socket.", "Check socket ownership and permissions.")
     if not namespace.direct:
         try:
@@ -1074,7 +1078,20 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
     action = getattr(namespace, "account_command", None)
     operation = "account_" + action if action else namespace.command.replace("-", "_")
     automatic = _automatic(namespace)
-    if not automatic and not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
+    from .core import local_cli
+    mixed = operation == "batch" and hasattr(namespace, "operations")
+    local = False
+    if (not namespace.agent and namespace.account and not namespace.accounts and not namespace.all_accounts
+            and not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None
+            and (operation in local_cli.COMMANDS or operation == "exec" or mixed)):
+        try:
+            local = config.account(namespace.account).local_cli
+        except (HarnessError, KeyError, ValueError, RuntimeError):
+            pass  # Let the normal account selector report unknown or disabled aliases.
+    if mixed and not local:
+        raise HarnessError("READ_ONLY", "Mixed batches require a trusted local CLI.",
+                           "Use stdin for scoped read batches or ask the account operator.")
+    if not local and not automatic and not getattr(namespace, "dry_run", False) and getattr(namespace, "execute", None) is None:
         check_command(operation, interactive=tty and getattr(namespace, "topic", None) is None, agent=namespace.agent)
     if namespace.command == "serve":
         await _serve(namespace.events)
@@ -1105,6 +1122,9 @@ async def _run(namespace: argparse.Namespace, parser=None) -> int:
             args.update(_automatic=True, execute=review.automatic_key(namespace.account, namespace.request_id))
         args["operation"] = command
         command = "agent_write"
+    if local:
+        args = local_cli.prepare(command, args, config.max_batch_operations)
+        command = "local_cli"
     check_legacy_send(config, command)
     selected, all_accounts = _selected_accounts(namespace)
     response = await _dispatch_with_transport(
@@ -1167,8 +1187,8 @@ def main() -> None:
             parser.error("MCP needs Python 3.11+ and the tgharness[mcp] extra. Install with pip install '.[mcp]'.")
         if namespace.account or namespace.accounts or namespace.all_accounts or namespace.direct or namespace.view:
             parser.error("MCP uses the daemon and explicit --allow ACCOUNT:CHAT_ID grants only.")
-        if not 0 <= namespace.download_mib <= 64:
-            parser.error("--download-mib must be 0 (off) or 1 to 64")
+        if namespace.download_mib < 0:
+            parser.error("--download-mib must be 0 (off) or a positive integer")
         try:
             from .mcp_server import serve
             asyncio.run(serve(namespace.allow, namespace.writes, namespace.download_mib, namespace.tools,
@@ -1187,7 +1207,10 @@ def main() -> None:
             print("MCP stopped. Check the stdio transport and SDK installation.", file=sys.stderr)
             raise SystemExit(1) from None
         return
-    if namespace.command == "batch":
+    if namespace.command == "batch" and namespace.operations is None:
+        if not namespace.stop_on_error:
+            parser.error("--continue-on-error requires --operations")
+        del namespace.operations, namespace.stop_on_error
         from .core import batch
         if not namespace.account or namespace.no_rate_limit or sys.stdin.isatty():
             parser.error("batch requires --account NAME and JSON on stdin; no limit override")

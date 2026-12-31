@@ -10,7 +10,7 @@
 [![MCP over stdio](https://img.shields.io/badge/MCP-stdio-267653?style=flat-square)](#connect-an-mcp-client)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-995019?style=flat-square)](LICENSE)
 
-[Quickstart](#quickstart) · [Upgrade](#upgrade) · [Agent prompts](#give-this-to-your-agent) · [CLI guide](docs/cli.md) · [MCP setup](docs/mcp.md) · [Benchmarks](docs/benchmarks.md#version-100) · [Release notes](docs/releases/1.0.0.md)
+[Quickstart](#quickstart) · [Upgrade](#upgrade) · [Agent prompts](#give-this-to-your-agent) · [CLI guide](docs/cli.md) · [MCP setup](docs/mcp.md) · [Benchmarks](docs/benchmarks.md#version-100) · [Release notes](docs/releases/1.0.1.md)
 
 </div>
 

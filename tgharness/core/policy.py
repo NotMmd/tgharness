@@ -1,6 +1,4 @@
 """Policy for the restricted agent entry point; the local OS and operator are trusted."""
-import asyncio
-import hashlib
 import os
 import stat
 
@@ -37,11 +35,11 @@ def single_account(cfg, names, all_accounts):
     return cfg.account(names[0]).name
 
 
-def require_delegation(cfg, name, *, login=False):
+def require_delegation(cfg, name, *, login=False, local=False):
     """Both the running process and current owner configuration must opt in."""
     from .config import Config
     route = cfg.account(name)
-    granted = route.agent_login if login else route.agent_writes
+    granted = route.local_cli if local else (route.agent_login if login else route.agent_writes)
     if granted and route.expected_id is not None:
         try:
             if Config(cfg.config_path).account(name) == route:
@@ -56,32 +54,29 @@ def invalid():
     return HarnessError("INVALID_ARGUMENT", "Invalid write parameters.", "Review the destination, text and reply scope.")
 
 
-MAX_UPLOAD = 16 * 1024 * 1024
-
-
-def snapshot(cfg, filename):
-    """Open one ordinary file inside the operator-staged outbox, never an arbitrary path or URL."""
+def open_upload(cfg, filename, files):
+    """Give the SDK the original open file. A preview never reads its contents."""
     error = HarnessError("INVALID_FILE", "File not eligible for upload.",
-                         "Stage one ordinary file (1 byte to 16 MiB) in outbox beside the config, then use its name.")
+                         "Stage one nonempty ordinary file in outbox beside the config, then use its name.")
     if (not isinstance(filename, str) or not filename or filename.startswith(".") or not filename.isprintable()
             or "/" in filename or "\\" in filename or len(filename.encode()) > 240):
         raise error
     try:
         folder = os.open(cfg.config_path.parent / "outbox", os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
         try:
-            fd = os.open(filename, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+            def opener(name, flags):
+                return os.open(name, flags | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=folder)
+            stream = files.enter_context(open(filename, "rb", opener=opener))
         finally:
             os.close(folder)
-        with os.fdopen(fd, "rb") as handle:
-            info = os.fstat(handle.fileno())
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= MAX_UPLOAD:
-                raise error
-            data = handle.read(MAX_UPLOAD + 1)
-            if len(data) != info.st_size:
-                raise error
+        info = os.fstat(stream.fileno())
     except OSError:
         raise error from None
-    return {"name": filename, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}, data
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_size:
+        raise error
+    # Detect replacement and same-size edits between review and execution.
+    version = f"{info.st_dev}:{info.st_ino}:{info.st_ctime_ns}"
+    return {"name": filename, "size": info.st_size, "version": version}, stream
 
 
 async def verified_peer(app, effect):
@@ -104,9 +99,9 @@ async def verified_peer(app, effect):
     return peer
 
 
-async def prepare(cfg, app, name, args):
+async def prepare(cfg, app, name, args, files):
     if "expect_version" not in args:
-        return await _prepare(cfg, app, name, args)
+        return await _prepare(cfg, app, name, args, files)
     import re
     from .views import target_version
     expected = args["expect_version"]
@@ -116,7 +111,7 @@ async def prepare(cfg, app, name, args):
                                or args.get("reply_to_message_id") is None))
             or (react and args.get("reply_to_message_id") is not None)):
         raise invalid()
-    effect, content = await _prepare(cfg, app, name, args)
+    effect, content = await _prepare(cfg, app, name, args, files)
     mid = int(effect["message_id"]) if react else effect["reply_to"]
     context = effect["target_context" if react else "reply_context"]
     if target_version(int(effect["sender_id"]), int(effect["chat_id"]), mid, context) != expected:
@@ -126,7 +121,7 @@ async def prepare(cfg, app, name, args):
     return effect, content
 
 
-async def _prepare(cfg, app, name, args):
+async def _prepare(cfg, app, name, args, files):
     operation = args["operation"]
     account = cfg.account(name)
     if account.kind == "bot" and operation != "send":
@@ -159,24 +154,23 @@ async def _prepare(cfg, app, name, args):
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
             or len(text) > (4096 if operation == "send" else 1024)):
         raise invalid()
+    user = await app.get_me()
+    account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
     if operation == "send_media":
         from ..operations import send_media
         kind = args.get("media_type")
         if (kind not in send_media.KINDS or (args.get("caption") is not None
                 and (kind == "sticker" or not isinstance(args["caption"], str)))):
             raise invalid()
-        file, content = await asyncio.to_thread(snapshot, cfg, args.get("file"))
-        details = await asyncio.to_thread(send_media.inspect_file, kind, file["name"], content)
+        file, content = open_upload(cfg, args.get("file"), files)
     if operation == "send_album":
         from ..operations import send_album
         if any(x and x >= 2**31 for x in (reply, topic)):
             raise invalid()
-        manifest, payloads = await asyncio.to_thread(send_album.stage, cfg, args.get("items"))
+        manifest, payloads = send_album.stage(cfg, args.get("items"), files)
     if operation in ("forward_message", "copy_message"):
         from ..operations import transfer
         transfer.validate(args)
-    user = await app.get_me()
-    account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
     chat = (await app.chat_for_verified_sender(target) if account.protocol == "botapi"
             else await app.get_chat(target, force_full=False))
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
@@ -234,9 +228,9 @@ async def _prepare(cfg, app, name, args):
         from ..operations import rich_send
         return await rich_send.prepare(app, effect, args.get("rich_message"))
     if operation == "send_media":
-        return dict(effect, caption=text, media_type=kind, media=details, file=file), content
+        return dict(effect, caption=text, media_type=kind, file=file), content
     if operation == "upload":
         effect["caption"] = text
-        effect["file"], content = snapshot(cfg, args.get("file"))
+        effect["file"], content = open_upload(cfg, args.get("file"), files)
         return effect, content
     return dict(effect, text=text, link_preview=False), None

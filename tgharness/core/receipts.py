@@ -1,5 +1,4 @@
 """Submit a single reviewed action, then verify without retrying the write."""
-from io import BytesIO
 
 from . import limits, review
 from .errors import HarnessError, unknown_outcome
@@ -46,12 +45,11 @@ async def submit(app, effect, content):
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
                    reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)
     if effect["operation"] in {"upload", "send_media"}:
-        with BytesIO(content) as stream:
-            stream.name = effect["file"]["name"]
-            if effect["operation"] == "send_media":
-                from ..operations import send_media
-                return await send_media.submit(app, effect, stream, options)
-            return await app.send_document(document=stream, file_name=stream.name, caption=effect["caption"], **options)
+        content.seek(0)
+        if effect["operation"] == "send_media":
+            from ..operations import send_media
+            return await send_media.submit(app, effect, content, options)
+        return await app.send_document(document=content, file_name=content.name, caption=effect["caption"], **options)
     if effect.get("custom_emoji"):
         options["entities"] = content
     return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),

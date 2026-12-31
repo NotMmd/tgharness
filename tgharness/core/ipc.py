@@ -16,7 +16,7 @@ from .operations import OPERATIONS
 FRAME_LIMIT = 2 * 1024 * 1024
 # A previous daemon understands e.g. "download", but silently ignores max_bytes.
 # Use new wire names so it rejects these calls instead of doing unbounded work.
-SCOPED = set(OPERATIONS) | {"batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "account_permissions", "mcp_read"}
+SCOPED = set(OPERATIONS) | {"local_cli", "batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "account_permissions", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"watch", "wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
 PREFIX = "scoped.v4."
@@ -297,7 +297,7 @@ class HarnessIPCServer:
                 if (not wire.startswith(ADMIN_PREFIX) or request.get("all_accounts") or
                         request.get("account_binding") != _admin_binding(self.client.config, request.get("account_names"))):
                     raise _mapping_error()
-            if command == "agent_login" or (command == "agent_write" and "_automatic" in args):
+            if command in {"agent_login", "local_cli"} or (command == "agent_write" and "_automatic" in args):
                 if not wire.startswith(DELEGATE_PREFIX):
                     raise _mapping_error()
             if wire.startswith((BOT_PREFIX, DELEGATE_PREFIX)) and command != "account_add":
@@ -477,7 +477,7 @@ async def send_ipc_command(
                      and config.account(account_names[0], allow_disabled=True).protocol == "botapi")
         if bot_route or (command == "account_add" and (args or {}).get("protocol") == "botapi"):
             prefix = BOT_PREFIX
-        if command == "agent_login" or (command == "agent_write" and "_automatic" in (args or {})):
+        if command in {"agent_login", "local_cli"} or (command == "agent_write" and "_automatic" in (args or {})):
             prefix, sender = DELEGATE_PREFIX, True
         if command == "account_permissions":
             prefix = ADMIN_PREFIX
@@ -506,7 +506,13 @@ async def send_ipc_command(
                 extra = 35
             if command in ("media_preview", "emoji_art", "emoji_save"):
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
-            deadline = None if streaming and seconds is None else timeout + extra
+            # The final reply includes the receipt. Do not abandon a working
+            # transfer just because it takes longer than a metadata request.
+            transfer = (command in {"local_cli", "upload", "send_media", "download", "download_album"}
+                        or (command == "agent_write" and (args or {}).get("operation") in
+                            {"upload", "send_media", "send_album"})
+                        or (command == "mcp_read" and (args or {}).get("op") in {"download", "download_album"}))
+            deadline = None if (streaming and seconds is None) or (transfer and on_progress is None) else timeout + extra
             if on_progress is not None:
                 end = asyncio.get_running_loop().time() + deadline
                 previous = frames = 0

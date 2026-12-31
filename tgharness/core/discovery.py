@@ -56,7 +56,7 @@ WRITES = {
     "react": "Review adding, replacing or removing your own reaction. No paid reactions.",
     "send": "Preview a plain text message or reply; execution needs one approved plan.",
     "send-album": "Preview one ordered outbox album from JSON on stdin; execution needs one approved plan.",
-    "send-media": "Preview one staged photo, video, voice or sticker; execution needs one approved plan.",
+    "send-media": "Preview a staged attachment; use upload for a document.",
     "send-rich": "Preview native rich blocks piped as JSON; execution needs one approved plan.",
     "upload": "Preview a staged document; execution needs one approved plan.",
 }
@@ -211,8 +211,8 @@ NOTES = {
     "account status": "Only --check contacts Telegram; ask permission first. Compare identity.id, not the alias. Never switch on failure.",
     "receipt": "A timeout is not proof of failure. Check the original plan and destination instead of retrying.",
     "send": "Use --text-stdin for multiline UTF-8; trailing newlines count. A preview never sends; approval expires in five minutes.",
-    "send-album": "2–10 photos/videos, 32 MiB total. Requires ffprobe. Do not retry a partial group.",
-    "send-media": "Use an outbox basename. Requires ffprobe. No sticker caption. Checks metadata, not remote bytes.",
+    "send-album": "2–10 photos/videos, subject to Telegram limits. Video metadata uses ffprobe. Do not retry a partial group.",
+    "send-media": "Use an outbox basename. No sticker caption. Checks metadata, not remote bytes.",
     "upload": "Use a basename staged in outbox beside the config, not a URL or path. Verification checks document metadata, not remote bytes.",
     "probe-message": "Unavailable does not mean deleted. Check access before drawing conclusions.",
     "search": "Local mode checks a bounded sample, not the entire chat. Match keys fold ي/ك and ignore ZWNJ. Use local with near for neighbors only, or explain for server results.",
@@ -236,7 +236,7 @@ HELP = {
     "query": "Search terms for this scope. Telegram controls matching.",
     "topic_id": "The selected forum's topic ID, not the chat ID.",
     "scope": "Required search scope: main, archived chats, or both.",
-    "media_type": "JPEG/PNG photo, H.264 MP4 video, Ogg Opus voice or static 512px WebP sticker (no caption).",
+    "media_type": "Telegram media type. Use upload for documents. Stickers do not accept captions.",
     "media": "Restrict Telegram search to one server-supported filter.",
     "folder": "Select the main list, the archive, or both.",
     "chat_type": "Return only this type of chat.", "pinned_only": "Return only dialogs pinned in the selected folder.",
@@ -244,7 +244,7 @@ HELP = {
     "message_id": "Message ID within this chat.", "message_ids": "One ID, comma-separated IDs or a JSON array as one CLI argument.",
     "link": "Public or private t.me message link, including topic paths or ?comment=ID.",
     "topic": "Forum topic ID within the selected chat.", "reply_to_message_id": "Message ID in this destination and topic.",
-    "file": "Staged basename only, 1 byte to 16 MiB.", "plan_id": "Plan identifier returned by --dry-run.",
+    "file": "Staged basename only; Telegram account limits apply.", "plan_id": "Plan identifier returned by --dry-run.",
     "account": "Configured sender alias, not a numeric Telegram ID.",
     "view": "Use auto for per-message evidence, brief to scan or detail for the full projection.",
     "limit": "Maximum items in this page. Inspect meta.has_more before continuing.",
@@ -278,6 +278,8 @@ def _arguments(root, name):
         if action.dest in global_keys:
             yield action, "global"
     for action in _parser(root, name)._actions:
+        if name == "batch" and action.dest in {"operations", "stop_on_error"}:
+            continue  # These belong only to the trusted operator CLI.
         if action.dest != "help":
             yield action, "option" if action.option_strings else "positional"
 

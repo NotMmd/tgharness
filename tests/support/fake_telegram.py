@@ -1584,10 +1584,7 @@ class OfflineClient:
         assert kwargs["disable_notification"]
         if kind != "sticker":
             assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
-        if kind in ("video", "voice"):
-            assert kwargs["duration"] == 1
-        if kind == "video":
-            assert (kwargs["width"], kwargs["height"]) == (512, 256)
+        assert "duration" not in kwargs and "width" not in kwargs and "height" not in kwargs
         with Path("writes").open("a") as log:
             print(kind, file=log)
         self.sent = SimpleNamespace(id=101, text=None, caption=kwargs.get("caption"),
@@ -1610,19 +1607,36 @@ class OfflineClient:
     async def send_sticker(self, **kwargs):
         return await self._media("sticker", **kwargs)
 
-    async def send_document(self, chat_id, document, file_name, caption, **kwargs):
+    async def send_document(self, chat_id, document, file_name=None, caption=None, **kwargs):
         from pyrogram import Client, enums
         import inspect
         inspect.signature(Client.send_document).bind(self, chat_id, document, file_name=file_name, caption=caption, **kwargs)
+        if isinstance(document, str):
+            assert Path(document).is_absolute() and Path(document).read_bytes() == b"native"
+            assert kwargs["reply_parameters"].message_id == 42 and kwargs["disable_notification"]
+            with Path("writes").open("a") as log:
+                print(self.name, chat_id, file=log)
+            return {"id": 101}
         assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
-        content = document.read()
-        assert content == b"original" and document.name == file_name
+        assert document.name == file_name
+        if file_name == "build.apk":
+            import io
+            assert isinstance(document, io.IOBase) and document.seekable()
+            import os
+            assert document.tell() == 0 and not document.writable()
+            assert os.path.samefile(document.fileno(), Path("outbox") / file_name)
+            size = sum(len(chunk) for chunk in iter(lambda: document.read(512 * 1024), b""))
+            assert size == 109 * 1024**2
+        else:
+            content = document.read()
+            assert content == b"original"
+            size = len(content)
         with Path("writes").open("a") as log:
             print(self.name, chat_id, file=log)
         self.sent = SimpleNamespace(id=101, text=None, caption=caption, chat=SimpleNamespace(id=chat_id),
                                     from_user=await self.get_me(), message_thread_id=kwargs["message_thread_id"],
                                     reply_to_message_id=getattr(kwargs["reply_parameters"], "message_id", None),
-                                    document=SimpleNamespace(file_name=file_name, file_size=len(content)))
+                                    document=SimpleNamespace(file_name=file_name, file_size=size))
         return self.sent
 
     async def send_message(self, chat_id, text, **kwargs):
@@ -1637,6 +1651,8 @@ class OfflineClient:
         from pyrogram import Client, enums
         import inspect
         inspect.signature(Client.send_message).bind(self, chat_id, text, **kwargs)
+        if text == "local" and chat_id == 73:
+            return {"id": 101}
         assert kwargs["parse_mode"] == enums.ParseMode.DISABLED
         assert kwargs["link_preview_options"].is_disabled is True
         for entity in kwargs.get("entities", []):

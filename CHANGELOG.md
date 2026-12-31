@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1 — Direct file transfers
+
+- Stream uploads from the original file. Drop the 16 MiB upload and 32 MiB album caps and fixed CLI download budgets.
+- Restore [trusted local scripts](docs/cli.md#trusted-local-scripts), including paths, mixed batches and native media for MTProto users and bots.
+- [Release notes](docs/releases/1.0.1.md) · [Upgrade guide](docs/migration.md)
+
 ## 1.0.0 — Telegram CLI and MCP Server for AI Agents
 
 [Release notes](docs/releases/1.0.0.md) · [Detailed changes](docs/releases/1.0.0-details.md#what-changed) · [Reproducible measurements](docs/benchmarks.md#version-100) · [Migration and rollback](docs/migration.md)

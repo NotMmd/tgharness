@@ -78,8 +78,8 @@ async def _verify(pool, candidate, route, check):
 
 async def configure(pool, name, *, mode, create=False, kind=None, protocol=None, expected_id=None):
     if (not isinstance(name, str) or name != validate_account_name(name) or type(create) is not bool
-            or mode not in ("status", "full", "off") or (create and expected_id is None)
-            or (mode != "full" and (create or expected_id is not None))
+            or mode not in ("status", "full", "local", "off") or (create and expected_id is None)
+            or (create and mode != "full") or (mode not in ("full", "local") and expected_id is not None)
             or (not create and (kind is not None or protocol is not None))):
         raise _invalid()
     cfg = pool.config
@@ -115,11 +115,13 @@ async def configure(pool, name, *, mode, create=False, kind=None, protocol=None,
             if not empty and any(candidate.account(alias, allow_disabled=True) != cfg.account(alias, allow_disabled=True)
                                  for alias in cfg.accounts):
                 raise _invalid()
-        route = candidate.account(name, allow_disabled=mode != "full")
+        route = candidate.account(name, allow_disabled=mode not in ("full", "local"))
+        if mode == "local" and route.protocol != "mtproto":
+            raise _invalid()
         if mode != "status":
             entries = candidate._materialize_accounts()
             entry = entries[name] = dict(candidate.accounts[name])
-            if mode == "full":
+            if mode in ("full", "local"):
                 if expected_id is not None:
                     validate_sender(route.kind, expected_id, route.protocol, route.proxy)
                     route.verify_sender(expected_id, route.kind == "bot")
@@ -127,17 +129,22 @@ async def configure(pool, name, *, mode, create=False, kind=None, protocol=None,
                     candidate._read_values()
                     route = candidate.account(name)
                 entry["expected_id"] = await _verify(pool, candidate, route, unchanged)
-            entry.update(agent_login=mode == "full", agent_writes=mode == "full")
+            if mode == "local":
+                entry["local_cli"] = True
+            else:
+                entry.update(agent_login=mode == "full", agent_writes=mode == "full")
+                if mode == "off":
+                    entry.pop("local_cli", None)
             candidate._read_values()
             route = candidate.account(name, allow_disabled=True)
             if yaml.safe_dump(candidate._raw, sort_keys=False) == original:
                 unchanged()
             else:
                 _commit(cfg, candidate, unchanged)
-            if mode == "full":
+            if mode in ("full", "local"):
                 pool.start_errors.pop(name, None)
         data = dict(account=name, kind=route.kind, protocol=route.protocol, expected_id=route.expected_id,
-                    agent_writes=route.agent_writes, agent_login=route.agent_login, enabled=route.enabled)
+                    local_cli=route.local_cli, agent_writes=route.agent_writes, agent_login=route.agent_login, enabled=route.enabled)
         if mode == "full":
             data.update(authorized=True, mcpServers=_mcp(name))
         return data

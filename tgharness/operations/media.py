@@ -15,8 +15,6 @@ from ..core.refs import target as resolve_target
 from .pages import message_page
 from .threads import reference
 
-DEFAULT_BYTES = 64 * 1024**2
-MAX_BYTES = 512 * 1024**2
 KINDS = ("audio", "document", "photo", "sticker", "animation", "video", "voice", "video_note", "new_chat_photo")
 
 
@@ -203,9 +201,8 @@ async def _recheck(app, args, account, owner, jobs):
 
 async def _save(app, chat, messages, args, account, owner):
     budget = args.get("max_bytes")
-    budget = DEFAULT_BYTES if budget is None else budget
-    if type(budget) is not int or not 0 < budget <= MAX_BYTES:
-        raise HarnessError("INVALID_ARGUMENT", "Invalid byte budget.", "Use --max-bytes 1..536870912.")
+    if budget is not None and (type(budget) is not int or budget <= 0):
+        raise HarnessError("INVALID_ARGUMENT", "Invalid byte budget.", "Use a positive --max-bytes or omit it.")
     root = config.download_dir
     jobs, total = [], 0
     cache = None
@@ -220,7 +217,7 @@ async def _save(app, chat, messages, args, account, owner):
         if type(size) is not int or size <= 0:
             raise HarnessError("SIZE_UNKNOWN", "Cannot verify the file size.", "Inspect media-info first.")
         total += size
-        if total > budget:
+        if budget is not None and total > budget:
             raise HarnessError("SIZE_LIMIT", "Total exceeds the download budget.", "Check sizes or choose fewer files.")
         dst = _destination(root, msg, args.get("file_name"))
         key = _key(account, owner, msg) if cache and size <= cache.cap else None

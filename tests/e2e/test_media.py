@@ -20,6 +20,10 @@ class MediaTests(OfflineCase):
         self.assertEqual(self.invoke("album", "@example", "52", code=1)["error"]["code"], "NOT_ALBUM")
         self.assertFalse((self.home / "streams").exists())
 
+    def test_large_download_budget(self):
+        cmd = ("download", "@example", "42", "--max-bytes", str(1024**3))
+        self.assertEqual(self.invoke(*cmd)["data"]["size"], 9000)
+
     def test_single_receipt_and_no_overwrite(self):
         cmd = ("download", "@example", "42", "--file-name", "تست.pdf")
         receipt = self.invoke(*cmd)["data"]

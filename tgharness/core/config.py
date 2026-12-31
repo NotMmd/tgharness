@@ -92,6 +92,7 @@ class AccountConfig:
     protocol: str = "mtproto"
     agent_writes: bool = False
     agent_login: bool = False
+    local_cli: bool = False
 
     @property
     def bot_file(self) -> Path:
@@ -192,6 +193,7 @@ class Config:
         ipc_socket = _env("TGHARNESS_IPC_SOCKET", harness.get("ipc_socket") or default_socket)
         self.ipc_socket = Path(ipc_socket).expanduser()
         self.ipc_timeout = float(_env("TGHARNESS_IPC_TIMEOUT", harness.get("ipc_timeout", 60)))
+        self.max_batch_operations = int(_env("TGHARNESS_MAX_BATCH_OPERATIONS", harness.get("max_batch_operations", 20)))
         self.collect_limit = int(_env("TGHARNESS_COLLECT_LIMIT", harness.get("collect_limit", 100)))
         self.download_dir = Path(
             _env("TGHARNESS_DOWNLOAD_DIR", harness.get("download_dir") or self.workdir / "downloads")
@@ -290,6 +292,7 @@ class Config:
             bot_token=token, kind=kind, expected_id=expected,
             proxy=proxy, protocol=protocol,
             agent_writes=expected is not None and raw.get("agent_writes") is True,
+            local_cli=expected is not None and protocol == "mtproto" and raw.get("local_cli") is True,
             agent_login=expected is not None and raw.get("agent_login") is True,
             in_memory=_as_bool(raw.get("in_memory"), self.in_memory),
             no_updates=protocol == "botapi" or _as_bool(raw.get("no_updates"), self.no_updates),

@@ -78,9 +78,9 @@ Use `reactions` or `tg_reactions` for the message's `custom_emoji` IDs. The fall
 For reactions, check `mine` (not `counts`) and `policy` before previewing `react` or `tg_react`. `set` replaces your choices. Never change a partial selection or spend Stars. [Receipt fields](JSON_PROTOCOL.md#emoji-and-reaction-results)
 ## Reviewed media and rich sends
 
-For 2–10 staged photos/videos in one album, use `examples send-album` or `tg_send_album` with ordered `items` (32 MiB total). Review each file and caption. Check [member statuses](JSON_PROTOCOL.md#album-receipts) on partial results. Never retry the album or send missing members automatically.
+For 2–10 staged photos/videos in one album, use `examples send-album` or `tg_send_album` with ordered `items`. Review each file and caption. Check [member statuses](JSON_PROTOCOL.md#album-receipts) on partial results. Never retry the album or send missing members automatically.
 
-For a staged photo, video, voice or static sticker use `send-media` or `tg_send_media`. Check the [outbox formats](CLI.md) and preview the exact type and caption. Omit captions for stickers. Never substitute a document after a failed media send.
+For a staged photo, video, audio, animation, video note, voice or sticker use `send-media` or `tg_send_media`. Check the [outbox formats](CLI.md) and preview the exact type and caption. Omit captions for stickers. Never substitute a document after a failed media send.
 
 For a native table, heading or quotation, use [send-rich](CLI.md#native-rich-blocks) or `tg_send_rich` with explicit blocks. Use `examples send-rich` for the JSON body. Review RTL, each cell and the actual URL behind each link. Never treat `send` with markup as an equivalent fallback.
 ## Emoji packs

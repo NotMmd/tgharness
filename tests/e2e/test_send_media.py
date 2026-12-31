@@ -75,12 +75,21 @@ class MediaTests(OfflineCase):
         self.assertEqual(r["error"]["code"], "SCOPE_CHANGED")
         self.assertFalse((self.home / "writes").exists())
 
+    def test_no_content_probe_for_single_attachments(self):
+        self.start_server()
+        for kind in ("animation", "audio", "video_note", "video", "voice", "sticker"):
+            name = kind + ".bin"
+            (self.outbox / name).write_bytes(b"opaque")
+            plan = self.media(kind, name, "--dry-run")["data"]
+            self.assertEqual(plan["effect"]["media_type"], kind)
+            self.assertNotIn("sha256", plan["effect"]["file"])
+        self.assertFalse((self.home / "writes").exists())
+
     def test_reject_before_review(self):
         self.start_server()
-        (self.outbox / "fake.jpg").write_bytes(sample("png"))
-        (self.outbox / "bad.png").write_bytes(sample("png")[:32])
-        (self.outbox / "link.png").symlink_to(self.outbox / "fake.jpg")
-        for name in ("../a.jpg", "link.png", "fake.jpg", "bad.png"):
+        (self.outbox / "empty.png").touch()
+        (self.outbox / "link.png").symlink_to(self.outbox / "empty.png")
+        for name in ("../a.jpg", "link.png", "empty.png", "absent.jpg"):
             self.assertEqual(self.media("photo", name, "--dry-run", code=1)["error"]["code"], "INVALID_FILE")
         for kind in ("sticker", "document"):
             self.assertEqual(self.media(kind, "x.webp", "--caption", "lost", "--dry-run", code=1)
@@ -108,7 +117,6 @@ class ForkMediaTests(unittest.IsolatedAsyncioTestCase):
         from pyrogram.parser import Parser
         from pyrogram.raw.core import TLObject
         from tgharness.core.receipts import submit
-        from tgharness.operations.send_media import inspect_file
 
         class Stub:
             send_photo = Client.send_photo
@@ -151,9 +159,10 @@ class ForkMediaTests(unittest.IsolatedAsyncioTestCase):
                 name, data = "f." + ext, sample(ext)
                 caption = "" if kind == "sticker" else "**literal** 👋"
                 effect = dict(chat_id="-123", operation="send_media", file=dict(name=name), media_type=kind,
-                              media=inspect_file(kind, name, data), caption=caption, topic=7, reply_to=42, silent=True)
-                with self.assertRaises(RuntimeError):
-                    await submit(app, effect, data)
+                              caption=caption, topic=7, reply_to=42, silent=True)
+                with BytesIO(data) as stream, self.assertRaises(RuntimeError):
+                    stream.name = name
+                    await submit(app, effect, stream)
                 request, = attempts
                 self.assertTrue(request.silent)
                 self.assertEqual((request.reply_to.top_msg_id, request.reply_to.reply_to_msg_id), (7, 42))

@@ -5,7 +5,7 @@ license: LicenseRef-MITNC-1.0
 compatibility: Scoped tgharness MCP or tgharness CLI on Linux or macOS.
 metadata:
   author: NotMmd
-  version: "1.0.0"
+  version: "1.0.1"
   category: communication
   tags: telegram mtproto pyrotgfork messaging automation
 ---

@@ -38,6 +38,18 @@ printf '%s\n' 'سلام' 'خط دوم' | tgharness --agent --json --account work
 
 The input must contain non-whitespace text and at most 4096 characters. Leading spaces, CRLF and the last newline count. Close the pipe after writing; interactive terminal input is rejected. To execute an approved plan, supply exactly the same text, including the final newline.
 
+## Trusted local scripts
+
+An operator can restore the single-account scripting interface for an existing MTProto user or bot. This is **shell-level access**: scripts can execute Python and use arbitrary files. Never grant it to a scoped agent. It is separate from `--full`, `--agent` and MCP. The operator verifies the sender once:
+
+```sh
+tgharness account permissions work --local-cli --expected-id 123456789
+tgharness --account work upload me ./build.apk
+tgharness --account work batch --operations '[{"command":"me"},{"command":"get-chat","args":{"chat_id":"me"}}]'
+```
+
+Use one explicit `--account` without `--agent` for these scripts. Native `send`, `upload`, all eight `send-media` types, `call`, `raw` and `python` run without terminal prompts or harness quotas. Telegram waits still apply. Native sends are immediate, not reviewed or deduplicated. Mixed batches execute in order, stop on error unless `--continue-on-error` is set and use `harness.max_batch_operations` (default 20). Do not replay a batch. `account permissions work --off` revokes local access **and** delegated writes and helper login.
+
 ## Reviewed agent writes
 
 Use `--agent` on every agent invocation. It allows scoped reads and reviewed actions for plain text, native rich blocks, single media, albums and staged documents. A preview resolves the sender, chat, topic and reply via Telegram reads. It stores a local plan but never sends. One explicit sender is required, even if there is only one default account.
@@ -53,24 +65,19 @@ Replace `PLAN_ID` with `data.plan_id`. Only the human operator may run `tgharnes
 
 For native Rich Messages, pipe JSON into `tgharness --agent --json --account work send-rich @example --dry-run`. Run `tgharness --agent --json examples send-rich` for a sample with a heading, formatted link, quote and table. Review all blocks and URLs, not just the visible text. After approval, pipe the same body with `--execute PLAN_ID` instead of `--dry-run`. There is no plain-text fallback.
 
-For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. Only nonempty files up to 16 MiB; no symlinks or hard links. Approval covers filename, size and SHA-256. The submitted bytes are the same snapshot checked just before the claim. Plain text and captions disable markup parsing. Text link previews are off.
+For documents, stage an ordinary file in `outbox/` next to the config on the session owner's machine. Use a basename, never a URL or path: `tgharness --agent --account work upload @example report.pdf --caption Report --dry-run`. No symlinks or hard links. There is no harness size cap. Telegram and the installed library enforce account limits.
 
-For a single Telegram attachment, stage the file in the same outbox and run `tgharness --agent --json --account work send-media photo @example sample.png --caption Report --dry-run`. Use `--reply-to`, `--topic` and `--silent` as needed. The session owner needs a system `ffprobe` with the `fd` protocol (the test suite also needs `ffmpeg`). The reviewed path accepts:
+Preview reads metadata only. Upload passes the original file to PyroTGFork for streaming, with no content hash or temporary copy. Review binds the file name, size and filesystem version, not the bytes. Finish writing the file before preview and leave it alone until transfer completes. A changed file needs a new review. Plain text and captions disable markup parsing. Text link previews are off.
 
-- `photo`: JPEG or static PNG, up to 10 MiB, width + height at most 10000, ratio at most 20:1.
-- `video`: H.264 MP4 with optional AAC, up to 16 MiB.
-- `voice`: Ogg Opus (`.ogg`), up to 16 MiB.
-- `sticker`: static WebP, up to 512 KiB, longest side 512 pixels. Omit the caption.
+For a single Telegram attachment use `send-media photo @example sample.png --caption Report --dry-run` with the same account options. Choose `photo`, `video`, `audio`, `animation`, `video_note`, `voice` or `sticker`. Omit sticker captions. No codec scan or `ffprobe` is needed. Check the requested type, filename, size, caption and destination. Never silently switch to a document after an error.
 
-Review the media type, filename, size, digest, caption and destination before approval. The probe checks the container and stream metadata, not every decoded frame. A changed file needs a new review. Never silently switch to a document or an interactive send.
-
-For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order, up to 32 MiB combined. The same per-file limits and probe requirements apply. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
+For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order. There is no aggregate byte cap. Album videos use `ffprobe` with `fd` support at send time for MP4 dimensions and duration. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
 
 ```bash
 printf '%s' '{"items":[{"media_type":"photo","file":"sample.png","caption":"Overview"},{"media_type":"video","file":"clip.mp4","caption":"Details"}]}' | tgharness --agent --json --account work send-album @example --dry-run
 ```
 
-Check every digest and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
+Check every filename and caption in order. After local approval, pipe the same JSON with `--execute PLAN_ID` instead of `--dry-run`. Execution reserves one write unit per member and one destination slot for the group. Check `verified_count` and `items` even on error. Never retry the group or send missing members automatically.
 
 - `verified`: sender, chat, message ID, reply, requested topic and content match a readback. Media checks the Telegram type, attachment identity and caption. Rich messages check RTL and native blocks. Documents check caption, filename and size; this does **not** verify remote bytes or recipient delivery.
 - `submitted_unverified`: an ID returned, but readback failed or differed. Inspect that ID, do not resend.
@@ -80,7 +87,7 @@ A local SQLite claim is committed **before** submitting. Concurrent attempts wit
 
 The private `.<config filename>.reviews/` directory beside the config stores pending content in plaintext (not file bytes). Consumption clears the effect. Successful ledger accesses clean expired effects and remove records a day after expiry. Protect this directory as you would the config.
 
-**Compatibility and trust boundary:** noninteractive and `--json` invocations now reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
+**Compatibility and trust boundary:** unless the owner enabled trusted local scripts for that exact alias, noninteractive and `--json` invocations reject unreviewed Telegram writes, account mutations and `call`/`raw`/`python`. Use `--agent` to also exclude local downloads and daemon startup. Other privileged examples below are for trusted operators on an interactive terminal without `--agent`. This is an application policy, not a sandbox against processes with the same OS privileges. Give automated callers a constrained interface, not shell, PTY or direct IPC access.
 
 ## Watch live events
 
@@ -498,7 +505,7 @@ Pass a quoted message URL as one argument, for example `tgharness --agent --json
 tgharness --agent --account work send @example hello --dry-run
 ```
 
-### Send common media (interactive operator only)
+### Send common media (interactive operator or trusted local script)
 
 Operator syntax: `send-media TYPE CHAT FILE [--caption TEXT] [--reply-to MESSAGE_ID]`. Agents use [reviewed media](#reviewed-agent-writes).
 
@@ -514,15 +521,15 @@ tgharness download CHAT MESSAGE_ID [--file-name NAME] [--max-bytes N]
 tgharness download-album CHAT MESSAGE_ID [--max-bytes N]
 ```
 
-Inspect first. `album` lists visible members in message order; availability of an entire original album is not guaranteed. The download commands enforce a per-account total of 64 MiB by default (512 MiB maximum). Give `--file-name` a plain, non-hidden filename, not a directory. Destinations must be directly inside the configured download folder. The commands never overwrite, and reject protected, ephemeral, unknown-size or incomplete streams. Inspect `name`, `path`, `size` and the chat/message IDs in the receipt. `download-album` returns `files` and `total_bytes`. These controls apply to these commands only, not the Python or raw gateways.
+Inspect first. `album` lists visible members in message order; availability of an entire original album is not guaranteed. The CLI imposes no default byte cap. Set `--max-bytes` to limit the total transfer. Give `--file-name` a plain, non-hidden filename, not a directory. Destinations must be directly inside the configured download folder. The commands never overwrite, and reject protected, ephemeral, unknown-size or incomplete streams. Inspect `name`, `path`, `size` and the chat/message IDs in the receipt. `download-album` returns `files` and `total_bytes`. These controls apply to these commands only, not the Python or raw gateways.
 
-### Edit / delete (interactive operator only)
+### Edit / delete (interactive operator or trusted local script)
 
 Agents use [reviewed changes](#review-an-edit-or-deletion), not these legacy commands. `--local-only` is rejected for scheduled messages, channels and supergroups.
 
 Operator syntax: `edit CHAT MESSAGE_ID TEXT` and `delete CHAT MESSAGE_IDS [--local-only] [--scheduled]`.
 
-### Forward / copy (interactive operator only)
+### Forward / copy (interactive operator or trusted local script)
 
 Agents use [reviewed transfers](#forward-or-copy-one-message), not the following legacy commands.
 

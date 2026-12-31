@@ -26,6 +26,9 @@ class Delegation(OfflineCase):
         self.invoke("--account", "home", "python", "return 3", code=1)
         self.start_server()
         batch = [{"command": "me"}] * 9 + [{"command": "send", "args": {"chat_id": 73, "text": "local"}}]
+        denied = self.invoke("--agent", *args, "batch", "--operations", json.dumps(batch), code=1)
+        self.assertEqual(denied["error"]["code"], "READ_ONLY")
+        self.assertFalse((self.home / "writes").exists())
         out = self.invoke(*args, "batch", "--operations", json.dumps(batch))["data"]
         self.assertEqual(out["executed"], 10)
         self.assertTrue(out["completed"], out)

@@ -65,6 +65,11 @@ class Discovery(unittest.TestCase):
             props = schema(self.root, name)["input_schema"]["properties"]
             expected = {a.dest for a in node._actions if a.dest != "help"}
             if name == "batch":
+                # Mixed operations are operator-only and must not appear in agent discovery.
+                operator = {"operations", "stop_on_error"}
+                self.assertTrue(operator <= expected)
+                self.assertTrue(operator.isdisjoint(props))
+                expected -= operator
                 self.assertEqual(props["requests"]["x-cli-position"], "stdin")
                 expected.add("requests")
             if name == "send-album":

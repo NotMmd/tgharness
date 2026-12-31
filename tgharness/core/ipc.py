@@ -19,53 +19,35 @@ FRAME_LIMIT = 2 * 1024 * 1024
 SCOPED = set(OPERATIONS) | {"local_cli", "batch", "mcp_batch", "history", "context", "get_messages", "account_status", "agent_write", "agent_login", "account_permissions", "mcp_read"}
 # Do not send agent work to daemons that silently omit the local admission check.
 SCOPED.update({"watch", "wait", "me", "resolve", "get_chat", "account_info", "account_photos"})
-PREFIX = "scoped.v4."
-# Older v4 daemons ignore unknown history parameters. Keep ordinary reads compatible.
-TOKEN_PREFIX = "scoped.tokens.v1."
-REF_PREFIX = "scoped.refs.v1."
-BATCH_PREFIX = "scoped.batch.v1."
-DELTA_PREFIX = "scoped.delta.v1."
-INBOX_PREFIX = "scoped.inbox.v1."
-BUNDLE_PREFIX = "scoped.bundle.v1."
-GUARD_PREFIX = "scoped.guard.v1."
-DELEGATE_PREFIX = "scoped.delegate.v1."
-ADMIN_PREFIX = "scoped.delegation.admin.v1."
-SENDER_PREFIX = "scoped.sender.v1."
-BOT_PREFIX = "scoped.botapi.v1."
-MINIAPP_PREFIX = "scoped.miniapp.v1."
-FOCUS_PREFIX = "scoped.bundle.v2."
-SEARCH_PREFIX = "scoped.search.v1."
-LINK_PREFIX = "scoped.links.v1."
-PERMISSIONS_PREFIX = "scoped.permissions.v1."
-CAPABILITIES_PREFIX = "scoped.capabilities.v1."
-IDENTITY_PREFIX = "scoped.identity.v1."
-AUTO_PREFIX = "scoped.auto.v1."
-SCHEDULE_PREFIX = "scoped.schedule.v1."
-PREVIEW_PREFIX = "scoped.preview.v1."
-FRAMES_PREFIX = "scoped.preview.v2."
-PACK_PREFIX = "scoped.packs.v2."
-LEGACY_PACK_PREFIX = "scoped.packs.v1."
+# One wire registry for both ends. Old daemons must reject features they cannot honor.
+WIRE = {key: f"scoped.{key}.v1." for key in (
+    "tokens", "refs", "batch", "delta", "inbox", "bundle", "guard", "delegate", "sender", "botapi",
+    "miniapp", "search", "links", "permissions", "capabilities", "identity", "auto", "schedule",
+    "preview", "progress", "events", "folders", "topics", "saved", "drafts", "polls", "transfer",
+    "mutations", "emoji", "album", "media", "rich",
+)}
+WIRE.update(base="scoped.v4.", admin="scoped.delegation.admin.v1.", focus="scoped.bundle.v2.",
+            recheck="scoped.delta.v2.", packs="scoped.packs.v2.", legacy_packs="scoped.packs.v1.",
+            watch="scoped.events.v2.", resume="scoped.events.v3.", frames="scoped.preview.v2.",
+            sheet="scoped.preview.v3.", layout="scoped.preview.v4.",
+            sheet_progress="scoped.progress.v2.", layout_progress="scoped.progress.v3.")
+FEATURE = {prefix: key for key, prefix in WIRE.items()}
 PACK_OPS = ("emoji_pack", "emoji_art", "emoji_save", "emoji_note")
-LAYOUT_PREFIX = "scoped.preview.v4."
-LAYOUT_PROGRESS = "scoped.progress.v3."
-SHEET_PREFIX = "scoped.preview.v3."
-SHEET_PROGRESS = "scoped.progress.v2."
-RESUME_PREFIX = "scoped.events.v3."
-WATCH_PREFIX = "scoped.events.v2."
-EVENTS_PREFIX = "scoped.events.v1."
-FOLDERS_PREFIX = "scoped.folders.v1."
-TOPICS_PREFIX = "scoped.topics.v1."
-SAVED_PREFIX = "scoped.saved.v1."
-DRAFT_PREFIX = "scoped.drafts.v1."
-POLL_PREFIX = "scoped.polls.v1."
-TRANSFER_PREFIX = "scoped.transfer.v1."
-MUTATION_PREFIX = "scoped.mutations.v1."
-EMOJI_PREFIX = "scoped.emoji.v1."
-ALBUM_PREFIX = "scoped.album.v1."
-MEDIA_PREFIX = "scoped.media.v1."
-RICH_PREFIX = "scoped.rich.v1."
-RECHECK_PREFIX = "scoped.delta.v2."
-PROGRESS_PREFIX = "scoped.progress.v1."
+WRITE_FEATURE = {
+    "send_rich": "rich", "send_media": "media", "send_album": "album", "react": "emoji",
+    "edit_message": "mutations", "delete_message": "mutations", "manage_topic": "topics",
+    "forward_message": "transfer", "copy_message": "transfer", "save_message": "saved",
+    "schedule": "schedule", "reschedule": "schedule", "cancel_scheduled": "schedule",
+    "manage_folder": "folders", "save_draft": "drafts", "clear_draft": "drafts",
+    "send_poll": "polls", "close_poll": "polls",
+}
+# Highest requirement wins, independent of batch item order.
+READ_PRIORITY = ("miniapp", "guard", "focus", "packs", "auto", "capabilities", "folders", "saved",
+                 "drafts", "polls", "emoji", "permissions", "links", "search", "bundle", "inbox")
+READ_FEATURE = {"capabilities": "capabilities", "folders": "folders", "saved": "saved", "draft": "drafts",
+                "poll_results": "polls", "emoji": "emoji", "reactions": "emoji", "resolve": "links",
+                "profile": "permissions", "permissions": "permissions", "members": "permissions", "inbox": "inbox"}
+IDENTITY_FEATURES = {"auto", "focus", "guard", "miniapp"}
 DOWNLOADS = ("download", "download_album", "emoji", "media_preview")
 MCP_READS = frozenset({"wait", "watch", "mcp_read", "mcp_batch"})
 PROGRESS_LIMIT = 32
@@ -116,62 +98,65 @@ def _read_prefix(command, args, default):
         reads = [(args.get("op"), args.get("inputs", {}))]
     else:
         reads = [(command, args)]
-    if any(op == "profile" and isinstance(opts, dict) and opts.get("miniapp") is not None for op, opts in reads):
-        return MINIAPP_PREFIX
-    if any(isinstance(opts, dict) and opts.get("with_version") for _, opts in reads):
-        return GUARD_PREFIX
-    if any(op == "context" and isinstance(opts, dict) and "focus" in opts for op, opts in reads):
-        return FOCUS_PREFIX
-    if any(op == "reactions" and isinstance(opts, dict) and opts.get("recall_pack") is not None for op, opts in reads):
-        return PACK_PREFIX
-    if any(isinstance(opts, dict) and opts.get("view") == "auto" for _, opts in reads):
-        return AUTO_PREFIX
-    prefix = default
+    features = set()
     for op, opts in reads:
         if not isinstance(op, str) or not isinstance(opts, dict):
             continue
-        if op == "capabilities":
-            return CAPABILITIES_PREFIX
-        if op == "saved" or (op == "agent_write" and opts.get("operation") == "save_message"):
-            prefix = SAVED_PREFIX
-        if op == "folders" or (op == "agent_write" and opts.get("operation") == "manage_folder"):
-            return FOLDERS_PREFIX
-        if prefix == SAVED_PREFIX:
-            continue
-        if prefix == DRAFT_PREFIX:
-            continue
-        if op == "draft" or (op == "agent_write" and opts.get("operation") in ("save_draft", "clear_draft")):
-            prefix = DRAFT_PREFIX
-            continue
-        if prefix == POLL_PREFIX:
-            continue
-        if op == "poll_results" or (op == "agent_write" and opts.get("operation") in ("send_poll", "close_poll")):
-            prefix = POLL_PREFIX
-            continue
-        if prefix == EMOJI_PREFIX:
-            continue
-        if op in {"emoji", "reactions"} or (op == "agent_write" and (opts.get("custom_emoji") or opts.get("operation") == "react")):
-            prefix = EMOJI_PREFIX
-            continue
-        if op in {"profile", "permissions", "members"} or opts.get("_safe_profile") or prefix == PERMISSIONS_PREFIX:
-            prefix = PERMISSIONS_PREFIX
-            continue
-        if prefix == LINK_PREFIX:
-            continue
+        features.add(READ_FEATURE.get(op))
+        if op == "profile" and opts.get("miniapp") is not None:
+            return WIRE["miniapp"]
+        if opts.get("with_version"):
+            features.add("guard")
+        if op == "context" and "focus" in opts:
+            features.add("focus")
+        if op == "reactions" and opts.get("recall_pack") is not None:
+            features.add("packs")
+        if opts.get("view") == "auto":
+            features.add("auto")
+        if opts.get("_safe_profile"):
+            features.add("permissions")
         link = opts.get("link") or opts.get("ref")
-        if op == "resolve" or (isinstance(link, str) and "?" in link):
-            prefix = LINK_PREFIX
-            continue
-        if prefix == SEARCH_PREFIX:
-            continue
+        if isinstance(link, str) and "?" in link:
+            features.add("links")
         if op in SEARCH_OPS and any(opts.get(k) is not None and opts[k] is not False
                                     for k in ("local", "scan_limit", "near", "before", "after", "refs", "explain", "max_tokens", "tokenizer")):
-            prefix = SEARCH_PREFIX
+            features.add("search")
         if op == "context" and opts.get("bundle"):
-            prefix = BUNDLE_PREFIX
-        if op == "inbox" and prefix != BUNDLE_PREFIX:
-            prefix = INBOX_PREFIX
-    return prefix
+            features.add("bundle")
+    return next((WIRE[key] for key in READ_PRIORITY if key in features), default)
+
+
+def _prefix(command, args, progress, identity):
+    if command == "agent_write":
+        if "expect_version" in args:
+            return WIRE["guard"]
+        return WIRE[WRITE_FEATURE.get(args.get("operation"), "emoji" if args.get("custom_emoji") else "base")]
+    if command == "media_preview":
+        if args.get("layout"):
+            return WIRE["layout_progress" if progress else "layout"]
+        if args.get("emojis") or args.get("emoji_page") is not None:
+            return WIRE["sheet_progress" if progress else "sheet"]
+        if not progress:
+            motion = any(args.get(k) is not None for k in ("frames", "emoji_id"))
+            return WIRE["frames" if motion else "preview"]
+    if progress:
+        return WIRE["progress"]
+    if command in PACK_OPS:
+        return WIRE["packs"]
+    if command == "wait":
+        return WIRE["events"]
+    if command == "watch":
+        return WIRE["resume" if "consumer" in args or "cursor" in args else "watch"]
+    if command in {"batch", "mcp_batch"}:
+        default = "batch"
+    elif command == "changes":
+        default = "recheck" if args.get("recheck") is not None else "delta"
+    elif uses_refs(command, args):
+        default = "refs"
+    else:
+        default = "tokens" if token_options(command, args) is not None else "base"
+    prefix = _read_prefix(command, args, WIRE[default])
+    return WIRE["identity"] if identity and FEATURE[prefix] not in IDENTITY_FEATURES else prefix
 
 
 def _encode(value):
@@ -213,6 +198,13 @@ class HarnessIPCServer:
     def __init__(self, client: Any, handler: Callable[..., Awaitable[dict]], socket_path: str | Path | None = None):
         self.client = client
         self.handler = handler
+        try:
+            params = inspect.signature(handler).parameters
+            extra = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        except (TypeError, ValueError):
+            params, extra = {}, True
+        self._account_names = extra or "account_names" in params
+        self._all_accounts = extra or "all_accounts" in params
         self.socket_path = Path(socket_path or config.ipc_socket)
         self.server: asyncio.AbstractServer | None = None
         self._owns_socket = False
@@ -272,47 +264,38 @@ class HarnessIPCServer:
                 raise ValueError("Malformed IPC request")
             request = parsed
             wire = request.get("command", "")
-            for prefix in (ADMIN_PREFIX, DELEGATE_PREFIX, MINIAPP_PREFIX, BOT_PREFIX, SENDER_PREFIX, GUARD_PREFIX, FOCUS_PREFIX, LAYOUT_PREFIX, LAYOUT_PROGRESS, AUTO_PREFIX, PACK_PREFIX, LEGACY_PACK_PREFIX, IDENTITY_PREFIX, CAPABILITIES_PREFIX, PROGRESS_PREFIX, SHEET_PROGRESS, SHEET_PREFIX,
-                           FRAMES_PREFIX, PREVIEW_PREFIX, RESUME_PREFIX, WATCH_PREFIX, EVENTS_PREFIX, FOLDERS_PREFIX, TOPICS_PREFIX,
-                           SAVED_PREFIX, SCHEDULE_PREFIX, DRAFT_PREFIX, POLL_PREFIX, TRANSFER_PREFIX, MUTATION_PREFIX, EMOJI_PREFIX,
-                           ALBUM_PREFIX, MEDIA_PREFIX, RICH_PREFIX, PERMISSIONS_PREFIX, LINK_PREFIX, SEARCH_PREFIX, BUNDLE_PREFIX, INBOX_PREFIX,
-                           RECHECK_PREFIX, DELTA_PREFIX, BATCH_PREFIX, REF_PREFIX, TOKEN_PREFIX, PREFIX):
-                if wire.startswith(prefix):
-                    request["command"] = wire.removeprefix(prefix)
-                    break
+            prefix, _, suffix = wire.rpartition(".")
+            feature = FEATURE.get(prefix + ".")
+            if feature:
+                request["command"] = suffix
+            elif wire.startswith("scoped."):
+                raise HarnessError("DAEMON_OUTDATED", "Unknown IPC version.", "Use a matching daemon version.")
             handler_kwargs = {"request_id": request.get("request_id")}
-            try:
-                params = inspect.signature(self.handler).parameters
-                accepts_extra = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
-            except (TypeError, ValueError):
-                params = {}
-                accepts_extra = True
-            if accepts_extra or "account_names" in params:
+            if self._account_names:
                 handler_kwargs["account_names"] = request.get("account_names") or None
-            if accepts_extra or "all_accounts" in params:
+            if self._all_accounts:
                 handler_kwargs["all_accounts"] = bool(request.get("all_accounts", False))
             command = request.get("command", "")
             args = request.get("args") or {}
             if command == "account_permissions":
-                if (not wire.startswith(ADMIN_PREFIX) or request.get("all_accounts") or
+                if (feature != "admin" or request.get("all_accounts") or
                         request.get("account_binding") != _admin_binding(self.client.config, request.get("account_names"))):
                     raise _mapping_error()
             if command in {"agent_login", "local_cli"} or (command == "agent_write" and "_automatic" in args):
-                if not wire.startswith(DELEGATE_PREFIX):
+                if feature != "delegate":
                     raise _mapping_error()
-            if wire.startswith((BOT_PREFIX, DELEGATE_PREFIX)) and command != "account_add":
-                if request.get("all_accounts") or request.get("account_binding") != _account_binding(
-                        self.client.config, request.get("account_names")):
+            names = request.get("account_names")
+            sender = command == "agent_write" and names and len(names) == 1
+            if sender and feature not in {"sender", "botapi", "delegate"}:
+                raise _mapping_error()
+            identity = _identity_request(command, args)
+            if feature == "identity" and not identity:
+                raise _mapping_error()
+            bound = feature in {"botapi", "delegate"} and command != "account_add"
+            if bound or sender or (identity and feature in IDENTITY_FEATURES | {"identity"}):
+                if request.get("all_accounts") or request.get("account_binding") != _account_binding(self.client.config, names):
                     raise _mapping_error()
-            if command == "agent_write" and request.get("account_names") and len(request["account_names"]) == 1:
-                if not wire.startswith((SENDER_PREFIX, BOT_PREFIX, DELEGATE_PREFIX)) or request.get("account_binding") != _account_binding(
-                        self.client.config, request["account_names"]):
-                    raise _mapping_error()
-            if wire.startswith(IDENTITY_PREFIX) or (wire.startswith((AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX, MINIAPP_PREFIX)) and _identity_request(command, args)):
-                if (request.get("all_accounts") or not _identity_request(command, args)
-                        or request.get("account_binding") != _account_binding(self.client.config, request.get("account_names"))):
-                    raise _mapping_error()
-            with_progress = wire.startswith((PROGRESS_PREFIX, SHEET_PROGRESS, LAYOUT_PROGRESS))
+            with_progress = feature in {"progress", "sheet_progress", "layout_progress"}
             if with_progress and (command not in DOWNLOADS or not request.get("request_id")):
                 raise ValueError("Invalid progress request")
             if command in DOWNLOADS or command in MCP_READS or command == "emoji_art":
@@ -425,65 +408,25 @@ async def send_ipc_command(
         raise HarnessError("IPC_UNAVAILABLE", "Cannot connect to the configured socket.",
                            "Check the daemon and socket ownership.") from None
     try:
-        prefix = TOKEN_PREFIX if token_options(command, args or {}) is not None else PREFIX
-        if uses_refs(command, args or {}):
-            prefix = REF_PREFIX
-        if command in {"batch", "mcp_batch"}:
-            prefix = BATCH_PREFIX
-        if command == "changes":
-            prefix = RECHECK_PREFIX if (args or {}).get("recheck") is not None else DELTA_PREFIX
-        prefix = _read_prefix(command, args or {}, prefix)
-        if command == "agent_write" and (args or {}).get("operation") == "send_rich":
-            prefix = RICH_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") == "send_media":
-            prefix = MEDIA_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") == "send_album":
-            prefix = ALBUM_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") in ("edit_message", "delete_message"):
-            prefix = MUTATION_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") in ("forward_message", "copy_message"):
-            prefix = TRANSFER_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") in ("schedule", "reschedule", "cancel_scheduled"):
-            prefix = SCHEDULE_PREFIX
-        if command == "agent_write" and (args or {}).get("operation") == "manage_topic":
-            prefix = TOPICS_PREFIX
-        if command == "media_preview":
-            motion = any((args or {}).get(k) is not None for k in ("frames", "emoji_id"))
-            prefix = FRAMES_PREFIX if motion else PREVIEW_PREFIX
-        if command == "wait":
-            prefix = EVENTS_PREFIX
-        if command == "watch":
-            prefix = RESUME_PREFIX if {"consumer", "cursor"}.intersection(args or {}) else WATCH_PREFIX
-        if on_progress is not None:
-            prefix = PROGRESS_PREFIX
-        # A legacy daemon could otherwise preview the parent attachment instead.
-        if command == "media_preview" and ((args or {}).get("emojis") or (args or {}).get("emoji_page") is not None):
-            prefix = SHEET_PROGRESS if on_progress is not None else SHEET_PREFIX
-        if command == "media_preview" and (args or {}).get("layout"):
-            prefix = LAYOUT_PROGRESS if on_progress is not None else LAYOUT_PREFIX
-        if command in PACK_OPS:
-            prefix = PACK_PREFIX
-        identity = _identity_request(command, args or {})
-        if command == "agent_write" and "expect_version" in (args or {}):
-            prefix = GUARD_PREFIX  # legacy writers must never ignore a read precondition
-        if identity and prefix not in (AUTO_PREFIX, FOCUS_PREFIX, GUARD_PREFIX, MINIAPP_PREFIX):
-            prefix = IDENTITY_PREFIX
-        # A pre-sender daemon would ignore the caller's intended account kind.
-        sender = command == "agent_write" and account_names and len(account_names) == 1
-        if sender or command == "account_add":
-            prefix = SENDER_PREFIX
-        bot_route = (command in SCOPED and account_names and len(account_names) == 1
-                     and account_names[0] in config.accounts
+        args = args or {}
+        identity = _identity_request(command, args)
+        single = account_names and len(account_names) == 1
+        sender = command == "agent_write" and single
+        bot_route = (command in SCOPED and single and account_names[0] in config.accounts
                      and config.account(account_names[0], allow_disabled=True).protocol == "botapi")
-        if bot_route or (command == "account_add" and (args or {}).get("protocol") == "botapi"):
-            prefix = BOT_PREFIX
-        if command in {"agent_login", "local_cli"} or (command == "agent_write" and "_automatic" in (args or {})):
-            prefix, sender = DELEGATE_PREFIX, True
         if command == "account_permissions":
-            prefix = ADMIN_PREFIX
+            prefix = WIRE["admin"]
+        elif command in {"agent_login", "local_cli"} or (command == "agent_write" and "_automatic" in args):
+            prefix, sender = WIRE["delegate"], True
+        elif bot_route or (command == "account_add" and args.get("protocol") == "botapi"):
+            prefix = WIRE["botapi"]
+        elif sender or command == "account_add":
+            prefix = WIRE["sender"]
+        else:
+            prefix = _prefix(command, args, on_progress is not None, identity)
         wire_name = prefix + command if command in SCOPED or command == "account_add" else command
         streaming = command == "watch" and on_event is not None
-        request = {"request_id": request_id, "command": wire_name, "args": args or {},
+        request = {"request_id": request_id, "command": wire_name, "args": args,
                    "account_names": account_names, "all_accounts": bool(all_accounts)}
         if command == "account_permissions":
             request["account_binding"] = _admin_binding(config, account_names)
@@ -498,20 +441,20 @@ async def send_ipc_command(
         try:
             writer.write(frame)
             await asyncio.wait_for(writer.drain(), timeout)
-            seconds = (args or {}).get("timeout", 30) if command in {"wait", "watch"} else 0
+            seconds = args.get("timeout", 30) if command in {"wait", "watch"} else 0
             extra = seconds if type(seconds) is int and 1 <= seconds <= 300 else 0
             if command in {"agent_login", "account_permissions"}:
                 extra = 120
-            if command == "agent_write" and (args or {}).get("operation") == "miniapp_run":
+            if command == "agent_write" and args.get("operation") == "miniapp_run":
                 extra = 35
             if command in ("media_preview", "emoji_art", "emoji_save"):
                 extra = 30  # allow the bounded transfer and worker to return a typed timeout
             # The final reply includes the receipt. Do not abandon a working
             # transfer just because it takes longer than a metadata request.
             transfer = (command in {"local_cli", "upload", "send_media", "download", "download_album"}
-                        or (command == "agent_write" and (args or {}).get("operation") in
+                        or (command == "agent_write" and args.get("operation") in
                             {"upload", "send_media", "send_album"})
-                        or (command == "mcp_read" and (args or {}).get("op") in {"download", "download_album"}))
+                        or (command == "mcp_read" and args.get("op") in {"download", "download_album"}))
             deadline = None if (streaming and seconds is None) or (transfer and on_progress is None) else timeout + extra
             if on_progress is not None:
                 end = asyncio.get_running_loop().time() + deadline
@@ -544,7 +487,7 @@ async def send_ipc_command(
         except (OSError, asyncio.TimeoutError, ValueError):
             if command in {"wait", "watch"}:
                 raise HarnessError("EVENT_STREAM_LOST", "Lost the event connection.",
-                                   "Resume with the last processed watch cursor." if (args or {}).get("consumer") else
+                                   "Resume with the last processed watch cursor." if args.get("consumer") else
                                    "Check the daemon and use history or changes for any gap.") from None
             raise unknown_outcome() from None
         if wire_name != command and response["meta"].get("operation") == wire_name:

@@ -10,6 +10,31 @@ from tgharness.core.ipc import config, send_ipc_command
 
 
 class WireCompatibilityTests(unittest.IsolatedAsyncioTestCase):
+    async def test_unknown_version_never_reaches_handler(self):
+        from unittest.mock import AsyncMock
+        from tgharness.core.ipc import HarnessIPCServer
+        handler = AsyncMock(return_value={"ok": True})
+        server = HarnessIPCServer(None, handler)
+        reader = asyncio.StreamReader()
+        wire = "scoped.future.v8.agent_write"
+        reader.feed_data(json.dumps({"command": wire, "request_id": "unknown"}).encode() + b"\n")
+        reply = json.loads(await server._response_frame(reader, None))
+        handler.assert_not_awaited()
+        self.assertEqual(reply["error"]["code"], "DAEMON_OUTDATED")
+        self.assertEqual(reply["meta"]["operation"], wire)
+
+    def test_mixed_batch_feature_is_order_independent(self):
+        from tgharness.core.ipc import _read_prefix
+        cases = [([{"op": "saved"}, {"op": "folders"}], "scoped.folders.v1."),
+                 ([{"op": "history", "args": {"view": "auto"}}, {"op": "context", "args": {"focus": "quote"}}],
+                  "scoped.bundle.v2."),
+                 # Prefix selection is independent of the separate batch allowlist.
+                 ([{"op": "folders"}, {"op": "capabilities", "args": {"chat_id": 73}}], "scoped.capabilities.v1.")]
+        for command in ("batch", "mcp_batch"):
+            for rows, want in cases:
+                for order in (rows, rows[::-1]):
+                    self.assertEqual(_read_prefix(command, {"requests": order}, "old"), want)
+
     async def test_old_daemon_cannot_silently_ignore_scope_or_download_budget(self):
         received = []
 

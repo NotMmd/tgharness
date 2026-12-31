@@ -1190,7 +1190,8 @@ class OfflineClient:
                 cid += query.folder_id
                 # Exercise token cuts and ensure the hidden archive peer is not leaked.
                 username = "archive_test" if query.folder_id else "example"
-                text = "report: " + "گزارش گروه پروژه " * 12
+                # Telegram found the message, but its text has no literal match for 'report'.
+                text = "گزارش گروه پروژه " * 12
                 ids = [42, 42][:query.limit]
             else:
                 assert query.peer.channel_id == cid and query.msg_id in (7, 42)

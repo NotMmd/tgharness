@@ -183,19 +183,21 @@ class MediaProgress(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([p.suffix for p in self.cache.root.iterdir()], [".full", ".full"])
 
     async def test_cancel_with_backpressured_worker_stdout_reaps_process(self):
-        # Simulate cancellation just before communicate starts reading a full pipe.
+        # Cancel during input streaming while the worker's stdout is already full.
         proc = await asyncio.create_subprocess_exec(
             sys.executable, "-I", "-c", "import os,time; os.write(1, b'x'*4096); time.sleep(10)",
-            stdout=asyncio.subprocess.PIPE, limit=64)
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=64)
         try:
             await asyncio.wait_for(proc.stdout.readexactly(1), 2)
             with patch.object(asyncio, "create_subprocess_exec", return_value=proc), \
-                    patch.object(proc, "communicate", side_effect=asyncio.CancelledError):
+                    patch.object(proc.stdin, "drain", side_effect=asyncio.CancelledError) as drain:
                 task = asyncio.create_task(preview._render([b"input"]))
                 done, _ = await asyncio.wait([task], timeout=2)
                 self.assertIn(task, done, "worker cleanup blocked on an unread pipe")
                 with self.assertRaises(asyncio.CancelledError):
                     await task
+                drain.assert_awaited_once()
+                self.assertTrue(proc.stdin.is_closing())
             self.assertIsNotNone(proc.returncode)
             self.assertTrue(proc.stdout.at_eof())
         finally:

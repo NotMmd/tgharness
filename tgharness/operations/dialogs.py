@@ -1,10 +1,10 @@
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid
-from .pages import bounds, page
+from .pages import bounds, page, position
 
 
 async def list_dialogs(app, command, args, account):
-    bounds(args)
+    limit = bounds(args)
     cap = args.get("scan_limit")
     cap = 200 if cap is None else cap
     if type(cap) is not int or not 1 <= cap <= 2000:
@@ -13,25 +13,34 @@ async def list_dialogs(app, command, args, account):
     folders = {"main": 0, "archive": 1}
     if folder not in (*folders, "all"):
         raise HarnessError("INVALID_ARGUMENT", "Unknown folder.", "Use main, archive or all.")
+    start = position(args, cap * (2 if folder == "all" else 1))
+    # Filtered pages need the full scan. Otherwise only replay the cursor prefix
+    # and fetch one extra dialog to prove the next page exists.
+    need = cap + 1
+    if (command == "dialogs" and folder != "all" and "_allowed" not in args
+            and not args.get("pinned_only") and not args.get("chat_type")):
+        need = min(need, start + limit + 1)
     items, stats = {}, {}
     partial = False
     for name, number in folders.items():
         if folder not in (name, "all"):
             continue
-        reported = await app.get_dialogs_count(chat_list=number)
         found = {}
         # Fork 2.2.24.1 maps pinned_only to NOT exclude_pinned. True can
         # return both kinds. Check the actual flag, never trust the name.
-        async for dialog in app.get_dialogs(limit=cap + 1, pinned_only=True, chat_list=number):
+        async for dialog in app.get_dialogs(limit=need, pinned_only=True, chat_list=number):
             found.setdefault(dialog.chat.id, dialog)
-        if len(found) < reported and len(found) < cap:
-            async for dialog in app.get_dialogs(limit=cap, pinned_only=False, chat_list=number):
+        reported = None
+        if len(found) < need or need > cap:
+            reported = await app.get_dialogs_count(chat_list=number)
+        if reported is not None and len(found) < min(reported, need, cap):
+            async for dialog in app.get_dialogs(limit=min(need, cap), pinned_only=False, chat_list=number):
                 found.setdefault(dialog.chat.id, dialog)
-                if len(found) >= cap:
+                if len(found) >= min(need, cap):
                     break
         scanned = min(len(found), cap)
         stats[name] = {"reported": reported, "scanned": scanned}
-        partial |= scanned != reported or len(found) > cap
+        partial |= len(found) > cap or (reported is not None and scanned != reported)
         for dialog in list(found.values())[:cap]:
             if "_allowed" in args and str(dialog.chat.id) not in args["_allowed"]:
                 continue

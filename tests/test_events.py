@@ -14,6 +14,29 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
         self.hub = EventHub(self.app)
         self.addCleanup(self.hub.close)
 
+    async def test_files_filter_skips_projection(self):
+        from unittest.mock import patch
+        from tgharness.core.events import Subscription
+        sub = Subscription(73, {"files": True}, None)
+        self.hub.watchers.add(sub)
+        msg = SimpleNamespace(chat=SimpleNamespace(id=73, type=SimpleNamespace(name="PRIVATE")),
+                              id=1, media=None, text="ignored")
+        with patch("tgharness.core.events.project", return_value={}) as project:
+            await self.hub._deliver(self.app, msg)
+            project.assert_not_called()
+            msg.media = SimpleNamespace(name="DOCUMENT")
+            await self.hub._deliver(self.app, msg)
+            self.assertEqual(sub.queue.qsize(), 1)
+            project.assert_called_once()
+
+    def test_mentions_encode_once(self):
+        from pyrogram.raw.types import MessageEntityMention
+        from tgharness.operations.inbox import _mention
+        body = Mock(wraps="🌱 @one @two")
+        raw = SimpleNamespace(message=body, entities=[MessageEntityMention(offset=i, length=4) for i in (3, 8)])
+        self.assertEqual(_mention(raw, SimpleNamespace(username="two")), "entity.username")
+        body.encode.assert_called_once_with("utf-16-le")
+
     async def test_shared_handler_cancel_delivery_and_stop(self):
         a, b, c = [asyncio.create_task(self.hub.wait(chat, 30)) for chat in (73, 73, 74)]
         await asyncio.sleep(0)

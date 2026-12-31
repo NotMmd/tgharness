@@ -14,12 +14,7 @@ async def _fetch(app, chat_id, mid):
     return msg
 
 
-async def _comment(app, chat, mid, comment, allowed):
-    from ..core.mcp_scope import check_chat
-    from .threads import checked_chat, reference
-
-    if chat.type.name != "CHANNEL":
-        raise HarnessError("INVALID_LINK", "Comments require a channel post.", "Check the original link.")
+async def discussion_root(app, chat, mid):
     try:
         root = await app.get_discussion_message(chat.id, mid)
     except IndexError:  # PyroTGFork indexes the first result even for an empty response.
@@ -27,6 +22,17 @@ async def _comment(app, chat, mid, comment, allowed):
     group_id = getattr(getattr(root, "chat", None), "id", None)
     if not group_id or group_id == chat.id or root.empty or not root.id:
         raise HarnessError("NO_DISCUSSION", "No linked discussion is visible.", "Check access to the group.")
+    return root
+
+
+async def _comment(app, chat, mid, comment, allowed):
+    from ..core.mcp_scope import check_chat
+    from .threads import checked_chat, reference
+
+    if chat.type.name != "CHANNEL":
+        raise HarnessError("INVALID_LINK", "Comments require a channel post.", "Check the original link.")
+    root = await discussion_root(app, chat, mid)
+    group_id = root.chat.id
     check_chat(group_id, allowed)
     group = await checked_chat(app, group_id)
     if group.type.name != "SUPERGROUP":
@@ -104,10 +110,6 @@ def _reply_kind(msg):
 def _bundle_row(msg, fields):
     # Preserve the adaptive plan and its entity labels when it already covers both.
     row = project(msg, fields if {"file", "album_id"} <= fields else fields | {"file", "album_id"})
-    kind = _reply_kind(msg)
-    if kind:
-        row.pop("reply_to", None)
-        row["reply_kind"] = kind
     if "quote" not in fields:
         quote = message_quote(msg, fields)
         if quote:
@@ -228,6 +230,10 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         if author.get("id"):
             people[author["id"]] = author
         row = _bundle_row(msg, fields) if bundle or focus else project(msg, fields)
+        kind = _reply_kind(msg)
+        if kind:
+            row.pop("reply_to", None)
+            row["reply_kind"] = kind
         if (bundle or focus) and row.get("rich_partial"):
             missing.append({"role": "rich_message", "id": sid(msg.id), "code": "RICH_PARTIAL"})
         return row
@@ -246,10 +252,10 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
     known = {}
     for _ in range(parents):
         parent = getattr(current, "reply_to_message_id", None)
-        kind = _reply_kind(current) if bundle or focus else None
+        kind = _reply_kind(current)
         if kind == "topic":
             break
-        if kind == "external" or getattr(current, "external_reply", None):
+        if kind == "external":
             missing.append({"role": "parent", "code": "EXTERNAL_REPLY"})
             break
         if not parent:
@@ -264,7 +270,7 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         except Exception as exc:
             stop = unavailable("parent", exc, parent)
             break
-        if (bundle or focus) and topic(current) != topic(target):
+        if topic(current) != topic(target):
             missing.append({"role": "parent", "id": str(parent), "code": "TOPIC_MISMATCH"})
             break
         if focus:

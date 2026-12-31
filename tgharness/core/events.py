@@ -175,24 +175,28 @@ class EventHub:
             return
         from ..operations.inbox import _mention, _parent
         private = msg.chat.type.name in {"PRIVATE", "BOT"} and chat_id != self.app.me.id
-        targets = [s for s in self.watchers if s.matches(kind, chat_id, private)]
+        media = getattr(msg, "media", None)
+        file = bool(media and media.name.lower() in _FILES)
+        targets = [s for s in self.watchers if s.matches(kind, chat_id, private)
+                   and (file or not s.args.get("files"))]
         if not targets:
             return
         raw = getattr(msg, "_raw", None)
-        mention = bool(_mention(raw, self.app.me))
         reply = _parent(raw)
-        file = bool(msg.media and msg.media.name.lower() in _FILES)
-        data = _message(self.app.me.id, chat_id, msg)
-        data["event_id"] = secrets.token_hex(12)
-        data["status"] = "edit" if kind == "edits" else "message"
-        if not reply:
-            data["message"].pop("reply_to", None)
-        if mention:
-            data["message"]["mention"] = True
+        mention = bool(_mention(raw, self.app.me))
+        data = None
         for sub in targets:
-            if ((not sub.args.get("mentions") or mention) and (not sub.args.get("replies") or reply)
-                    and (not sub.args.get("files") or file)):
-                sub.push(data)
+            if (sub.args.get("mentions") and not mention) or (sub.args.get("replies") and not reply):
+                continue
+            if data is None:
+                data = _message(self.app.me.id, chat_id, msg)
+                data["event_id"] = secrets.token_hex(12)
+                data["status"] = "edit" if kind == "edits" else "message"
+                if not reply:
+                    data["message"].pop("reply_to", None)
+                if mention:
+                    data["message"]["mention"] = True
+            sub.push(data)
 
     async def _raw(self, client, update, users, chats):
         from pyrogram import utils

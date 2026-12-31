@@ -29,7 +29,7 @@ class Budgets(unittest.TestCase):
                        "data": [{"sender_id": "7", "text": "سلام 👋"},
                                 {"sender_id": "8", "text": "second" * 300}],
                        "meta": {"operation": "history", "request_id": "one", "collected": 2,
-                                "_page_ids": [8, 7], "senders": {"7": {"name": "A"}, "8": {"name": "B"}},
+                                "_page_ids": [8, 7], "_page_scope": ("work", 202, 123), "senders": {"7": {"name": "A"}, "8": {"name": "B"}},
                                 "truncated": False, "has_more": False, "next_cursor": None}}
 
     def fit(self, limit, **extra):
@@ -59,7 +59,7 @@ class Budgets(unittest.TestCase):
         self.assertIsNone(first["meta"]["next_cursor"])
         self.assertIn("cannot resume", first["meta"]["warning"])
         self.result["data"] = []
-        self.result["meta"] = {"_page_ids": [], "collected": 0}
+        self.result["meta"] = {"_page_ids": [], "_page_scope": None, "collected": 0}
         with self.assertRaises(HarnessError) as err:
             self.fit(1)
         self.assertEqual(err.exception.code, "BUDGET_TOO_SMALL")

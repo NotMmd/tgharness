@@ -89,7 +89,7 @@ def _measure(page, encoder):
 
 def fit(result, options, account, encoder, transport, *, operation="history"):
     """Fit one finalized logical response, without mutating a shared daemon read."""
-    from .history import _cursor, cursor_scope
+    from .history import _cursor
 
     cap = options["max_tokens"]
     rows = result["data"]
@@ -97,7 +97,7 @@ def fit(result, options, account, encoder, transport, *, operation="history"):
                 max_tokens=cap, token_scope="compact_envelope")
     if operation == "history":
         ids = meta.pop("_page_ids")
-        scope = cursor_scope(account, options)
+        scope = meta.pop("_page_scope")
     else:
         from ..operations.pages import _token, page_scope
         identity, keys = meta.pop("_page_resume")

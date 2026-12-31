@@ -43,7 +43,7 @@ class Limits(unittest.TestCase):
             self.assertEqual(limits.status(self.path)["remaining"]["read"], 17)
             self.assertEqual(limits.cost("mcp_read", {"op": "history", "inputs": {"limit": 5}}), 1)
             self.assertEqual(limits.cost("dialogs", {"scan_limit": 500}), 5)
-            self.assertEqual(limits.cost("search_global", {"scope": "all", "cursor": "p1.220.fake", "refs": True}), 8)
+            self.assertEqual(limits.cost("search_global", {"scope": "all", "cursor": "p1.220." + "a" * 24, "refs": True}), 8)
             self.assertEqual(limits.cost("mcp_read", {"op": "search", "inputs": {"local": True, "refs": True}}), 2)
             self.assertEqual(limits.status(self.path.with_name("other"))["remaining"]["read"], 30)
 
@@ -271,5 +271,5 @@ class Scheduling(unittest.IsolatedAsyncioTestCase):
     def test_member_page_cost(self):
         self.assertEqual(limits.cost("permissions", {}), 3)
         self.assertEqual(limits.cost("members", {"limit": 100}), 3)
-        self.assertEqual(limits.cost("mcp_read", {"op": "members", "inputs": {"limit": 100, "cursor": "p1.200.abc"}}), 4)
-        self.assertEqual(limits.cost("members", {"cursor": "p1.975.abc", "limit": 50}), 7)
+        self.assertEqual(limits.cost("mcp_read", {"op": "members", "inputs": {"limit": 100, "cursor": "p1.200." + "a" * 24}}), 4)
+        self.assertEqual(limits.cost("members", {"cursor": "p1.975." + "a" * 24, "limit": 50}), 7)

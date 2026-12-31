@@ -20,6 +20,10 @@ class ThreadTests(OfflineCase):
         self.assertTrue(last["meta"]["partial"])
         self.assertEqual(self.invoke("thread", "@example", "8", code=1)["error"]["code"], "TOPIC_UNAVAILABLE")
 
+    def test_empty_discussion(self):
+        for args in [("replies", "@channel", "67"), ("context", "https://t.me/channel/67?comment=12")]:
+            self.assertEqual(self.invoke(*args, code=1)["error"]["code"], "NO_DISCUSSION")
+
     def test_channel_vs_group_replies(self):
         post = self.invoke("replies", "@channel", "66")
         self.assertEqual(post["meta"]["source"]["message_id"], "66")

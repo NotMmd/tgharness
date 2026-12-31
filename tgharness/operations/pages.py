@@ -1,6 +1,7 @@
 """Bounded pages for results without a reliable Telegram resume token."""
 import hashlib
 import json
+import re
 
 from ..core.errors import HarnessError
 from ..core.serialization import to_jsonable
@@ -32,15 +33,9 @@ def page(command, args, account, items, render, *, partial=False):
     limit = bounds(args)
     keys = list(items)
     scope = page_scope(command, args, account)
-    cursor = args.get("cursor")
-    start = 0
-    if cursor is not None:
-        parts = cursor.split(".") if isinstance(cursor, str) else []
-        if len(parts) == 3 and len(parts[1]) <= 6 and parts[1].isdecimal():
-            start = int(parts[1])
-        if not 0 < start < len(keys) or cursor != _token(scope, keys, start):
-            raise HarnessError("INVALID_CURSOR", "List changed or cursor scope differs.",
-                               "Restart without --cursor using the original account and filters.")
+    start = position(args)
+    if start and (start >= len(keys) or args["cursor"] != _token(scope, keys, start)):
+        raise invalid_cursor()
     data, size, cut = [], 2, False
     for key in keys[start:start + limit]:
         row = to_jsonable(render(items[key]))
@@ -65,11 +60,25 @@ def page(command, args, account, items, render, *, partial=False):
     return data, meta
 
 
+def invalid_cursor():
+    return HarnessError("INVALID_CURSOR", "List changed or cursor scope differs.",
+                        "Restart without --cursor using the original account and filters.")
+
+
+def position(args, ceiling=4000):
+    cursor = args.get("cursor")
+    if cursor is None:
+        return 0
+    match = re.fullmatch(r"p1\.([1-9][0-9]{0,3})\.[a-f0-9]{24}", cursor) if isinstance(cursor, str) else None
+    if not match or int(match[1]) >= ceiling:
+        raise invalid_cursor()
+    return int(match[1])
+
+
 def window(args):
-    # Use a single lookahead for a short first page. Bound even untrusted cursors.
-    cursor = str(args.get("cursor") or "").split(".")
-    offset = int(cursor[1]) if len(cursor) == 3 and len(cursor[1]) <= 4 and cursor[1].isdecimal() else 0
-    return min(1000, bounds(args) + offset + 1)
+    # Global search can merge two folders; each stream is bounded separately.
+    start = position(args, 2000 if args.get("scope") == "all" else 1000)
+    return min(1000, bounds(args) + start + 1)
 
 
 def message_page(command, args, account, items, *, partial=False, legacy=False, matches=None, owner=None):

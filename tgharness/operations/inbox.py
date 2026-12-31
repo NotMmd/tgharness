@@ -11,12 +11,14 @@ from .pages import bounds, page
 
 def _mention(msg, me):
     from pyrogram.raw import types as t
+    text = None
     for entity in getattr(msg, "entities", None) or ():
         if isinstance(entity, t.MessageEntityMentionName) and entity.user_id == me.id:
             return "entity.user_id"
         if isinstance(entity, t.MessageEntityMention) and getattr(me, "username", None):
             # Telegram entity coordinates count UTF-16 units, not Python characters.
-            text = msg.message.encode("utf-16-le")
+            if text is None:
+                text = msg.message.encode("utf-16-le")
             start, end = entity.offset * 2, (entity.offset + entity.length) * 2
             if 0 <= start < end <= len(text):
                 tag = text[start:end].decode("utf-16-le", errors="replace")

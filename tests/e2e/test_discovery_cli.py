@@ -92,6 +92,14 @@ class DiscoveryCLI(OfflineCase):
             self.assertNotIn("PRIVATE", str(output))
         self.assertFalse(self.config.exists())
 
+    def test_batch_example_respects_config(self):
+        import json
+        self.configure()
+        self.config.write_text(self.config.read_text() + "  batch_items: 1\n")
+        example = self.invoke("--agent", "--json", "examples", "batch")["data"][0]
+        self.assertEqual(len(example["input"]["requests"]), 1)
+        self.assertEqual(json.loads(example["stdin"])["requests"], example["input"]["requests"])
+
     def test_schema_and_examples_without_credentials(self):
         self.config.write_text("telegram: [PRIVATE_BROKEN")
         self.socket.touch()

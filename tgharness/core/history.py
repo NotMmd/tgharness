@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 
 from .errors import HarnessError
 from .views import fields_for, peer, project, sender, topic
@@ -29,20 +30,36 @@ def cursor_scope(account, args):
             args.get("reverse", False), args.get("is_scheduled", False))
 
 
+def invalid_cursor():
+    return HarnessError("INVALID_CURSOR", "History cursor does not match this request.",
+                       "Reuse the original account, chat and filters or omit --cursor.")
+
+
+async def _scope(app, account, args, owner, chat):
+    # Bind both ends without a get_me RPC for ordinary file-backed sessions.
+    if owner is None:
+        storage = getattr(app, "storage", None)
+        owner = await storage.user_id() if storage is not None else (await app.get_me()).id
+    if isinstance(chat, str):
+        from ..operations.folders import peer_id
+        chat = int(peer_id(await app.resolve_peer(chat), owner))
+    if type(owner) is not int or owner <= 0 or type(chat) is not int or not chat:
+        raise invalid_cursor()
+    return (*cursor_scope(account, args), owner, chat)
+
+
 async def history_page(app, args, account):
     chat = args["chat_id"]
     limit = args.get("limit", 20)
     low, high = args.get("min_id", 0), args.get("max_id", 0)
     reverse = args.get("reverse", False)
     scheduled = args.get("is_scheduled", False)
-    scope = cursor_scope(account, args)
     cursor = args.get("cursor")
     if cursor is not None:
-        parts = cursor.split(".") if isinstance(cursor, str) else []
-        last = int(parts[1]) if len(parts) == 3 and len(parts[1]) <= 10 and parts[1].isdecimal() else 0
-        if scheduled or not 0 < last < 2**31 or cursor != _cursor(scope, last):
-            raise HarnessError("INVALID_CURSOR", "History cursor does not match this request.",
-                               "Reuse the original account, chat and filters or omit --cursor.")
+        match = re.fullmatch(r"h1\.([1-9][0-9]{0,9})\.[a-f0-9]{24}", cursor) if isinstance(cursor, str) else None
+        if scheduled or not match or int(match[1]) >= 2**31:
+            raise invalid_cursor()
+        last = int(match[1])
         if reverse:
             low = last
         else:
@@ -66,6 +83,13 @@ async def history_page(app, args, account):
             raise HarnessError("INVALID_ARGUMENT", "References require projected, non-scheduled history.",
                                "Use --view brief and omit --scheduled.")
         owner = (await app.get_me()).id
+    scope = None
+    if cursor is not None:
+        scope = await _scope(app, account, args, owner, chat)
+        if cursor != _cursor(scope, last):
+            raise invalid_cursor()
+        chat = scope[-1]  # Read the verified numeric peer, not a mutable username.
+    resolved = None
     rows, senders = [], {}
     page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
@@ -80,7 +104,10 @@ async def history_page(app, args, account):
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
     async for msg in app.get_chat_history(chat, limit=limit + 1, min_id=low, max_id=high,
                                           reverse=reverse, is_scheduled=scheduled):
-        if args.get("_strict_chat") and getattr(getattr(msg, "chat", None), "id", None) != chat:
+        peer_id = getattr(getattr(msg, "chat", None), "id", None)
+        if not rows:
+            resolved = peer_id
+        if peer_id != resolved or ((cursor is not None or args.get("_strict_chat")) and peer_id != chat):
             raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
         if len(rows) == limit:
             meta["has_more"] = True
@@ -117,7 +144,10 @@ async def history_page(app, args, account):
         last_id = msg.id
         if page_ids is not None:
             page_ids.append(last_id)
+    if scope is None and not scheduled and (meta["has_more"] or (page_ids and len(rows) > 1)):
+        scope = await _scope(app, account, args, owner, resolved)
     if page_ids is not None:
+        meta["_page_scope"] = scope
         # Even a text-only projection needs the last retained Telegram ID for paging.
         meta["_page_ids"] = page_ids
     if senders:

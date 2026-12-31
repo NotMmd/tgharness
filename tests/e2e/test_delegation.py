@@ -36,6 +36,23 @@ class Delegation(OfflineCase):
         self.assertFalse(self.invoke(*self.admin, "--off")["data"]["local_cli"])
         self.invoke(*args, "python", "return 3", code=1)
 
+    def test_local_read_budget_and_resume(self):
+        import sys
+        from pathlib import Path
+        if not (Path(sys.prefix) / "share/tgharness/o200k_base.json").exists():
+            self.skipTest("requires offline tokenizer data")
+        self.enable("local_cli: true")
+        for op in [("history", "@example"), ("search", "@example", "abc")]:
+            args = ("--account", "work", "--view", "brief", *op)
+            first = self.invoke(*args, "--max-tokens", "410")
+            self.assertLessEqual(first["meta"]["tokens"], 410)
+            self.assertFalse(any(k.startswith("_page") for k in first["meta"]))
+            self.assertTrue(first["meta"]["next_cursor"])
+            self.invoke(*args, "--cursor", first["meta"]["next_cursor"])
+            self.assertEqual(self.invoke(*args, "--max-tokens", "1", code=1)["error"]["code"], "ITEM_TOO_LARGE")
+            if op[0] == "history":
+                self.start_server()
+
     def test_local_cli_path_and_flood(self):
         self.enable("local_cli: true")
         args = ("--account", "work")

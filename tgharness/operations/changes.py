@@ -135,7 +135,9 @@ async def changes(app, command, args, account):
             await scan(app, chat, 1)
             rows = []
         else:
-            rows = await scan(app, chat, 100, after=low, through=end)
+            # Old checkpoints lack a row count. IDs may be sparse.
+            size_hint = pending.get("scanned", end - low)
+            rows = await scan(app, chat, min(100, size_hint), after=low, through=end)
     elif op == "cursor" or record:
         low, high = cp.position(scope, args["cursor"]) if not record else (record["pos"], record["high"])
         if low == high:
@@ -159,6 +161,8 @@ async def changes(app, command, args, account):
 
     meta.update(committed=committed(record), replayed=bool(pending))
     page = dict(low=low, end=through, high=high, ids=cp.digest([row["ref"] for row in data]))
+    if not pending or "scanned" in pending:
+        page["scanned"] = meta["scanned"]
     changed = False
     if size:
         # A retry must not change evidence under an already issued ACK.

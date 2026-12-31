@@ -81,7 +81,26 @@ class _PendingRead:
     subscribers: int = 0
 
 
-async def _dispatch_one(pool, account, command, args, *, request_id):
+async def _dispatch_one(pool, account, command, args, *, request_id, local=None):
+    options = token_options(command, args)
+    try:
+        if options is not None:
+            from . import budget
+            encoder = await asyncio.to_thread(budget.validate, options, 1)
+        if local is not None:
+            result = await _perform(pool, account, command, args, request_id=request_id, local=local)
+        else:
+            result = await _shared_read(pool, account, command, args, request_id=request_id)
+        if options is None or not result["ok"]:
+            return result
+        operation = args["op"] if command == "mcp_read" else command
+        return await asyncio.to_thread(budget.fit, result, options, account, encoder,
+                                       "ipc" if pool.persistent else "direct", operation=operation)
+    except HarnessError as exc:
+        return error_envelope(exc, request_id=request_id, operation=command)
+
+
+async def _shared_read(pool, account, command, args, *, request_id):
     # Never coalesce writes, downloads, direct sessions, or different grants/views.
     if not pool.persistent or command not in {"history", "context", "get_messages", "get_chat", "mcp_read"}:
         return await _perform(pool, account, command, args, request_id=request_id)
@@ -365,7 +384,7 @@ async def dispatch_request(
         if command == "local_cli":
             from . import local_cli
             name = policy.single_account(pool.config, account_names, all_accounts)
-            return await local_cli.run(pool, name, args, rid, _perform)
+            return await local_cli.run(pool, name, args, rid, _dispatch_one)
         if command in {"batch", "mcp_batch"}:
             from . import batch
             name = policy.single_account(pool.config, account_names, all_accounts)
@@ -457,16 +476,8 @@ async def dispatch_request(
         selected = _select_accounts(pool, account_names, all_accounts=all_accounts)
         if uses_refs(command, args) and (all_accounts or len(selected) != 1):
             raise HarnessError("INVALID_ARGUMENT", "Message references require one account.", "Select --account NAME.")
-        options = token_options(command, args)
-        if options is not None:
-            from . import budget
-            encoder = await asyncio.to_thread(budget.validate, options, len(selected))
-            result = await _dispatch_one(pool, selected[0], command, args, request_id=rid)
-            if not result["ok"]:
-                return result
-            operation = args["op"] if command == "mcp_read" else command
-            return await asyncio.to_thread(budget.fit, result, options, selected[0], encoder,
-                                           "ipc" if pool.persistent else "direct", operation=operation)
+        if len(selected) != 1 and token_options(command, args) is not None:
+            raise HarnessError("INVALID_ARGUMENT", "Token budgets require one account.", "Select --account NAME.")
         if len(selected) == 1:
             return await _dispatch_one(pool, selected[0], command, args, request_id=rid)
         return await _dispatch_batch(pool, selected, command, args, request_id=rid)

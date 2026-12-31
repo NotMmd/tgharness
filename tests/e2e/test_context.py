@@ -188,6 +188,15 @@ class ContextTests(OfflineCase):
         self.assertIn({"role": "topic", "code": "SKIPPED"}, partial["data"]["unavailable"])
         self.assertFalse((self.home / "streams").exists())
 
+    def test_plain_context_reply_headers(self):
+        (self.home / "bundle").touch()
+        for mid, codes in [(46, []), (47, ["EXTERNAL_REPLY"]), (48, ["TOPIC_MISMATCH"])]:
+            data = self.invoke("context", f"https://t.me/example/7/{mid}", "--around", "0")["data"]
+            self.assertEqual(data["parents"], [])
+            self.assertEqual([gap["code"] for gap in data["unavailable"]], codes)
+            if mid != 48:
+                self.assertNotIn("reply_to", data["target"])
+
     def test_bundle_forum_header_and_external_parent(self):
         (self.home / "bundle").touch()
         for mid, codes in [(46, []), (47, ["EXTERNAL_REPLY"]), (48, ["TOPIC_MISMATCH"])]:

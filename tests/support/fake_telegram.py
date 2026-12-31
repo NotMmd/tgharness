@@ -1075,6 +1075,8 @@ class OfflineClient:
             if Path("other-self").exists():
                 return raw.types.InputPeerUser(user_id=73, access_hash=1)
             return raw.types.InputPeerSelf()
+        if chat_id == "@example":
+            return raw.types.InputPeerChannel(channel_id=1234567890, access_hash=1)
         if chat_id in (73, 74):
             return raw.types.InputPeerUser(user_id=chat_id, access_hash=1)
         if chat_id == -77:
@@ -1563,6 +1565,8 @@ class OfflineClient:
             yield await self.get_forum_topic(chat_id, 7)
 
     async def get_discussion_message(self, chat_id, message_id):
+        if message_id == 67:
+            raise IndexError("empty discussion")
         assert chat_id == -1001111111111 and message_id == 66
         return rich_message(42)
 

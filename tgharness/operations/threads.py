@@ -1,7 +1,7 @@
 """Keep channel posts, discussion roots and forum topic IDs distinct."""
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid, topic
-from .context import _fetch
+from .context import _fetch, discussion_root
 from .pages import message_page, page, window
 
 
@@ -82,9 +82,7 @@ async def browse_thread(app, command, args, account):
     else:
         mid = source.id if source is not None else checked_id(args["message_id"])
         if chat.type.name == "CHANNEL":
-            root = await app.get_discussion_message(chat.id, mid)
-            if not root or root.empty or not root.chat or root.chat.id == chat.id:
-                raise HarnessError("NO_DISCUSSION", "No linked discussion is visible.", "Check access to the group.")
+            root = await discussion_root(app, chat, mid)
         else:
             root = source if source is not None else await _fetch(app, chat.id, mid)
         from ..core.mcp_scope import check_chat

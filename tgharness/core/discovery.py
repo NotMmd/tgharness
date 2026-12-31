@@ -608,8 +608,9 @@ def examples(root, name):
         item = {"argv": ["tgharness", *argv], "input": values}
         if name == "batch":
             import json
+            from .config import config
             values["requests"] = [{"id": "recent", "op": "history", "args": {"chat_id": "-1001234567890", "limit": 2}},
-                                  {"id": "pins", "op": "pinned", "args": {"chat_id": "-1001234567890", "limit": 1}}]
+                                  {"id": "pins", "op": "pinned", "args": {"chat_id": "-1001234567890", "limit": 1}}][:config.batch_items]
             item["stdin"] = json.dumps({"requests": values["requests"]}, separators=(",", ":"))
         if name == "send-album":
             import json

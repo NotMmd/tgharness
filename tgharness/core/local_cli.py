@@ -2,6 +2,8 @@
 from pathlib import Path
 
 from . import policy
+from .config import Config
+from .errors import HarnessError
 from .gateway import envelope
 
 
@@ -46,15 +48,65 @@ def validate(items, cap):
     return operations
 
 
+class _LocalRequest:
+    """Reuse sender verification only for consecutive reads on the same connection."""
+    def __init__(self, pool, name):
+        self.pool = pool
+        self.route = pool.config.account(name)
+        self.app = self.session = self.epoch = None
+        self.stamp = None
+
+    def require(self, *, fresh=False):
+        if fresh:
+            self.stamp = None
+        current = policy.require_delegation(self.pool.config, self.route.name, local=True, snapshot=self)
+        if current != self.route:
+            raise HarnessError("SESSION_CHANGED", "Account changed during local request.",
+                               "Stop. Check the selected account and restart the daemon.")
+
+    def current_config(self, path):
+        # Replacement changes the inode; even a same-size edit with restored mtime
+        # changes ctime. Never reuse this snapshot across requests or for writes.
+        info = path.stat()
+        stamp = (path, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        if self.stamp != stamp:
+            self.config = Config(path)
+            self.stamp = stamp
+        else:
+            # Environment overrides and resolved directories can still change.
+            self.config._read_values()
+        return self.config
+
+    async def verify(self, app, command, writing):
+        session = getattr(app, "session", app)
+        epoch = getattr(self.pool, "session_epoch", None)
+        stable = (not writing and not self.route.in_memory and session is not None
+                  and not getattr(self.pool, "mutable_calls", 0))
+        if stable and command != "me" and app is self.app and session is self.session and epoch is self.epoch:
+            return None
+        # Invalidate before the await: failed checks and arbitrary operator calls
+        # must not leave a usable binding under --continue-on-error.
+        self.app = None
+        user = await app.get_me()
+        self.route.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+        if session is not getattr(app, "session", app):
+            raise HarnessError("SESSION_CHANGED", "Session changed during sender verification.",
+                               "Stop. Check the selected session and restart the daemon.")
+        if stable:
+            self.app, self.session, self.epoch = app, session, epoch
+        return user
+
+
 async def run(pool, name, args, rid, perform):
     batch, stop = args.get("batch"), args.get("stop_on_error")
     if type(batch) is not bool or type(stop) is not bool:
         raise policy.invalid()
     ops = validate(args.get("operations"), pool.config.max_batch_operations if batch else 1)
+    local = _LocalRequest(pool, name)
     results = []
     for index, (op, params) in enumerate(ops):
-        policy.require_delegation(pool.config, name, local=True)
-        result = await perform(pool, name, op, params, request_id=rid, trusted_local=True)
+        local.require()
+        result = await perform(pool, name, op, params, request_id=rid, local=local)
         if not batch:
             return result
         results.append(dict(index=index, command=op, response=result))

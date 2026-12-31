@@ -268,6 +268,8 @@ The parent `ok` becomes false if any child fails. Keep the child results: they s
 
 Execution uses one `SendMultiMedia` after staging the attachments at Telegram. `data.items` preserves the original zero-based `index` and `media_type`. Each entry has `status`, plus decimal string `message_id` and `media_group_id` when identified. Only unique request-to-message mappings are trusted. A single batch read checks chat, sender, requested thread and reply, group identity, member order, attachment identity, media type and caption. `verified_count` counts matching members. `verification: album_metadata` means **all** members matched, not that the destination bytes or recipient delivery were verified.
 
+`ALBUM_PREPARATION_FAILED` with `status: not_applied` means the group was never submitted. Some attachments may have been staged. Correct the problem and create a new plan.
+
 On `SUBMITTED_UNVERIFIED`, inspect every item, including any `verified` members. `outcome_unknown` on an item is not proof it was not delivered. If the response was lost, check `receipt PLAN_ID` and the destination. A crash can leave only a consumed plan with no member details. Never replay the group or fill in apparent gaps without a new explicit decision.
 
 ## Single media receipts

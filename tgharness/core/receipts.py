@@ -200,6 +200,9 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, auto
     if effect["operation"] == "send_album":
         error = HarnessError(error.code, "Album delivery could not be fully verified.",
                              "Check the saved receipt and each member at the destination. Do not resend the group.")
+        if data["status"] == "not_applied":
+            error = HarnessError("ALBUM_PREPARATION_FAILED", "Album preparation failed. No group was submitted.",
+                                 "Check the uploads and MP4 metadata (PyAV or ffprobe) before a fresh review.")
     if effect["operation"] == "react":
         error = HarnessError(error.code, "Reaction change could not be verified.", "Check reactions.mine. Do not repeat.")
     if effect["operation"] in {"edit_message", "delete_message"}:

@@ -2,7 +2,7 @@
 import asyncio
 import hashlib
 import os
-from contextlib import aclosing, nullcontext
+from contextlib import ExitStack, aclosing, nullcontext
 import re
 import tempfile
 from pathlib import Path
@@ -121,20 +121,12 @@ async def _fetch_asset(app, file_id, size):
     return data
 
 
-async def _stage(app, msg, path, size, cache=None, key=None, prefix=None):
-    written = 0
-    h = hashlib.sha256() if key else None
-    can_resume = False
-    if key:
-        from ..core.media_cache import CHUNK, digest, resumable
-        can_resume = resumable(app)
-    with path.open("xb") as out:
-        os.fchmod(out.fileno(), 0o600)
-        if prefix and can_resume:
-            source, expected, written = prefix
-            h = await digest(source, written, out)
-            if h.hexdigest() != expected or out.tell() != written:
-                raise _incomplete()
+async def _stage(app, msg, out, size, cache=None, key=None, prefix=None, can_resume=False):
+    if can_resume:
+        from ..core.media_cache import CHUNK
+    with out:
+        h, written = prefix or (hashlib.sha256() if key else None, 0)
+        path = Path(out.name)
         report = reporter.get()
         start = written
         stream = app.stream_media(msg, offset=start // CHUNK) if start else app.stream_media(msg)
@@ -207,7 +199,7 @@ async def _save(app, chat, messages, args, account, owner):
     jobs, total = [], 0
     cache = None
     if config.media_cache_mib:
-        from ..core.media_cache import Cache, digest, private
+        from ..core.media_cache import Cache, digest, private, resumable
         cache = Cache(config)
         await _cache_access(app, chat, owner)
     for msg in messages:
@@ -227,41 +219,47 @@ async def _save(app, chat, messages, args, account, owner):
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if root.resolve() != root:
         raise HarnessError("INVALID_PATH", "Download root changed.", "Verify the configured folder.")
-    lock = cache.locked() if cache else nullcontext()
-    with lock, tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp:
-        if cache and not any(job[3] for job in jobs):
-            cache.prune()
+    with tempfile.TemporaryDirectory(dir=root, prefix=".tg-") as tmp, ExitStack() as files:
         staging = Path(tmp)
         receipts, pending, stores = [], [], {}
+        can_resume = bool(cache and any(job[3] for job in jobs) and resumable(app))
         # Check every existing destination before starting any transfer.
-        for msg, dst, size, key in jobs:
-            receipt = dict(reference(chat.id, msg.id), path=str(dst), name=dst.name, size=size)
-            receipts.append(receipt)
-            hit = await cache.lookup(key, size) if key else None
-            if os.path.lexists(dst):
-                if (not hit or hit[2] != size or not private(dst) or dst.stat().st_size != size
-                        or (await digest(dst, size)).hexdigest() != hit[1]):
-                    raise _collision()
-                receipt.update(cache="hit", sha256=hit[1], transferred_bytes=0)
-            else:
-                pending.append((msg, dst, size, key, receipt, hit))
-        for msg, dst, size, key, receipt, hit in pending:
-            staged = staging / dst.name
+        async with cache.index(can_resume) if cache else nullcontext({}) as index:
+            for msg, dst, size, key in jobs:
+                receipt = dict(reference(chat.id, msg.id), path=str(dst), name=dst.name, size=size)
+                receipts.append(receipt)
+                out = None
+                if not os.path.lexists(dst):
+                    out = files.enter_context((staging / dst.name).open("xb"))
+                    os.fchmod(out.fileno(), 0o600)
+                hit = await cache.lookup(index.get(key), size, out) if key else None
+                if out is None:
+                    if (not hit or hit[1] != size or not private(dst) or dst.stat().st_size != size
+                            or (await digest(dst, size)).digest() != hit[0].digest()):
+                        raise _collision()
+                    receipt.update(cache="hit", sha256=hit[0].hexdigest(), transferred_bytes=0)
+                    continue
+                if hit and hit[1] < size:
+                    del index[key]  # Later duplicates copy the completed file, not its prefix.
+                pending.append((msg, dst, size, key, receipt, out, hit))
+        for msg, dst, size, key, receipt, out, hit in pending:
             if not key:
-                await _stage(app, msg, staged, size)
+                await _stage(app, msg, out, size)
                 if cache:
                     receipt.update(cache="bypass", transferred_bytes=size)
                 continue
-            if (hit and hit[2] == size) or key in stores:
-                src, checksum = hit[:2] if hit and hit[2] == size else stores[key]
-                with staged.open("xb") as out:
-                    os.fchmod(out.fileno(), 0o600)
+            if hit and hit[1] == size:
+                out.close()
+                receipt.update(cache="hit", sha256=hit[0].hexdigest(), transferred_bytes=0)
+            elif key in stores:
+                src, checksum = stores[key]
+                with out:
                     if (await digest(src, size, out)).hexdigest() != checksum:
                         raise _incomplete()
                 receipt.update(cache="hit", sha256=checksum, transferred_bytes=0)
             else:
-                checksum, start = await _stage(app, msg, staged, size, cache, key, hit)
-                stores[key] = staged, checksum
+                checksum, start = await _stage(app, msg, out, size, cache, key, hit, can_resume)
+                stores[key] = Path(out.name), checksum
                 receipt.update(cache="resumed" if start else "miss", sha256=checksum, transferred_bytes=size - start)
         if stores:
             await _recheck(app, args, account, owner, jobs)

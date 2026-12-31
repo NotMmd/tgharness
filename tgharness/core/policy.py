@@ -35,14 +35,15 @@ def single_account(cfg, names, all_accounts):
     return cfg.account(names[0]).name
 
 
-def require_delegation(cfg, name, *, login=False, local=False):
+def require_delegation(cfg, name, *, login=False, local=False, snapshot=None):
     """Both the running process and current owner configuration must opt in."""
     from .config import Config
     route = cfg.account(name)
     granted = route.local_cli if local else (route.agent_login if login else route.agent_writes)
     if granted and route.expected_id is not None:
         try:
-            if Config(cfg.config_path).account(name) == route:
+            current = snapshot.current_config(cfg.config_path) if local and snapshot is not None else Config(cfg.config_path)
+            if current.account(name) == route:
                 return route
         except Exception:
             pass  # A removed or malformed config revokes access as well.

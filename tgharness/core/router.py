@@ -111,9 +111,9 @@ async def _dispatch_one(pool, account, command, args, *, request_id):
     return result
 
 
-async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None, trusted_local=False):
+async def _perform(pool, account, command, args, *, request_id, connection=None, emit=None, local=None):
     args = dict(args)
-    skip = trusted_local or args.pop("_skip_local_limit", False)
+    skip = local is not None or args.pop("_skip_local_limit", False)
     automatic = args.pop("_automatic", False)
     path = None
     try:
@@ -148,13 +148,16 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 return envelope(data, request_id=request_id, meta={"account": account, "operation": command})
             else:
                 app = await connection.get(pool, account) if connection else await pool.get(account)
-            if trusted_local:
-                user = await app.get_me()
-                route.verify_sender(user.id, user.is_bot)
-                policy.require_delegation(pool.config, account, local=True)
             if writing and command != "agent_write" and args.get("chat_id") is not None:
                 await asyncio.to_thread(limits.charge_chat, path, args["chat_id"], skip=skip)
-            if command == "agent_write" and args.get("operation") == "miniapp_run":
+            if local is not None:
+                started = time.monotonic()
+                user = await local.verify(app, command, writing)
+                local.require(fresh=writing)
+            if local is not None and command == "me":
+                result = envelope(user, request_id=request_id, meta={"operation": command,
+                                  "duration_ms": round((time.monotonic() - started) * 1000, 3)})
+            elif command == "agent_write" and args.get("operation") == "miniapp_run":
                 from .app_run import run_app
                 data = await run_app(pool.config, app, account, args, skip, automatic=automatic)
                 result = envelope(data, request_id=request_id, meta={"operation": "miniapp_run"})
@@ -189,6 +192,15 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 result = envelope(await check_account(pool, account), request_id=request_id, meta={"operation": command})
             elif command in {"account_info", "account_photos"}:
                 result = await _inspect_account_one(pool, account, command, args, request_id=request_id)
+            elif command in {"call", "raw", "python"}:
+                # These can mutate an existing session in place, even while a
+                # different request is between reads. Don't reuse its binding.
+                pool.session_epoch = object()
+                pool.mutable_calls = getattr(pool, "mutable_calls", 0) + 1
+                try:
+                    result = await dispatch(app, command, args, request_id=request_id, account=account)
+                finally:
+                    pool.mutable_calls -= 1
             else:
                 if command == "changes":
                     args["_root"] = path.parent

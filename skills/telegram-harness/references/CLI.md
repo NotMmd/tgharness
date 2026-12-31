@@ -71,7 +71,7 @@ Preview reads metadata only. Upload passes the original file to PyroTGFork for s
 
 For a single Telegram attachment use `send-media photo @example sample.png --caption Report --dry-run` with the same account options. Choose `photo`, `video`, `audio`, `animation`, `video_note`, `voice` or `sticker`. Omit sticker captions. No codec scan or `ffprobe` is needed. Check the requested type, filename, size, caption and destination. Never silently switch to a document after an error.
 
-For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order. There is no aggregate byte cap. Album videos use `ffprobe` with `fd` support at send time for MP4 dimensions and duration. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
+For one album, pipe a JSON object to `send-album`. Mix 2–10 staged photos and videos in the intended order. There is no aggregate byte cap. Before uploading, TGHarness reads MP4 dimensions and duration once per distinct video using PyAV (the `frames` extra) or, if unavailable, `ffprobe` with `fd` support. `ALBUM_PREPARATION_FAILED` means no group was submitted. Fix the cause and start a new review. Do not resend on `OUTCOME_UNKNOWN`. Each member can have its own plain caption (up to 1024 characters). Reply, topic and silent delivery apply to the group.
 
 ```bash
 printf '%s' '{"items":[{"media_type":"photo","file":"sample.png","caption":"Overview"},{"media_type":"video","file":"clip.mp4","caption":"Details"}]}' | tgharness --agent --json --account work send-album @example --dry-run

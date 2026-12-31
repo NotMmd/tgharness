@@ -1,7 +1,11 @@
 """Review and verify a native album without connecting to Telegram."""
+import importlib.util
 import json
+import subprocess
+import tempfile
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 from .base import OfflineCase
 from .test_send_media import sample
@@ -57,6 +61,19 @@ class AlbumTests(OfflineCase):
         self.assertNotIn("literal", str(receipt))
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["album"])
 
+    def test_invalid_video_stops_before_first_upload(self):
+        (self.folder / "two.mp4").write_bytes(b"not an MP4")
+        key = self.album()["data"]["plan_id"]
+        self.approve(key)
+        result = self.album(key, code=1)
+        self.assertEqual(result["error"]["code"], "ALBUM_PREPARATION_FAILED")
+        self.assertEqual(result["data"]["status"], "not_applied")
+        self.assertEqual([row["status"] for row in result["data"]["items"]], ["not_applied"] * 2)
+        self.assertEqual(self.invoke("receipt", key)["data"]["status"], "not_applied")
+        self.assertEqual(self.album(key, code=1)["error"]["code"], "ALREADY_CLAIMED")
+        self.assertFalse((self.home / "uploads").exists())
+        self.assertFalse((self.home / "writes").exists())
+
     def test_missing_mapping_preserves_other_member(self):
         self.start_server()
         (self.home / "partial-album").touch()
@@ -82,6 +99,9 @@ class AlbumTests(OfflineCase):
             self.assertEqual(result["error"]["code"], reason)
             self.assertEqual(len(result["data"]["items"]), 2)
             self.assertLess(result["data"]["verified_count"], 2)
+            if flag == "album-timeout":
+                self.assertEqual(result["data"]["status"], "outcome_unknown")
+                self.assertEqual([row["status"] for row in result["data"]["items"]], ["outcome_unknown"] * 2)
             marker.unlink()
 
     def test_invalid_manifest_never_uploads(self):
@@ -94,6 +114,59 @@ class AlbumTests(OfflineCase):
         self.assertEqual(self.album(body='{"items":[],"items":[]}', code=2)["error"]["code"], "INVALID_ARGUMENT")
         self.assertFalse((self.home / "uploads").exists())
         self.assertFalse((self.home / "writes").exists())
+
+
+class VideoTests(unittest.IsolatedAsyncioTestCase):
+    async def test_missing_probe_is_a_preparation_error(self):
+        from pyrogram import raw
+        from tgharness.core import receipts
+        item = dict(ITEMS[1], file={"name": "two.mp4", "version": "same"})
+        effect = dict(account="work", sender_id="202", chat_id="123", reply_to=None, topic=None,
+                      operation="send_album", items=[item, item])
+        app = SimpleNamespace(rnd_id=iter([1, 2]).__next__, save_file=AsyncMock(), invoke=AsyncMock())
+        with tempfile.TemporaryFile() as stream, patch.object(receipts.review, "claim"), \
+                patch.object(receipts.review, "finish") as finish, \
+                patch.dict("sys.modules", av=None), patch("subprocess.run", side_effect=FileNotFoundError) as probe:
+            prepared = (raw.types.InputPeerSelf(), [stream, stream])
+            result = await receipts.execute(None, app, effect, "plan", "rid", prepared)
+        probe.assert_called_once()
+        app.save_file.assert_not_awaited()
+        app.invoke.assert_not_awaited()
+        self.assertEqual(result["error"]["code"], "ALBUM_PREPARATION_FAILED")
+        self.assertEqual(finish.call_args.args[2]["status"], "not_applied")
+
+    @unittest.skipUnless(importlib.util.find_spec("av"), "install the frames extra")
+    def test_video_metadata_without_subprocess_or_unbounded_read(self):
+        from tgharness.operations import send_album
+        with tempfile.NamedTemporaryFile() as stream:
+            stream.write(sample("mp4"))
+            stream.seek(0)
+            with patch.object(stream, "read", wraps=stream.read) as read, \
+                    patch("subprocess.run", side_effect=AssertionError("unnecessary ffprobe")):
+                info = send_album._video_info(stream)
+            self.assertEqual(info, dict(width=512, height=256, duration=1))
+            self.assertTrue(read.called)
+            self.assertTrue(all(0 < call.args[0] <= 1024**2 for call in read.call_args_list))
+            self.assertFalse(stream.closed)
+
+    async def test_repeated_video_probed_once_before_upload_failure(self):
+        from pyrogram import raw
+        from tgharness.operations import send_album
+        item = dict(ITEMS[1], file={"name": "two.mp4", "version": "same"})
+        app = SimpleNamespace(rnd_id=iter([1, 2]).__next__, save_file=AsyncMock(return_value=None))
+        data = {}
+        with tempfile.NamedTemporaryFile() as stream:
+            stream.write(sample("mp4"))
+            stream.seek(0)
+            with open(stream.name, "rb") as duplicate, patch.dict("sys.modules", av=None), \
+                    patch("subprocess.run", wraps=subprocess.run) as probe:
+                with self.assertRaisesRegex(RuntimeError, "Upload unavailable"):
+                    await send_album.execute(app, {"items": [item, item]},
+                                             (raw.types.InputPeerSelf(), [stream, duplicate]), data)
+            self.assertEqual(probe.call_count, 1)
+            self.assertEqual(stream.tell(), 0)
+        app.save_file.assert_awaited_once()
+        self.assertEqual(data["status"], "not_applied")
 
 
 class LimitsTests(unittest.TestCase):

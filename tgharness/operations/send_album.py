@@ -53,26 +53,41 @@ def stage(cfg, items, files):
     return {"items": manifest, "total_bytes": total}, payloads
 
 
-def _video_info(stream):
-    """Only the raw album RPC needs video dimensions. Never scan packets."""
+def _ffprobe(stream):
     import json
-    import math
     import os
     import subprocess
     result = subprocess.run([
         "ffprobe", "-v", "error", "-protocol_whitelist", "fd", "-threads", "1", "-f", "mov",
         "-i", "fd:", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration",
-        "-of", "json"], stdin=stream, capture_output=True, check=True, timeout=10, env={"PATH": os.defpath})
+        "-of", "json"], stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        check=True, timeout=10, env={"PATH": os.defpath})
     video = json.loads(result.stdout)["streams"][0]
-    return dict(width=video["width"], height=video["height"], duration=math.ceil(float(video["duration"])))
+    return video["width"], video["height"], float(video["duration"])
 
 
-async def _upload(app, peer, item, content):
-    import asyncio
+def _video_info(stream):
+    """Read MP4 metadata from the reviewed descriptor, without decoding frames."""
+    import math
+    try:
+        import av  # Optional frames extra; no child process when available.
+    except ImportError:
+        width, height, seconds = _ffprobe(stream)
+    else:
+        with av.open(stream, mode="r", format="mov", options={"protocol_whitelist": "none", "threads": "1"},
+                     timeout=10) as container:
+            video = container.streams.video[0]
+            width, height = video.codec_context.width, video.codec_context.height
+            seconds = video.duration * video.time_base
+    if min(width, height, seconds) <= 0:
+        raise ValueError("Invalid video metadata")
+    return dict(width=width, height=height, duration=math.ceil(seconds))
+
+
+async def _upload(app, peer, item, content, videos):
     from pyrogram import raw
     r = raw.types
     photo = item["media_type"] == "photo"
-    info = None if photo else await asyncio.to_thread(_video_info, content)
     content.seek(0)
     file = await app.save_file(content)
     if not file:
@@ -80,6 +95,7 @@ async def _upload(app, peer, item, content):
     if photo:
         media = r.InputMediaUploadedPhoto(file=file)
     else:
+        info = videos[item["file"]["version"]]
         media = r.InputMediaUploadedDocument(file=file, mime_type="video/mp4", nosound_video=True,
             attributes=[r.DocumentAttributeVideo(duration=info["duration"], w=info["width"], h=info["height"]),
                         r.DocumentAttributeFilename(file_name=item["file"]["name"])])
@@ -135,22 +151,35 @@ def _verify(effect, data, parts, ids, messages):
 
 
 async def execute(app, effect, prepared, data):
+    data["status"] = "not_applied"
+    import asyncio
     from pyrogram import raw
     peer, payloads = prepared
     items = effect["items"]
-    rows = [dict(index=i, media_type=item["media_type"], status="outcome_unknown") for i, item in enumerate(items)]
+    rows = [dict(index=i, media_type=item["media_type"], status="not_applied") for i, item in enumerate(items)]
     data.update(items=rows, verified_count=0)
     keys = [app.rnd_id() for _ in items]
     if len(set(keys)) != len(items) or len(payloads) != len(items):
         raise RuntimeError("Ambiguous album")
+    # Validate every video before uploading even the first photo.
+    videos = {}
+    for item, stream in zip(items, payloads):
+        if item["media_type"] == "video":
+            version = item["file"]["version"]
+            if version not in videos:
+                videos[version] = await asyncio.to_thread(_video_info, stream)
     parts = []
     for item, content, key in zip(items, payloads, keys):
-        media = await _upload(app, peer, item, content)
+        media = await _upload(app, peer, item, content, videos)
         parts.append(raw.types.InputSingleMedia(media=media, message=item["caption"], random_id=key))
     reply, topic = effect["reply_to"], effect["topic"]
     route = raw.types.InputReplyToMessage(reply_to_msg_id=reply or topic, top_msg_id=topic) if reply or topic else None
     request = raw.functions.messages.SendMultiMedia(peer=peer, multi_media=parts, silent=effect["silent"],
                                                    **({"reply_to": route} if route else {}))
+    # UploadMedia only stages attachments. This is the first possible group send.
+    data["status"] = "outcome_unknown"
+    for row in rows:
+        row["status"] = "outcome_unknown"
     response = await app.invoke(request, retries=0, sleep_threshold=0)
     ids = _mapped_ids(parts, response.updates)
     known = [mid for mid in ids if mid]

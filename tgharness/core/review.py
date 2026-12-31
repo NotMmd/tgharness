@@ -21,14 +21,24 @@ def directory(cfg):
 
 
 @contextmanager
-def _ledger(cfg):
+def _ledger(cfg, *, read_only=False):
     folder = directory(cfg)
-    folder.mkdir(mode=0o700, exist_ok=True)
+    if read_only and not folder.exists():
+        raise _unknown_plan()
+    if not read_only:
+        folder.mkdir(mode=0o700, exist_ok=True)
     info = folder.lstat()
     path = folder / "plans.db"
     if (folder.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o077
             or path.is_symlink()):
         raise HarnessError("UNSAFE_STORAGE", "Cannot use review storage.", "Check local permissions.")
+    if read_only:
+        if not path.exists():
+            raise _unknown_plan()
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            db.row_factory = sqlite3.Row
+            yield db
+        return
     with closing(sqlite3.connect(path, timeout=1)) as db, db:
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA secure_delete=ON")
@@ -41,6 +51,15 @@ def _ledger(cfg):
         yield db
 
 
+def _full(db):
+    count = db.execute("SELECT COUNT(*) FROM plans").fetchone()[0]
+    if count < MAX_PLANS:
+        return False
+    # Expiry markers help diagnose old approvals, but never displace a receipt.
+    freed = db.execute("DELETE FROM plans WHERE state='expired' AND receipt IS NULL").rowcount
+    return count - freed >= MAX_PLANS
+
+
 def preview(cfg, effect):
     key = uuid.uuid4().hex
     expires = int(time.time()) + TTL
@@ -48,8 +67,8 @@ def preview(cfg, effect):
         # The same IMMEDIATE transaction expires old data and reserves space. Never
         # evict an approval or an unknown-outcome receipt to make room for a preview.
         payload = json.dumps(effect)
-        count, used = db.execute("SELECT COUNT(*), COALESCE(SUM(length(CAST(effect AS BLOB))),0) FROM plans").fetchone()
-        if count >= MAX_PLANS or used + len(payload) > MAX_EFFECT_BYTES:
+        used = db.execute("SELECT COALESCE(SUM(length(CAST(effect AS BLOB))),0) FROM plans").fetchone()[0]
+        if used + len(payload) > MAX_EFFECT_BYTES or _full(db):
             db.commit()  # Keep expiry cleanup even if this preview does not fit.
             raise HarnessError("REVIEW_CAPACITY", "Local review queue is full.",
                                "Wait for expiry. Keep existing receipts and do not repeat a send.")
@@ -57,17 +76,29 @@ def preview(cfg, effect):
     return {"status": "pending", "plan_id": key, "expires_at": expires, "effect": effect,
             "next_action": "Ask the operator to review locally with tgharness approve " + key}
 
+
+def _unknown_plan():
+    return HarnessError("UNKNOWN_PLAN", "Plan not found.", "Check the selected local configuration and plan ID.")
+
+
 def _get(db, key):
     row = db.execute("SELECT * FROM plans WHERE id=?", (key,)).fetchone()
     if not row:
-        raise HarnessError("UNKNOWN_PLAN", "Plan not found.", "Check the selected local configuration and plan ID.")
+        raise _unknown_plan()
     return row
 
 
 def status(cfg, key):
-    with _ledger(cfg) as db:
-        row = _get(db, key)
-        return {"plan_id": key, "expires_at": row["expires"], "status": row["state"],
+    with _ledger(cfg, read_only=True) as db:
+        now = int(time.time())
+        row = db.execute("SELECT expires, state, receipt FROM plans WHERE id=? AND expires > ?",
+                         (key, now - RETENTION)).fetchone()
+        if not row:
+            raise _unknown_plan()
+        state = row["state"]
+        if state in ("pending", "approved") and row["expires"] <= now:
+            state = "expired"
+        return {"plan_id": key, "expires_at": row["expires"], "status": state,
                 **(json.loads(row["receipt"]) if row["receipt"] else {})}
 
 
@@ -152,7 +183,7 @@ def claim(cfg, key, effect, *, before_claim=None, automatic=False):
     with _ledger(cfg) as db:
         if db.execute("SELECT 1 FROM plans WHERE id=?", (key,)).fetchone():
             raise HarnessError("ALREADY_CLAIMED", "Request ID already used.", "Check the receipt. Do not resend.")
-        if db.execute("SELECT COUNT(*) FROM plans").fetchone()[0] >= MAX_PLANS:
+        if _full(db):
             raise HarnessError("REVIEW_CAPACITY", "Local receipt storage is full.", "Wait for expiry.")
         if before_claim is not None:
             before_claim()

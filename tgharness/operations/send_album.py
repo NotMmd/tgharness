@@ -23,10 +23,10 @@ def schema():
             "items": {"type": "object", "required": ["media_type", "file"], "additionalProperties": False,
                       "properties": {"media_type": {"type": "string", "enum": list(KINDS)},
                                      "file": {"type": "string", "minLength": 1, "maxLength": 240},
-                                     "caption": {"type": "string", "maxLength": 1024}}}}
+                                     "caption": {"type": "string", "maxLength": 2048}}}}
 
 
-def stage(cfg, items, files):
+def stage(cfg, items, files, *, caption_limit=1024):
     invalid = HarnessError("INVALID_ARGUMENT", "Invalid album manifest.",
                            "Use 2–10 ordered photo/video items with file, media_type and optional plain caption.")
     if not isinstance(items, list) or not 2 <= len(items) <= 10:
@@ -36,7 +36,7 @@ def stage(cfg, items, files):
                 or item.get("media_type") not in KINDS or not isinstance(item.get("file"), str)):
             raise invalid
         caption = item.get("caption", "")
-        if not isinstance(caption, str) or len(caption) > 1024 or "\0" in caption:
+        if not isinstance(caption, str) or len(caption) > caption_limit or "\0" in caption:
             raise invalid
         try:
             caption.encode()

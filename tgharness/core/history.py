@@ -48,6 +48,28 @@ async def _scope(app, account, args, owner, chat):
     return (*cursor_scope(account, args), owner, chat)
 
 
+async def _messages(app, chat, count, low, high, reverse, scheduled):
+    # The fork repeats the first RPC's limit on every page. Split off the
+    # short final page, not scheduled history (one unpaged Telegram RPC).
+    tail = count % 100 if count > 100 and not scheduled else 0
+    seen = 0
+    async for msg in app.get_chat_history(chat, limit=count - tail, min_id=low, max_id=high,
+                                          reverse=reverse, is_scheduled=scheduled):
+        yield msg
+        seen += 1
+    if tail and seen == count - tail:
+        peer = msg.chat.id
+        if reverse:
+            low = msg.id
+            # The reverse offset may include the excluded boundary itself.
+            tail = max(2, tail)
+        else:
+            high = msg.id
+        async for msg in app.get_chat_history(peer, limit=tail, min_id=low, max_id=high,
+                                              reverse=reverse, is_scheduled=False):
+            yield msg
+
+
 async def history_page(app, args, account):
     chat = args["chat_id"]
     limit = args.get("limit", 20)
@@ -102,8 +124,7 @@ async def history_page(app, args, account):
         if omitted:
             meta["omitted_body"] = omitted
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
-    async for msg in app.get_chat_history(chat, limit=limit + 1, min_id=low, max_id=high,
-                                          reverse=reverse, is_scheduled=scheduled):
+    async for msg in _messages(app, chat, limit + 1, low, high, reverse, scheduled):
         peer_id = getattr(getattr(msg, "chat", None), "id", None)
         if not rows:
             resolved = peer_id

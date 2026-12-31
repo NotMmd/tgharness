@@ -11,7 +11,7 @@ from .history import token_options
 from .refs import uses_refs
 from .doctor import check_account, local_status, require_check
 from .errors import HarnessError
-from . import policy, review, receipts, limits
+from . import policy, review, receipts, limits, local_cli
 
 
 def _select_accounts(
@@ -150,8 +150,8 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
             from .bot_api import unsupported
             raise unsupported()
         path = route.session_file
-        writing = (command in {"send", "send_media", "upload", "edit", "delete", "forward", "copy", "join", "leave",
-                               "raw", "call", "python", "agent_login"} or (command == "agent_write" and args.get("execute") is not None))
+        writing = (command in local_cli.WRITES or command == "agent_login"
+                   or (command == "agent_write" and args.get("execute") is not None))
         native_send = writing and command == "agent_write" and limits.reviewed_native(args)
         cost = limits.cost(command, args, media_cache=getattr(pool.config, "media_cache_mib", 0))
         async with limits.admit(path, "write" if writing else "read", direct=not pool.persistent,
@@ -382,7 +382,6 @@ async def dispatch_request(
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await _dispatch_one(pool, name, command, args, request_id=rid)
         if command == "local_cli":
-            from . import local_cli
             name = policy.single_account(pool.config, account_names, all_accounts)
             return await local_cli.run(pool, name, args, rid, _dispatch_one)
         if command in {"batch", "mcp_batch"}:

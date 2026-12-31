@@ -29,6 +29,20 @@ class AlbumTests(OfflineCase):
         self.folder = stage(self.home)
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12", "--read", "90", "--per-chat", "8")
 
+    def test_premium_caption_boundaries(self):
+        (self.home / "premium").touch()
+        for count, code in [(2048, 0), (2049, 1)]:
+            caption = "ا" * count
+            for op in [("upload",), ("send-media", "photo")]:
+                result = self.invoke("--agent", "--account", "work", *op, "@example", "one.png",
+                                     "--caption", caption, "--dry-run", code=code)
+                if not code:
+                    self.assertEqual(result["data"]["effect"]["caption"], caption)
+            self.album(items=[ITEMS[0], dict(ITEMS[1], caption=caption)], code=code)
+        (self.home / "premium").unlink()
+        self.invoke("--agent", "--account", "work", "upload", "@example", "one.png",
+                    "--caption", "a" * 1025, "--dry-run", code=1)
+
     def album(self, key=None, *, items=ITEMS, code=0, body=None):
         flags = ("--execute", key) if key else ("--dry-run",)
         with patch.dict(self.options, stdin=None, input=body or json.dumps({"items": items}, ensure_ascii=False)):

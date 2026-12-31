@@ -72,6 +72,53 @@ class ReadEfficiency(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(requested, [2, 3, 4])
         self.app.get_dialogs_count.assert_not_awaited()
 
+    async def test_history_sdk_requests_only_tail(self):
+        from unittest.mock import patch
+        from pyrogram import Client, raw, utils
+        from tgharness.core.history import history_page
+
+        calls = []
+        chat = self.chat
+
+        class App:
+            get_chat_history = Client.get_chat_history
+            storage = NS(user_id=AsyncMock(return_value=202))
+
+            async def resolve_peer(self, ref):
+                return raw.types.InputPeerSelf()
+
+            async def invoke(self, rpc, **kwargs):
+                calls.append(rpc.limit)
+                start = (rpc.offset_id or 5001) - 1
+                return [NS(id=i, chat=chat, text="hi") for i in range(start, start - rpc.limit, -1)]
+
+        with patch.object(utils, "parse_messages", AsyncMock(side_effect=lambda app, rows, **kw: rows)):
+            for n in (99, 100, 101, 199, 250, 1000):
+                calls.clear()
+                rows, meta = await history_page(App(), dict(chat_id=chat.id, limit=n, view="brief"), "work")
+                self.assertEqual([int(row["id"]) for row in rows], list(range(5000, 5000 - n, -1)))
+                self.assertTrue(meta["next_cursor"])
+                self.assertEqual(sum(calls), n + 1, calls)
+
+    async def test_history_reverse_and_scheduled_tail(self):
+        from tgharness.core.history import history_page
+        calls = []
+
+        async def history(peer, *, limit, min_id, max_id, reverse, is_scheduled):
+            calls.append((peer, limit))
+            for mid in range(min_id + 1, min(max_id or 1000, min_id + limit + 1)):
+                yield NS(id=mid, chat=self.chat, text="hi")
+
+        self.app.get_chat_history = history
+        args = dict(chat_id="@example", limit=100, view="brief", min_id=12, max_id=150, reverse=True)
+        rows, meta = await history_page(self.app, args, "work")
+        self.assertEqual(calls, [("@example", 100), (self.chat.id, 2)])
+        self.assertEqual([int(r["id"]) for r in rows], list(range(13, 113)))
+        self.assertTrue(meta["has_more"])
+        calls.clear()
+        await history_page(self.app, dict(args, is_scheduled=True), "work")
+        self.assertEqual(calls, [("@example", 101)])
+
     async def test_history_cursor_rejects_peer_or_account_change(self):
         from pyrogram.raw.types import InputPeerChannel
         from tgharness.core.history import history_page

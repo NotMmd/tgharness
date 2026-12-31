@@ -7,9 +7,9 @@ from .errors import HarnessError
 from .gateway import envelope
 
 
-COMMANDS = {"me", "get_chat", "history", "get_messages", "send", "send_media", "upload", "delete",
-            "forward", "copy", "join", "leave", "edit", "call", "raw", "python", "dialogs", "search",
-            "download", "download_album", "media_info", "album", "context", "resolve", "inspect"}
+WRITES = {"send", "send_media", "upload", "delete", "forward", "copy", "join", "leave", "edit", "call", "raw", "python"}
+COMMANDS = WRITES | {"me", "get_chat", "history", "get_messages", "dialogs", "search",
+                     "download", "download_album", "media_info", "album", "context", "resolve", "inspect"}
 
 
 def prepare(command, args, cap):
@@ -127,4 +127,9 @@ async def run(pool, name, args, rid, perform):
             break
     completed = len(results) == len(ops) and all(item["response"]["ok"] for item in results)
     data = dict(requested=len(ops), executed=len(results), completed=completed, results=results)
-    return envelope(data, request_id=rid, meta=dict(operation="batch", batch=True, account=name))
+    out = envelope(data, request_id=rid, meta=dict(operation="batch", batch=True, account=name))
+    if not completed:
+        failure = HarnessError("BATCH_FAILED", "One or more local operations failed.",
+                               "Inspect the individual results. Do not replay the batch.")
+        out.update(ok=False, error=failure.payload())
+    return out

@@ -153,10 +153,13 @@ async def _prepare(cfg, app, name, args, files):
         raise invalid()
     text = args.get("text") if operation == "send" else args.get("caption") or ""
     if (not isinstance(text, str) or (operation == "send" and not text.strip())
-            or len(text) > (4096 if operation == "send" else 1024)):
+            or len(text) > (4096 if operation == "send" else 2048)):
         raise invalid()
     user = await app.get_me()
     account.verify_sender(getattr(user, "id", None), getattr(user, "is_bot", None))
+    caption_limit = 2048 if getattr(user, "is_premium", False) else 1024
+    if operation != "send" and len(text) > caption_limit:
+        raise invalid()
     if operation in {"upload", "send_media", "send_album"}:
         # PyroTGFork consults Client.me, not get_me(), for Premium upload limits.
         app.me = user
@@ -171,7 +174,7 @@ async def _prepare(cfg, app, name, args, files):
         from ..operations import send_album
         if any(x and x >= 2**31 for x in (reply, topic)):
             raise invalid()
-        manifest, payloads = send_album.stage(cfg, args.get("items"), files)
+        manifest, payloads = send_album.stage(cfg, args.get("items"), files, caption_limit=caption_limit)
     if operation in ("forward_message", "copy_message"):
         from ..operations import transfer
         transfer.validate(args)

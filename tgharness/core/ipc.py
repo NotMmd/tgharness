@@ -167,6 +167,27 @@ def _oversize():
                         "Check request and result size. Verify writes before retrying.")
 
 
+def _local_oversize(args, response, rid):
+    from .local_cli import WRITES
+    if not args.get("batch"):
+        if args["operations"][0]["command"].replace("-", "_") in WRITES:
+            raise unknown_outcome()
+        raise _oversize()
+    data = response["data"]
+    if not data or not any(item["command"] in WRITES for item in data["results"]):
+        raise _oversize()
+    # Preserve the outcome of each attempted operation without echoing bodies.
+    error = HarnessError("BATCH_RESULT_TRUNCATED", "Local batch ran but its results exceed the IPC frame.",
+                         "Check item_ok in input order and verify writes. Do not replay the batch.")
+    summary = error_envelope(error, request_id=rid, operation="batch")
+    summary["data"] = dict(requested=data["requested"], executed=data["executed"], completed=data["completed"],
+                           item_ok=[item["response"]["ok"] for item in data["results"]])
+    frame = _encode(summary)
+    if len(frame) > config.ipc_frame_bytes:
+        raise unknown_outcome()
+    return frame
+
+
 class _ByteProgress:
     """No queued chunks, user strings or file names. Reserve the last frame for a flush."""
     def __init__(self, writer, rid):
@@ -330,6 +351,8 @@ class HarnessIPCServer:
                 response = await self.handler(self.client, command, args, **handler_kwargs)
             frame = _encode(response)
             if len(frame) > config.ipc_frame_bytes:
+                if command == "local_cli":
+                    return _local_oversize(args, response, request.get("request_id"))
                 if command == "agent_write" and args.get("execute") is not None:
                     # The handler ran; a delivery failure is not evidence of rejection.
                     raise unknown_outcome()

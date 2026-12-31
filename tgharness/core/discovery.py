@@ -232,7 +232,7 @@ HELP = {
     "replies": "Depth of nested replies to fetch. Use zero to request only the target.",
     "method": "Exact public Client method name, for example get_chat_history.",
     "disable_notification": "Use --silent for a notification without sound.",
-    "caption": "Optional plain text caption; at most 1024 characters.",
+    "caption": "Optional plain text caption; up to 1024 characters, or 2048 with Premium.",
     "query": "Search terms for this scope. Telegram controls matching.",
     "topic_id": "The selected forum's topic ID, not the chat ID.",
     "scope": "Required search scope: main, archived chats, or both.",
@@ -313,7 +313,7 @@ def _field(action, position, name):
     if key == "text":
         prop.update(minLength=1, maxLength=4096, pattern=r"\S")
     if key == "caption":
-        prop["maxLength"] = 1024
+        prop["maxLength"] = 2048
     if kind == "string" and (action.required or key == "account") and action.default != "":
         prop["minLength"] = 1
     if action.help or key in HELP:

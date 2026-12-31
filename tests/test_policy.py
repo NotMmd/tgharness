@@ -37,6 +37,29 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(review.status(self.cfg, self.key)["status"], "outcome_unknown")
         self.assertNotIn("original", str(review.status(self.cfg, self.key)))
 
+    def test_expired_preview_no_longer_blocks_other_accounts(self):
+        other = dict(self.effect, account="other", sender_id="303")
+        with patch.object(review, "MAX_PLANS", 1), patch.object(review.time, "time", return_value=self.plan["expires_at"]):
+            self.assertEqual(review.preview(self.cfg, other)["status"], "pending")
+            self.assert_code("UNKNOWN_PLAN", review.status)
+
+    def test_expired_preview_no_longer_blocks_auto(self):
+        other = dict(self.effect, account="other", sender_id="303")
+        with patch.object(review, "MAX_PLANS", 1), patch.object(review.time, "time", return_value=self.plan["expires_at"]), \
+                patch("tgharness.core.policy.require_delegation", return_value=SimpleNamespace(expected_id=303)):
+            review.claim(self.cfg, "a" * 32, other, automatic=True)
+            self.assertEqual(review.status(self.cfg, "a" * 32)["status"], "outcome_unknown")
+
+    def test_receipt_read_concurrent_with_writer(self):
+        with review._ledger(self.cfg) as db:
+            db.execute("UPDATE plans SET state='approved' WHERE id=?", (self.key,))
+            self.assertEqual(review.status(self.cfg, self.key)["status"], "pending")
+        self.assertEqual(review.status(self.cfg, self.key)["status"], "approved")
+        with patch.object(review.time, "time", return_value=self.plan["expires_at"]) as now:
+            self.assertEqual(review.status(self.cfg, self.key)["status"], "expired")
+            now.return_value += review.RETENTION
+            self.assert_code("UNKNOWN_PLAN", review.status)
+
     def test_expired_even_after_approval(self):
         review.grant(self.cfg, self.key, self.effect)
         with patch.object(review.time, "time", return_value=self.plan["expires_at"]):

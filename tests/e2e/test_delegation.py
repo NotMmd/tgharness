@@ -53,6 +53,45 @@ class Delegation(OfflineCase):
             if op[0] == "history":
                 self.start_server()
 
+    def test_local_failed_batch_exit(self):
+        import json
+        self.enable("local_cli: true")
+        ops = [dict(command="history", args=dict(chat_id=73, limit=-1)), dict(command="me")]
+        args = ("--account", "work", "batch", "--operations", json.dumps(ops))
+        for transport in ("direct", "ipc"):
+            if transport == "ipc":
+                self.start_server()
+            for flags, count in [((), 1), (("--continue-on-error",), 2)]:
+                out = self.invoke(*args, *flags, code=1)
+                self.assertFalse(out["ok"])
+                self.assertEqual(out["meta"]["transport"], transport)
+                self.assertEqual(out["error"]["code"], "BATCH_FAILED")
+                self.assertFalse(out["error"]["retryable"])
+                self.assertFalse(out["data"]["completed"])
+                self.assertEqual(out["data"]["executed"], count)
+                self.assertEqual(out["data"]["results"][0]["response"]["error"]["code"], "INVALID_ARGUMENT")
+
+    def test_local_mixed_batch_oversize(self):
+        import json
+        self.enable("local_cli: true")
+        self.config.write_text(self.config.read_text() + "  ipc_frame_bytes: 1024\n")
+        self.start_server()
+        read = dict(command="search", args=dict(chat_id="@example", query="abc", view="brief"))
+        send = dict(command="send", args=dict(chat_id=73, text="local"))
+        args = ("--account", "work", "batch", "--operations")
+        for ops, expected in [([send, read], [True, True]),
+                              ([read, send, dict(command="history", args=dict(chat_id=73, limit=-1))],
+                               [True, True, False])]:
+            out = self.invoke(*args, json.dumps(ops), code=1)
+            self.assertEqual(out["error"]["code"], "BATCH_RESULT_TRUNCATED")
+            self.assertIn("Do not replay", out["error"]["next_action"])
+            self.assertFalse(out["error"]["retryable"])
+            self.assertEqual(out["data"]["executed"], len(expected))
+            self.assertEqual(out["data"]["completed"], all(expected))
+            self.assertEqual(out["data"]["item_ok"], expected)
+        self.assertEqual((self.home / "writes").read_text().splitlines(), ["office 73"] * 2)
+        self.assertEqual(self.invoke(*args, json.dumps([read]), code=1)["error"]["code"], "FRAME_TOO_LARGE")
+
     def test_local_cli_path_and_flood(self):
         self.enable("local_cli: true")
         args = ("--account", "work")

@@ -76,7 +76,23 @@ async def history_window(app, chat, count, low=0, high=0, reverse=False, schedul
     from pyrogram import raw
     from pyrogram.client import Client
     from ..operations.pages import raw_pages
-    if not scheduled and getattr(app.get_chat_history, "__func__", None) is Client.get_chat_history:
+    native = getattr(app.get_chat_history, "__func__", None) is Client.get_chat_history
+    if native and scheduled:
+        # GetScheduledHistory has no range parameters. Filter before parsing or limiting.
+        from pyrogram import types
+        from .receipts import _reviewed_client
+        result = await _reviewed_client(app).invoke(raw.functions.messages.GetScheduledHistory(
+            peer=await app.resolve_peer(chat), hash=0), retries=0, sleep_threshold=0)
+        users = {u.id: u for u in result.users}
+        chats = {c.id: c for c in result.chats}
+        for msg in reversed(result.messages) if reverse else result.messages:
+            if low < msg.id < (high or 2**31):
+                yield await types.Message._parse(app, msg, users, chats, is_scheduled=True, replies=0)
+                count -= 1
+                if not count:
+                    break
+        return
+    if native:
         stream = raw_pages(app, raw.functions.messages.GetHistory, 0, count, by_id=True, reverse=reverse,
                            peer=await app.resolve_peer(chat), offset_id=high, offset_date=0,
                            min_id=low, max_id=high, hash=0)
@@ -90,6 +106,8 @@ async def history_page(app, args, account):
     chat = args["chat_id"]
     limit = args.get("limit", 20)
     low, high = args.get("min_id", 0), args.get("max_id", 0)
+    if any(type(bound) is not int or not 0 <= bound < 2**31 for bound in (low, high)):
+        raise HarnessError("INVALID_ARGUMENT", "Invalid message ID bound.", "Use 0..2147483647.")
     reverse = args.get("reverse", False)
     scheduled = args.get("is_scheduled", False)
     cursor = args.get("cursor")

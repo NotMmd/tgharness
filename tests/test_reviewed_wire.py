@@ -93,6 +93,66 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
                                                offset=4, length=2, custom_emoji_id="456")]
             return await receipts.execute(None, self.app, effect, "plan", "request", content)
 
+    async def test_local_send_mapping_caption_and_timeout(self):
+        from tgharness.core.gateway import dispatch_convenience
+        with NamedTemporaryFile(suffix=".mp4") as f:
+            f.write(b"abc")
+            f.flush()
+            self.app.save_file = AsyncMock(side_effect=lambda path, **kw: r.InputFileBig(
+                id=90, parts=1, name="demo.bin") if path else None)
+            for op in ("send", "upload", "send_media"):
+                with self.subTest(op=op):
+                    self.operation = op
+                    args = dict(chat_id=-1, file=f.name, media_type="video_note", text="hello", caption="hello")
+                    msg, _ = await dispatch_convenience(self.app, op, args)
+                    self.assertEqual(self.sent[-1].message, "hello")
+                    self.assertEqual(msg.id, 42)
+        self.failure = TimeoutError()
+        self.sent.clear()
+        with patch("pyrogram.session.session.asyncio.sleep", AsyncMock()), self.assertRaises(TimeoutError):
+            await dispatch_convenience(self.app, "send", dict(chat_id=-1, text="hello"))
+        self.assertEqual(len(self.sent), 1)
+
+    async def test_get_messages_requires_requested_peer(self):
+        from tgharness.core.gateway import dispatch_convenience
+        other = types.Message(id=55, chat=Obj(id=88))
+        for ids, value in [(55, other), ([55], [other])]:
+            self.app.get_messages = AsyncMock(return_value=value)
+            with self.assertRaises(HarnessError):
+                await dispatch_convenience(self.app, "get_messages", dict(chat_id=87, message_ids=ids))
+            rows, _ = await dispatch_convenience(self.app, "get_messages", dict(chat_id=88, message_ids=ids))
+            self.assertIs(rows, value)
+
+    async def test_part_errors_stop_before_send_and_preserve_wait(self):
+        from pyrogram.client import Client as Native
+        self.app.save_file = MethodType(Native.save_file, self.app)
+        self.app.storage = Obj(dc_id=AsyncMock(return_value=1), auth_key=AsyncMock(), test_mode=AsyncMock())
+        self.app.loop = asyncio.get_running_loop()
+        for failure in (False, TimeoutError(), errors.FloodPremiumWait(29)):
+            with self.subTest(failure=failure), patch("pyrogram.methods.advanced.save_file.Session") as pool:
+                pool.return_value = AsyncMock()
+                pool.return_value.invoke.side_effect = [failure]
+                result = await self.execute("upload")
+                self.assertFalse(self.sent)
+                self.assertEqual(result["data"]["status"], "not_applied")
+                if isinstance(failure, errors.FloodPremiumWait):
+                    self.assertEqual(result["meta"]["telegram_wait_seconds"], 29)
+
+    async def test_one_definite_repair_uses_same_request(self):
+        from pyrogram.client import Client as Native
+        self.app.save_file = MethodType(Native.save_file, self.app)
+        self.app.storage = Obj(dc_id=AsyncMock(return_value=1), auth_key=AsyncMock(), test_mode=AsyncMock())
+        self.app.loop = asyncio.get_running_loop()
+        self.failure = errors.FilePartMissing(0)
+        with patch("pyrogram.methods.advanced.save_file.Session") as pool:
+            session = pool.return_value = AsyncMock()
+            session.invoke.return_value = True
+            result = await self.execute("upload")
+            self.assertEqual(result["data"]["status"], "verified", result)
+            self.assertEqual(session.invoke.await_count, 2)
+            self.assertEqual(len(self.sent), 2)
+            self.assertEqual(self.sent[0].write(), self.sent[1].write())
+
     async def test_only_mapped_message_is_read_back(self):
         for op in ("send", "upload", "send_media"):
             for self.order in ([41, 42], [42, 41]):

@@ -38,6 +38,11 @@ def _select(msg, allow, budget=None, *, smallest=False):
     # The fork sorts Photo.sizes by file size and exposes its last as the original.
     photo = getattr(msg, "photo", None) or getattr(msg, "new_chat_photo", None)
     doc = getattr(msg, "document", None)
+    if photo and not getattr(photo, "sizes", None):
+        # Animated avatar updates still carry their static sizes on the raw photo.
+        from pyrogram import types
+        action = getattr(getattr(msg, "_raw", None), "action", None)
+        photo = types.Photo._parse(getattr(msg, "_client", None), getattr(action, "photo", None))
     if photo and photo.sizes:
         original, thumbs = photo.sizes[-1], photo.sizes[:-1]
     elif doc and doc.mime_type in ("image/jpeg", "image/png", "image/webp"):

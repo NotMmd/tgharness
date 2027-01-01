@@ -198,6 +198,9 @@ async def _prepare(cfg, app, name, args, files):
         mid = reply
         parent = await app.get_messages(chat.id, message_ids=mid, replies=0)
         thread = getattr(parent, "message_thread_id", None)
+        if topic == 1 and not thread:
+            from .views import topic as message_topic
+            thread = message_topic(parent)
         if (getattr(parent, "empty", False) or getattr(parent, "id", None) != mid
                 or getattr(getattr(parent, "chat", None), "id", None) != chat.id
                 or (topic and (thread or mid) != topic) or (not topic and thread and getattr(chat, "is_forum", False))):

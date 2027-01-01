@@ -89,7 +89,8 @@ async def _upload(app, peer, item, content, videos):
     r = raw.types
     photo = item["media_type"] == "photo"
     content.seek(0)
-    file = await app.save_file(content)
+    from .send_media import save_checked
+    file = await save_checked(app, content)
     if not file:
         raise RuntimeError("Upload unavailable")
     if photo:

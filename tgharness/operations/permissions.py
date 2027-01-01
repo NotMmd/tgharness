@@ -283,8 +283,10 @@ async def _roster(app, chat, count, offset):
         raise _denied()
     rows, users, total = [], [], None
     limited = bool(full.participants_hidden)
-    while len(rows) < count:
-        size = min(200, count - len(rows))
+    seen = set()
+    need = count
+    while len(rows) < need:
+        size = min(200, need - len(rows))
         result = await read(f.channels.GetParticipants(channel=channel, offset=offset + len(rows),
                             filter=r.ChannelParticipantsRecent(), limit=size, hash=0))
         if not isinstance(result, r.channels.ChannelParticipants):
@@ -292,12 +294,22 @@ async def _roster(app, chat, count, offset):
         if total is not None and total != result.count:
             limited = True
         total = result.count
-        rows.extend(result.participants[:size])
+        chunk = result.participants[:size]
+        ids = {getattr(p, "user_id", None) or getattr(getattr(p, "peer", None), "user_id", None)
+               for p in chunk}
+        if not chunk or not ids - seen:
+            limited = True
+            break
+        seen.update(ids)
+        rows.extend(chunk)
         users.extend(result.users)
-        if len(result.participants) != size or offset + len(rows) >= total:
+        # A missing user consumes a server offset, not the visible lookahead.
+        visible = {u.id for u in result.users if isinstance(u, r.User)}
+        need = min(1000 - offset, need + len(ids - visible))
+        if offset + len(rows) >= total or not ids & visible:
             break
     reported = getattr(full, "participants_count", None)
-    if len(rows) != min(total - offset, count) or (reported is not None and total != reported):
+    if len(rows) != min(total - offset, need) or (reported is not None and total != reported):
         limited = True
     return rows, users, total, limited
 
@@ -340,7 +352,7 @@ async def members(app, command, args, account):
         storage = getattr(app, "storage", None)
         if storage is not None:
             account = (account, await storage.user_id())
-    partial = limited or ((offset or 0) + count == 1000 and total > 1000)
+    partial = limited or ((offset or 0) + len(rows) >= 1000 and total > 1000)
     scope = dict(args, chat_id=chat.id)
     data, meta = page(command, scope, account, items, lambda item: item, partial=partial, positions=positions)
     meta.update(chat_id=str(chat.id), visibility="limited" if limited else "visible", scanned=len(rows))

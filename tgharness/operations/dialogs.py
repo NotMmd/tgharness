@@ -55,11 +55,12 @@ async def _dialogs(app, limit, folder, include_pinned, found, parse_top):
             if not dialog or not dialog.chat:
                 continue
             top = tops.get((cid, item.top_message))
+            parse = parse_top and cid not in found and parse_top(dialog, len(found))
             if top:
                 # Brief projections only read the ID. Use the raw date/peer
                 # for pagination in every view, even if message IDs collide.
                 dialog.top_message = top
-                if parse_top and cid not in found and parse_top(dialog):
+                if parse:
                     dialog.top_message = await types.Message._parse(app, top, users, chats, replies=0)
                 if top.date:
                     last = (top.id, top.date, cid)
@@ -91,7 +92,17 @@ async def list_dialogs(app, command, args, account):
                 and (not args.get("chat_type") or dialog.chat.type.name.lower() == args["chat_type"])
                 and (command != "unread" or dialog.unread_messages_count or dialog.unread_mark))
 
-    parse_top = eligible if legacy or args.get("view") == "detail" else None
+    start = position(args)
+    end = start + bounds(args)
+    selected = set()
+
+    def on_page(dialog, index):
+        if index >= cap or dialog.chat.id in selected or not eligible(dialog):
+            return False
+        selected.add(dialog.chat.id)
+        return start < len(selected) <= end
+
+    parse_top = on_page if legacy or args.get("view") == "detail" else None
     folders = {"main": 0, "archive": 1}
     items, stats = {}, {}
     partial = False

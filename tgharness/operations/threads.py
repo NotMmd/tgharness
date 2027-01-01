@@ -2,7 +2,7 @@
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid, topic
 from .context import _fetch, chat_metadata, discussion_root
-from .pages import INCOMPLETE, message_page, page, raw_pages, search_window, window
+from .pages import INCOMPLETE, track_position, message_page, page, raw_pages, search_window, window
 
 
 def checked_id(value):
@@ -153,12 +153,15 @@ async def browse_thread(app, command, args, account):
             continue
         scanned += 1
         if (not msg or msg.empty or not msg.chat or msg.chat.id != root_chat or msg.id == root_id
-                or (command == "thread" and topic(msg) != mid) or (root_chat, msg.id) in items):
+                or (command == "thread" and topic(msg) != mid)):
             partial = True
             continue
-        items[root_chat, msg.id] = msg
-        if positions is not None:
-            positions.append(offset + scanned)
+        key = (root_chat, msg.id)
+        track_position(positions, items, key, offset, scanned)
+        if key in items:
+            partial = True
+            continue
+        items[key] = msg
     data, meta = message_page(command, args, account, items, positions=positions,
                               partial=partial or (offset or 0) + scanned >= 1000)
     return data, {**meta, **extra}

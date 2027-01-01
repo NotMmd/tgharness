@@ -1404,6 +1404,26 @@ class Wire(OfflineCase):
         second = self.tool("saved", account="work", limit=2, cursor=first["meta"]["next_cursor"])
         self.assertEqual([row["id"] for row in first["data"] + second["data"]], ["24", "23", "21", "20"])
 
+    def test_scheduled_history_bounds_across_transports(self):
+        self.configure()
+        (self.home / "short-history").touch()
+        args = ("--agent", "--account", "work", "--view", "brief", "history", "202", "--scheduled", "--max-id", "4")
+        direct = self.invoke(*args)
+        self.start_server()
+        ipc = self.invoke(*args)
+        self.open_mcp("--allow", "work:202")
+        base = dict(account="work", chat_id="202", scheduled=True, max_id=4)
+        mcp = self.tool("history", **base)
+        for result in (direct, ipc, mcp):
+            self.assertTrue(result["ok"], result)
+            self.assertEqual([row["id"] for row in result["data"]], ["3", "2", "1"])
+        self.assertEqual(direct["meta"]["transport"], "direct")
+        self.assertEqual(ipc["meta"]["transport"], "ipc")
+        self.assertEqual([row["id"] for row in self.tool("history", **base, min_id=2)["data"]], ["3"])
+        invalid = self.tool("history", account="work", chat_id="202", max_id=2**31)
+        self.assertEqual(invalid["error"]["code"], "INVALID_ARGUMENT")
+
+
     def test_partial_history_and_saved_across_transports(self):
         self.configure()
         (self.home / "short-history").touch()

@@ -5,7 +5,7 @@ import time
 from ..core.checkpoints import digest
 from ..core.errors import HarnessError
 from ..core.refs import format_ref
-from ..core.views import DETAIL, media_kind, menu_digest, project, topic
+from ..core.views import DETAIL, media_kind, menu_digest, project, reply_kind, topic, content_identity
 
 
 def matches(msg, args):
@@ -40,7 +40,7 @@ def snapshot(msg, scope):
     media = getattr(msg, row.get("media", ""), None)
     # Stable file identity, not expiring file handles or sender metadata.
     body = digest(scope, msg.id, *(row.get(k) for k in ("text", "caption", "entities", "rich_message", "media")),
-                  getattr(media, "file_unique_id", None))
+                  content_identity(msg, media))
     menu = menu_digest(msg, row)
     if menu:
         body = digest(body, menu)
@@ -63,8 +63,7 @@ def differences(prior, current, ref):
 
 
 def local_parent(msg):
-    header = getattr(getattr(msg, "_raw", None), "reply_to", None)
-    if getattr(msg, "external_reply", None) or getattr(header, "reply_to_peer_id", None):
+    if reply_kind(msg):
         return None
     parent = getattr(msg, "reply_to_message_id", None)
     # A forum topic routing header alone does not prove a direct reply.

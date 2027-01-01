@@ -31,6 +31,10 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                 ids = [12, 11]
             elif case == "boundary":
                 ids = [12, 11, 10, 9, 8, 7, 6][q.add_offset:][:q.limit]
+            elif case == "overlap":
+                ids = [12, 11, 10, 9, 8][max(0, q.add_offset-1):][:min(2, q.limit)]
+            elif case in ("duplicate", "root"):
+                ids = [12, 11, 5 if case == "root" else 11, 10, 9, 8][q.add_offset:][:min(2, q.limit)]
             elif case == "short":
                 ids = [12, 11, 10, 9, 8][q.add_offset:][:min(2, q.limit)]
             else:
@@ -48,7 +52,7 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
             if case in ("complete", "hole", "foreign"):
                 result = r.messages.Messages(**data)
             else:
-                total = {"boundary": 7, "gap": 4, "short": 5, "repeat": 1000}.get(case, 2)
+                total = {"boundary": 7, "gap": 4, "short": 5, "repeat": 1000, "root": 5, "duplicate": 5, "overlap": 5}.get(case, 2)
                 result = r.messages.MessagesSlice(count=total, inexact=case == "inexact", **data)
             return TLObject.read(BytesIO(result.write()))
 
@@ -180,6 +184,20 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(calls[0].add_offset, start)
                     ids.extend(rows)
                 self.assertEqual(ids, [12, 11, 9, 8, 7, 6])
+                self.assertIsNone(meta["next_cursor"])
+
+    async def test_non_message_lookahead_preserves_offset(self):
+        for mode, case in (("search", "overlap"), ("replies", "overlap"), ("saved", "overlap"),
+                           ("search", "duplicate"), ("saved", "duplicate"),
+                           ("replies", "duplicate"), ("replies", "root")):
+            with self.subTest(mode=mode, case=case):
+                ids, meta, _ = await self.read(mode, case, limit=2)
+                self.assertTrue(meta["partial"])
+                for _ in range(2):
+                    self.assertTrue(meta["next_cursor"])
+                    rows, meta, _ = await self.read(mode, case, limit=2, cursor=meta["next_cursor"])
+                    ids.extend(rows)
+                self.assertEqual(ids, [12, 11, 10, 9, 8])
                 self.assertIsNone(meta["next_cursor"])
 
     async def test_topic_count_gap(self):

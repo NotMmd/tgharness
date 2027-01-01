@@ -116,6 +116,15 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(parse.call_count, 2 if view == "detail" else 0)
                 self.assertEqual("top_message" in rows[0], view == "detail")
 
+        args = dict(view="detail", limit=1)
+        for expected in ("5", "6"):
+            with patch.object(types.Message, "_parse", wraps=types.Message._parse) as parse:
+                rows, meta = await list_dialogs(self.app, "unread", args, "work")
+                self.assertEqual(rows[0]["id"], expected)
+                self.assertEqual(rows[0]["top_message"]["text"], "hello")
+                self.assertEqual(parse.call_count, 1)
+                args["cursor"] = meta["next_cursor"]
+
         all_unread = False
         for cmd, pinned, expected in (("unread", False, "6"), ("dialogs", True, "5")):
             with self.subTest(cmd=cmd), patch.object(types.Message, "_parse", wraps=types.Message._parse) as parse:
@@ -125,6 +134,36 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(rows[0]["top_message"]["text"], "hello")
                 self.assertEqual(meta["folders"]["main"], {"reported": 2, "scanned": 2})
                 self.assertEqual(parse.call_count, 1)
+
+    async def test_scheduled_exclusive_bounds_before_limit(self):
+        from pyrogram import Client, raw, types
+        from tgharness.core.history import history_page
+        r = raw.types
+        app = Client("offline", in_memory=True)
+        app.me = types.User(id=202, first_name="Me")
+        app.resolve_peer = AsyncMock(return_value=r.InputPeerSelf())
+        peer = r.PeerUser(user_id=202)
+        rows = [r.Message(id=i, date=1700000000, peer_id=peer, message="hi", from_id=peer, out=True)
+                for i in range(5, 0, -1)]
+        from io import BytesIO
+        from pyrogram.raw.core import TLObject
+        result = r.messages.Messages(messages=rows, chats=[], topics=[],
+                                     users=[r.User(id=202, first_name="Me", is_self=True)])
+        app.invoke = AsyncMock(return_value=TLObject.read(BytesIO(result.write())))
+        args = dict(chat_id=202, is_scheduled=True, view="brief", min_id=1, max_id=5, limit=1)
+        for reverse, expected in [(False, "4"), (True, "2")]:
+            with self.subTest(reverse=reverse):
+                data, meta = await history_page(app, dict(args, reverse=reverse), "work")
+                self.assertEqual([i["id"] for i in data], [expected])
+                self.assertIsNone(meta["next_cursor"])
+                self.assertEqual(app.invoke.await_args.kwargs["sleep_threshold"], 0)
+                self.assertEqual(app.invoke.await_args.kwargs["retries"], 0)
+        app.invoke.reset_mock()
+        for bad in (-1, 2**31, True):
+            with self.assertRaises(HarnessError) as cm:
+                await history_page(app, dict(args, max_id=bad), "work")
+            self.assertEqual(cm.exception.code, "INVALID_ARGUMENT")
+        app.invoke.assert_not_awaited()
 
     async def test_sparse_forward(self):
         from pyrogram import Client, raw, utils
@@ -202,6 +241,34 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertTrue(meta["has_more"])
                     self.assertEqual(calls[-1], (2, 73, 1))
+
+    async def test_member_short_slice_and_missing_user(self):
+        from pyrogram import raw
+        from tgharness.operations.permissions import members
+        r = raw.types
+        full = NS(id=1234567890, can_view_participants=True, participants_hidden=False, participants_count=12)
+        self.app.resolve_peer = AsyncMock(return_value=r.InputPeerChannel(channel_id=full.id, access_hash=1))
+
+        async def invoke(q, **kw):
+            if isinstance(q, raw.functions.channels.GetFullChannel):
+                return NS(full_chat=full)
+            chunk = list(range(101, 113))[q.offset:][:min(cap, q.limit)]
+            return r.channels.ChannelParticipants(count=12, chats=[],
+                participants=[r.ChannelParticipant(user_id=i, date=1) for i in chunk],
+                users=[r.User(id=i, first_name="A") for i in chunk if i != missing])
+
+        self.app.invoke = invoke
+        for cap, missing in ((3, None), (1, None), (20, 102), (20, 105)):
+            with self.subTest(cap=cap, missing=missing):
+                args = dict(chat_id=self.chat.id, limit=3)
+                ids = []
+                for _ in range(5):
+                    rows, meta = await members(self.app, "members", args, "work")
+                    ids.extend(int(row["id"]) for row in rows)
+                    if not meta["next_cursor"]:
+                        break
+                    args["cursor"] = meta["next_cursor"]
+                self.assertEqual(ids, [i for i in range(101, 113) if i != missing])
 
     async def test_member_offsets_and_legacy_prefix(self):
         from pyrogram import raw

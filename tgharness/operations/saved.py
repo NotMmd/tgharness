@@ -1,7 +1,7 @@
 """Account-local Saved Messages. 'me' is fixed by the session, never by a caller."""
 from ..core.errors import HarnessError
 from ..core.refs import parse_ref
-from .pages import INCOMPLETE, message_page, offset_pages, search_window
+from .pages import INCOMPLETE, track_position, message_page, offset_pages, search_window
 from .threads import checked_id
 
 
@@ -80,8 +80,7 @@ async def saved(app, command, args, account):
                 partial = True
                 continue
             key = check_message(msg, uid)
-            if positions is not None and key not in items:
-                positions.append(offset + scanned)
+            track_position(positions, items, key, offset, scanned)
             items[key] = msg
     partial |= (offset or 0) + scanned >= 1000 or scanned > len(items)
     return message_page(command, args, account, items, owner=uid, partial=partial, positions=positions)

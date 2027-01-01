@@ -86,6 +86,16 @@ def window(args):
     return min(1000, bounds(args) + start + 1)
 
 
+def track_position(positions, items, key, offset, scanned):
+    if positions is None:
+        return
+    if key not in items:
+        positions.append(offset + scanned)
+    elif key == next(reversed(items)) and (not offset or len(positions) > 1):
+        # Resume at the last consecutive occurrence, never move an incoming anchor.
+        positions[-1] = offset + scanned
+
+
 def search_window(command, args):
     cursor = args.get("cursor")
     if (command == "search_global" or args.get("local")
@@ -108,6 +118,7 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
     bounded = by_id and (params["min_id"] or params["max_id"])
     expected = 0
     extra = 0
+    irregular = False
     while count > 0:
         size = min(100, count + extra, 1000 - offset) if fill_empty else min(100, count)
         if reverse:
@@ -124,11 +135,11 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
         elif not bounded and type(reported) is int:
             expected = max(expected, reported)
         rows = (await utils.parse_messages(app, response, replies=0))[:size]
-        if rows and not by_id and not global_search:
-            # Advancing add_offset alone does not mean Telegram advanced.
-            before = len(anchors)
-            anchors.update(msg.id for msg in rows)
-            if len(anchors) == before:
+        offsets = not by_id and not global_search
+        if offsets and rows and all(msg.id in anchors for msg in rows):
+            # A singleton lookahead may just repeat the boundary. Allow one
+            # wider read if the slice reports more; stop on a stalled page.
+            if not (fill_empty and size == 1 and expected > offset + 1):
                 yield INCOMPLETE
                 return
         advanced = 0
@@ -148,7 +159,11 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
             yield msg
             # Empty rows consume offset slots, not visible lookahead. Grow the
             # next request on an empty run rather than fetching one row at a time.
-            if fill_empty and getattr(msg, "empty", False):
+            skip = offsets and (msg.id in anchors or msg.id == params.get("msg_id"))
+            if offsets:
+                anchors.add(msg.id)
+            irregular |= skip
+            if fill_empty and (skip or getattr(msg, "empty", False)):
                 extra += 1
             else:
                 extra = 0
@@ -162,7 +177,7 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
             if offset < expected:
                 yield INCOMPLETE
             return
-        if offset == expected and not getattr(response, "inexact", False):
+        if not irregular and offset == expected and not getattr(response, "inexact", False):
             return
         if global_search:
             last = rows[-1]

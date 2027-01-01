@@ -1,7 +1,7 @@
 """Resolve a bounded, read-only message context with explicit provenance."""
 from ..core.errors import HarnessError, public_error
 from ..core.links import parse_target
-from ..core.views import fields_for, message_quote, peer, present, project, sender, sid, topic
+from ..core.views import reply_kind as _reply_kind, fields_for, message_quote, peer, present, project, sender, sid, topic
 
 
 async def _fetch(app, chat_id, mid):
@@ -112,16 +112,6 @@ async def resolve(app, link, *, allowed=None):
                      link=getattr(msg, "link", None), kind=kind, access=access,
                      actions=_actions(chat, msg, allowed, discussion), **(discussion or {}))
     return target, msg
-
-
-def _reply_kind(msg):
-    header = getattr(getattr(msg, "_raw", None), "reply_to", None)
-    if getattr(msg, "external_reply", None) or getattr(header, "reply_to_peer_id", None):
-        return "external"
-    # The fork also sets reply_to_message_id for topic routing headers.
-    if getattr(header, "forum_topic", False) and not getattr(header, "reply_to_top_id", None):
-        return "topic"
-    return None
 
 
 def _bundle_row(msg, fields):
@@ -273,8 +263,8 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         kind = _reply_kind(current)
         if kind == "topic":
             break
-        if kind == "external":
-            missing.append({"role": "parent", "code": "EXTERNAL_REPLY"})
+        if kind in ("external", "scheduled"):
+            missing.append({"role": "parent", "code": kind.upper() + "_REPLY"})
             break
         if not parent:
             break

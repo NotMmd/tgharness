@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
 from ..core.views import fields_for, project
-from .pages import INCOMPLETE, message_page, offset_pages, raw_pages, search_window
+from .pages import INCOMPLETE, track_position, message_page, offset_pages, raw_pages, search_window
 
 # Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
 FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
@@ -153,8 +153,7 @@ async def search_messages(app, command, args, account):
             key = (msg.chat.id, msg.id)
             if key in items:
                 partial = True
-            elif positions is not None:
-                positions.append(offset + seen)
+            track_position(positions, items, key, offset, seen)
             items[key] = msg
         partial |= (offset or 0) + seen >= 1000 or (local and seen >= count)
     matches = projected = None

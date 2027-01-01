@@ -1179,6 +1179,14 @@ class OfflineClient:
             from pyrogram import raw
             from pyrogram.raw.core import TLObject
             r = raw.types
+            if isinstance(query, raw.functions.messages.GetScheduledHistory):
+                query.write()
+                peer = r.PeerUser(user_id=202)
+                rows = [r.Message(id=i, date=1900000000 + i, message="demo", peer_id=peer, from_id=peer, out=True)
+                        for i in (5, 4, 3, 2, 1)]
+                result = r.messages.Messages(messages=rows, users=[r.User(id=202, first_name="Me", is_self=True)],
+                                             chats=[], topics=[])
+                return TLObject.read(BytesIO(result.write()))
             search = isinstance(query, raw.functions.messages.Search)
             assert search or isinstance(query, raw.functions.messages.GetHistory)
             assert isinstance(query.peer, r.InputPeerSelf)

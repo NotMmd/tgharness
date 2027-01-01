@@ -12,6 +12,9 @@ def matches_scope(message, effect, mid):
         return False
     reply = getattr(message, "reply_to_message_id", None)
     topic = getattr(message, "message_thread_id", None)
+    if effect["topic"] == 1 and not topic:
+        from .views import topic as message_topic
+        topic = message_topic(message)
     if effect["topic"] and topic != effect["topic"]:
         return False
     if reply != effect["reply_to"] and not (effect["reply_to"] is None and reply == effect["topic"]):

@@ -269,24 +269,38 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         return await history_page(app, args, account)
     if command == "get_messages":
         params = {"message_ids": args["message_ids"], "replies": args.get("replies", 1)}
-        if args.get("chat_id") is not None:
-            params["chat_id"] = args["chat_id"]
-        return await app.get_messages(**params), {}
+        target = args.get("chat_id")
+        if target is None:
+            return await app.get_messages(**params), {}
+        if isinstance(target, str):
+            from ..operations.folders import peer_id
+            peer = await app.resolve_peer(target)
+            target = int(peer_id(peer, getattr(getattr(app, "me", None), "id", None)))
+        result = await app.get_messages(chat_id=target, **params)
+        # Non-channel GetMessages carries IDs only, not the requested peer.
+        for row in result if isinstance(result, list) else [result]:
+            if row is None or getattr(row, "empty", False):
+                continue
+            if getattr(getattr(row, "chat", None), "id", None) != target:
+                from .errors import HarnessError
+                raise HarnessError("TARGET_MISMATCH", "Message does not match the requested chat.",
+                                   "Check the chat and message IDs.")
+        return result, {}
     if command in {"send", "upload", "send_media"}:
         from pyrogram import types
         reply = args.get("reply_to_message_id")
         options = dict(chat_id=args["chat_id"], message_thread_id=args.get("topic"),
                        reply_parameters=types.ReplyParameters(message_id=reply) if reply else None,
                        disable_notification=args.get("disable_notification", False))
+        from ..operations.send_media import send_once
         if command == "send":
-            return await app.send_message(text=args["text"], **options), {}
+            return await send_once(app, "message", dict(options, text=args["text"])), {}
         kind = "document" if command == "upload" else args["media_type"]
         if kind not in {"photo", "audio", "document", "video", "animation", "voice", "video_note", "sticker"}:
             raise ValueError("Unsupported media type")
         options[kind] = args["file"]
-        if args.get("caption") is not None and kind not in {"sticker", "video_note"}:
+        if args.get("caption") is not None and kind != "sticker":
             options["caption"] = args["caption"]
-        from ..operations.send_media import send_once
         return await send_once(app, kind, options), {}
     if command == "edit":
         return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}

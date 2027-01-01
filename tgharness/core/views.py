@@ -52,6 +52,18 @@ def sender(msg):
     return peer(getattr(msg, "sender_chat", None) or getattr(msg, "from_user", None))
 
 
+def reply_kind(msg):
+    header = getattr(getattr(msg, "_raw", None), "reply_to", None)
+    if getattr(header, "reply_to_scheduled", False):
+        return "scheduled"
+    if getattr(msg, "external_reply", None) or getattr(header, "reply_to_peer_id", None):
+        return "external"
+    # The fork also sets reply_to_message_id for topic routing headers.
+    if getattr(header, "forum_topic", False) and not getattr(header, "reply_to_top_id", None):
+        return "topic"
+    return None
+
+
 def topic(msg):
     thread = getattr(msg, "message_thread_id", None)
     if getattr(msg, "is_topic_message", False):
@@ -190,7 +202,7 @@ def project(msg, fields):
         row["sender_id"] = sid(getattr(source, "id", None))
     if "date" in fields:
         row["date"] = timestamp(getattr(msg, "date", None))
-    if "reply_to" in fields:
+    if "reply_to" in fields and not reply_kind(msg):
         row["reply_to"] = sid(getattr(msg, "reply_to_message_id", None))
     if "topic_id" in fields:
         row["topic_id"] = sid(topic(msg))
@@ -219,7 +231,9 @@ def project(msg, fields):
     if scan and hints:
         row["more"] = sorted(hints)
     if "file" in fields and file is not None:
-        row["file"] = present(name=getattr(file, "file_name", None), size=getattr(file, "file_size", None),
+        # The fork invents a new filename on each parse of an animated group photo.
+        name = None if kind == "new_chat_photo" else getattr(file, "file_name", None)
+        row["file"] = present(name=name, size=getattr(file, "file_size", None),
                               mime_type=getattr(file, "mime_type", None)) or None
     if "edited_at" in fields:
         row["edited_at"] = timestamp(getattr(msg, "edit_date", None))
@@ -261,6 +275,31 @@ def observed_version(msg, owner, *, fields=None, row=None):
     return target_version(owner, msg.chat.id, msg.id, context)
 
 
+def content_identity(msg, media):
+    """Compare structured content without returning personal data or volatile handles."""
+    from .checkpoints import digest
+    raw = getattr(msg, "_raw", None)
+    obj = getattr(raw, "media", None)
+    uid = getattr(media, "file_unique_id", None)
+    if obj is not None and not uid:
+        from pyrogram.raw import types as r
+        if isinstance(obj, r.MessageMediaPoll):
+            poll = obj.poll
+            uid = digest(poll.id, poll.question.text, [a.text.text for a in poll.answers], poll.closed)
+        elif isinstance(obj, (r.MessageMediaGeo, r.MessageMediaGeoLive, r.MessageMediaVenue)):
+            uid = digest(getattr(obj.geo, "lat", None), getattr(obj.geo, "long", None),
+                         getattr(obj, "title", None), getattr(obj, "address", None))
+        elif isinstance(obj, r.MessageMediaContact):
+            uid = digest(obj.user_id, obj.first_name, obj.last_name, obj.phone_number, obj.vcard)
+    kind = reply_kind(msg)
+    if kind:
+        header = getattr(raw, "reply_to", None)
+        peer = getattr(header, "reply_to_peer_id", None)
+        from pyrogram import utils
+        return digest(uid, kind, getattr(header, "reply_to_msg_id", None), utils.get_peer_id(peer) if peer else None)
+    return uid
+
+
 def review_context(msg, *, detail=None):
     """Pin the observed target, not expiring handles, peer names or reaction counts."""
     from .checkpoints import digest
@@ -271,5 +310,5 @@ def review_context(msg, *, detail=None):
     media = getattr(msg, row.get("media", ""), None)
     keys = ("sender_id", "edited_at", "text", "caption", "entities", "rich_message", "media",
             "file", "album_id", "reply_to", "quote", "topic_id")
-    return digest("target-v1", *(row.get(k) for k in keys), getattr(media, "file_unique_id", None),
+    return digest("target-v1", *(row.get(k) for k in keys), content_identity(msg, media),
                   menu_digest(msg, row))

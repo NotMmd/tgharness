@@ -33,7 +33,7 @@ def _inventory(message, page):
     return items, len(groups)
 
 
-def _select(doc, item, allow):
+def _select(doc, item, allow, budget=emoji.MAX_PREVIEW):
     codec = frames.FORMATS.get(doc.mime_type)
     item['format'] = emoji.FORMATS.get(doc.mime_type, 'unknown')
     original = allow
@@ -41,7 +41,7 @@ def _select(doc, item, allow):
         original = False
         item['motion_error'] = 'CODEC_UNAVAILABLE'
     try:
-        file_id, size, thumb = emoji._asset(doc, original)
+        file_id, size, thumb = emoji._asset(doc, original, budget)
     except HarnessError as exc:
         if exc.code != 'NO_PREVIEW':
             raise
@@ -69,6 +69,15 @@ async def _build(app, items, allow, count, budget, *, docs=None, plan=None):
             item['recolorable'] = True
         jobs.append(_select(doc, item, allow))
     total = sum(size for _, size, _ in jobs)
+    # Keep full quality when possible. Shrink only as many items as needed,
+    # before opening any streams. Explicit originals are never substituted.
+    for i, (_, size, _) in enumerate(jobs):
+        if total <= budget:
+            break
+        item = items[i]
+        if size and (not allow or 'motion_error' in item):
+            jobs[i] = _select(docs[item['emoji_id']][0], item, allow, budget - (total - size))
+            total += jobs[i][1] - size
     if total > budget:
         raise HarnessError('SIZE_LIMIT', 'Emoji page exceeds the total byte budget.',
                            'Request a thumbnail sheet or inspect individual IDs within the grant.')

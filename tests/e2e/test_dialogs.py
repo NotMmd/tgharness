@@ -6,6 +6,20 @@ class DialogTests(OfflineCase):
         super().setUp()
         self.configure()
 
+    def test_complete_dialogs(self):
+        (self.home / "raw-dialogs").touch()
+        self.start_server()
+        for command in ("dialogs", "unread"):
+            brief = self.invoke("--view", "brief", command)
+            self.assertEqual(brief["meta"]["folders"]["main"], dict(reported=3, scanned=3))
+            self.assertFalse(brief["meta"]["partial"])
+            self.assertEqual([d["top_message_id"] for d in brief["data"]], ["41", "45", "42"])
+            detail = self.invoke("--view", "detail", command)["data"]
+            self.assertEqual([d.pop("top_message")["text"] for d in detail], ["private", "marked", "latest"])
+            self.assertEqual(brief["data"], detail)
+        self.assertEqual(len((self.home / "inbox-calls").read_text().splitlines()), 4)
+        self.assertFalse((self.home / "redundant-count").exists())
+
     def test_pin_order_and_resume(self):
         self.start_server()
         cmd = ("--view", "brief", "dialogs", "--folder", "all")

@@ -468,7 +468,7 @@ Use `capabilities` with one explicit account for a read-only snapshot. `--local`
 
 Use a numeric peer ID or `@username`, not a phone number or invite URL. `permissions` and `members` require a group or channel. For a self check use `permissions`, not a roster scan. In `--agent` mode, `me` and `get-chat` also limit output to identity fields. Do not use operator mode to obtain extra profile fields.
 
-`members` defaults to 20 rows (1–100). Pass the exact `meta.next_cursor` on the same account and chat. Each request rechecks the ordered prefix, up to 1,000 rows, so deeper pages cost more. Channel participant requests use chunks of at most 200; basic groups return a single roster before local slicing. On `INVALID_CURSOR`, restart without a cursor rather than stitching together different lists. Stop when there is no cursor, even if the result is partial.
+`members` defaults to 20 rows (1–100). Pass the exact `meta.next_cursor` on the same account and chat. For channels and supergroups, new cursors recheck the last returned ID and the next visible ID at the page boundary, not the entire prefix. Earlier changes can go unnoticed; this is not a snapshot. `meta.scanned` counts the current window including overlap and lookahead. Basic groups and old `p1` cursors still check the ordered prefix. All paths stop at 1,000 source rows. On `INVALID_CURSOR`, restart without a cursor rather than stitching together different lists. Stop when there is no cursor, even if the result is partial.
 
 ### History and message retrieval
 

@@ -50,6 +50,30 @@ class PreviewCosts(unittest.IsolatedAsyncioTestCase):
             preview._select(msg, False, 511)
         self.assertEqual(cm.exception.code, "SIZE_LIMIT")
 
+    async def test_emoji_sheet_shared_budget(self):
+        from pyrogram.raw import types as r
+        from tgharness.operations import emoji_sheet
+        docs = {}
+        for i in (1, 2):
+            doc = r.Document(id=i, access_hash=2, file_reference=b"a", date=1, mime_type="video/webm",
+                             dc_id=1, attributes=[], size=12345,
+                             thumbs=[r.PhotoSize(type="s", w=32, h=32, size=1024),
+                                     r.PhotoSize(type="m", w=64, h=64, size=8192)])
+            docs[str(i)] = doc, NS(alt="a")
+        items = [dict(emoji_id=key) for key in docs]
+        with patch.object(emoji_sheet, "_fetch_asset", AsyncMock(return_value=b"data")) as fetch, \
+                patch.object(emoji_sheet, "_render", AsyncMock(return_value=([[], []], b"sheet"))):
+            for budget, expected in [(2047, None), (2048, 2048), (9216, 9216), (16384, 16384)]:
+                if expected is None:
+                    with self.assertRaises(HarnessError) as cm:
+                        await emoji_sheet._build(None, items, False, 3, budget, docs=docs)
+                    self.assertEqual(cm.exception.code, "SIZE_LIMIT")
+                    fetch.assert_not_awaited()
+                else:
+                    size, _ = await emoji_sheet._build(None, items, False, 3, budget, docs=docs)
+                    self.assertEqual(size, expected)
+                    self.assertEqual([item["source"] for item in items], ["thumbnail"] * 2)
+
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "requires preview extra")
     async def test_art_budget_precedes_stream(self):
         from tgharness.operations import gallery, emoji_sheet

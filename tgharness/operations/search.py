@@ -91,6 +91,10 @@ async def _global(app, query, kind, folder, count):
             q=query, filter=kind.value(), min_date=0, max_date=0, folder_id=folder,
             offset_rate=rate, offset_peer=peer, offset_id=mid, limit=min(100, count)),
             sleep_threshold=0, retries=0)
+        if getattr(response, "inexact", False):
+            # Signal an incomplete source even on an empty slice. This marker
+            # never counts against the Telegram result window below.
+            yield None
         rows = (await utils.parse_messages(app, response, replies=0))[:count]
         for msg in rows:
             yield msg

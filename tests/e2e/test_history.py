@@ -6,6 +6,17 @@ class HistoryTests(OfflineCase):
         super().setUp()
         self.configure()
 
+    def test_short_forward_history(self):
+        (self.home / "short-history").touch()
+        args = ("--account", "work", "--view", "brief", "history", "me", "--reverse", "--min-id", "10")
+        first = self.invoke("--direct", *args, "--limit", "5")
+        self.assertEqual([int(row["id"]) for row in first["data"]], list(range(11, 16)))
+        self.assertTrue(first["meta"]["has_more"])
+        self.start_server()
+        rest = self.invoke(*args, "--cursor", first["meta"]["next_cursor"])
+        self.assertEqual([int(row["id"]) for row in rest["data"]], list(range(16, 25)))
+        self.assertFalse(rest["meta"]["has_more"])
+
     def test_token_budget(self):
         import json
         from pathlib import Path

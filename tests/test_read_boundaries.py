@@ -75,6 +75,44 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([d["id"] for d in rows], ["5", "6"])
         self.assertTrue(meta["has_more"])
 
+    async def test_brief_dialog_anchor_without_message_parsing(self):
+        from io import BytesIO
+        from pyrogram import Client, raw, types
+        from pyrogram.raw.core import TLObject
+        from tgharness.operations.dialogs import list_dialogs
+        r = raw.types
+        self.app.get_dialogs = Client.get_dialogs.__get__(self.app)
+        self.app.get_dialogs_count = AsyncMock(return_value=2)
+        self.app.resolve_peer = AsyncMock(return_value=r.InputPeerUser(user_id=5, access_hash=1))
+        self.app.message_cache = {}
+        self.app.me = NS(id=202)
+        calls = []
+
+        async def invoke(q, **kw):
+            calls.append((q.offset_id, q.offset_date, getattr(q.offset_peer, "user_id", None)))
+            uid = 6 if q.offset_id else 5
+            peer = r.PeerUser(user_id=uid)
+            item = r.Dialog(peer=peer, top_message=42, read_inbox_max_id=0, read_outbox_max_id=0,
+                            unread_count=1, unread_mentions_count=0, unread_reactions_count=0,
+                            unread_poll_votes_count=0, notify_settings=r.PeerNotifySettings())
+            msg = r.Message(peer_id=peer, id=42, date=1700000000+uid, message="hello")
+            result = r.messages.DialogsSlice(count=2, dialogs=[item], users=[r.User(id=uid, first_name="A")],
+                                             messages=[msg], chats=[])
+            return TLObject.read(BytesIO(result.write()))
+
+        self.app.invoke = invoke
+        for cmd in ("dialogs", "unread"):
+            for view in ("brief", "detail"):
+                calls.clear()
+                with patch.object(types.Message, "_parse", wraps=types.Message._parse) as parse:
+                    rows, meta = await list_dialogs(self.app, cmd, dict(view=view, limit=2), "work")
+                self.assertEqual([row["id"] for row in rows], ["5", "6"])
+                self.assertEqual([row["top_message_id"] for row in rows], ["42", "42"])
+                self.assertEqual(calls[:2], [(0, 0, None), (42, 1700000005, 5)])
+                self.assertFalse(meta["partial"])
+                self.assertEqual(parse.call_count, 2 if view == "detail" else 0)
+                self.assertEqual("top_message" in rows[0], view == "detail")
+
     async def test_sparse_forward(self):
         from pyrogram import Client, raw, utils
         from tgharness.core.history import history_page
@@ -97,6 +135,34 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([r["id"] for r in data["after"]], ["103"])
             rows = await changes.scan(self.app, self.chat.id, 3, after=100, through=109)
             self.assertEqual([r.id for r in rows], [103, 105, 109])
+
+    async def test_short_forward_chunks_and_overlap(self):
+        from pyrogram import Client, raw, utils
+        from tgharness.core.history import history_page
+        self.app.get_chat_history = Client.get_chat_history.__get__(self.app)
+        self.app.resolve_peer = AsyncMock(return_value=raw.types.InputPeerSelf())
+        calls = []
+
+        async def invoke(q, **kw):
+            calls.append((q.min_id, q.limit))
+            end = min(q.min_id + min(3, q.limit), 24)
+            # At the end Telegram can clamp the window and repeat the boundary.
+            ids = range(end, q.min_id, -1) if end > q.min_id else [24]
+            return [NS(id=i, chat=self.chat, text="hi") for i in ids]
+
+        self.app.invoke = invoke
+        with patch.object(utils, "parse_messages", AsyncMock(side_effect=lambda app, rows, **kw: rows)):
+            args = dict(chat_id=self.chat.id, view="brief", limit=5, min_id=10, reverse=True)
+            data, meta = await history_page(self.app, args, "work")
+            self.assertEqual([int(row["id"]) for row in data], list(range(11, 16)))
+            self.assertTrue(meta["has_more"])
+            self.assertEqual(calls, [(10, 6), (13, 3)])
+            rows = await changes.scan(self.app, self.chat.id, 5, after=10, through=24)
+            _, progress = changes.render(rows, 202, self.chat.id, args, 10, 24)
+            self.assertEqual(progress["through"], "15")
+            data, meta = await history_page(self.app, dict(args, min_id=23), "work")
+            self.assertEqual([row["id"] for row in data], ["24"])
+            self.assertFalse(meta["has_more"])
 
     async def test_global_rate_and_empty_tail(self):
         from pyrogram import Client, raw, utils
@@ -123,6 +189,70 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertTrue(meta["has_more"])
                     self.assertEqual(calls[-1], (2, 73, 1))
+
+    async def test_member_offsets_and_legacy_prefix(self):
+        from pyrogram import raw
+        from tgharness.operations import permissions, pages
+        r = raw.types
+        calls = []
+        ids = list(range(1, 1001))
+        full = NS(id=1234567890, can_view_participants=True, participants_hidden=False)
+        self.app.resolve_peer = AsyncMock(return_value=r.InputPeerChannel(channel_id=full.id, access_hash=1))
+        self.app.storage = NS(user_id=AsyncMock(return_value=202))
+
+        async def invoke(q, **kw):
+            if isinstance(q, raw.functions.channels.GetFullChannel):
+                return NS(full_chat=full)
+            calls.append((q.offset, q.limit))
+            chunk = ids[q.offset:q.offset+q.limit]
+            return r.channels.ChannelParticipants(count=len(ids), chats=[],
+                participants=[r.ChannelParticipant(user_id=i, date=1) for i in chunk],
+                users=[r.User(id=i, first_name="A") for i in chunk])
+
+        self.app.invoke = invoke
+        args = dict(chat_id=self.chat.id, limit=100)
+
+        async def read(cursor=None, account="work"):
+            return await permissions.members(self.app, "members", dict(args, cursor=cursor), account)
+
+        async def invalid(cursor, account="work"):
+            with self.assertRaises(HarnessError) as cm:
+                await read(cursor, account)
+            self.assertEqual(cm.exception.code, "INVALID_CURSOR")
+
+        received, cursor = [], None
+        for i in range(10):
+            data, meta = await read(cursor)
+            self.assertFalse(meta["partial"])
+            received.extend(int(row["id"]) for row in data)
+            cursor = meta["next_cursor"]
+            if i == 0:
+                first = cursor
+            if i == 8:
+                last = cursor
+        self.assertIsNone(cursor)
+        self.assertEqual(received, ids)
+        self.assertEqual(calls, [(0, 101)] + [(i-1, 102) for i in range(100, 900, 100)] + [(899, 101)])
+        self.assertEqual(limits.cost("members", dict(args, cursor=last)), 3)
+        ids.append(1001)
+        _, capped = await read(last)
+        self.assertTrue(capped["partial"])
+        self.assertIsNone(capped["has_more"])
+        self.assertIsNone(capped["next_cursor"])
+        await invalid(first, "home")
+        self.app.storage.user_id.return_value = 303
+        await invalid(first)
+        self.app.storage.user_id.return_value = 202
+        legacy = pages._token(pages.page_scope("members", args, "work"), ids, 100)
+        data, meta = await read(legacy)
+        self.assertEqual(data[0]["id"], "101")
+        self.assertTrue(meta["next_cursor"].startswith("p1."))
+        ids[0], ids[1] = ids[1], ids[0]
+        await invalid(legacy)
+        # Offset cursors cannot detect edits before an unchanged boundary.
+        self.assertEqual((await read(first))[0][0]["id"], "101")
+        ids[99], ids[100] = ids[100], ids[99]
+        await invalid(first)
 
     async def test_offset_reads(self):
         from pyrogram import Client, raw, utils

@@ -249,7 +249,7 @@ def _denied():
                         "Check permissions. Do not infer that the group is empty.")
 
 
-async def _roster(app, chat, count):
+async def _roster(app, chat, count, offset):
     # The high-level iterator collapses ChatParticipantsForbidden into an empty list
     # and ignores limit for basic groups. Inspect the actual visibility flags instead.
     from pyrogram import raw, utils
@@ -283,7 +283,7 @@ async def _roster(app, chat, count):
     limited = bool(full.participants_hidden)
     while len(rows) < count:
         size = min(200, count - len(rows))
-        result = await read(f.channels.GetParticipants(channel=channel, offset=len(rows),
+        result = await read(f.channels.GetParticipants(channel=channel, offset=offset + len(rows),
                             filter=r.ChannelParticipantsRecent(), limit=size, hash=0))
         if not isinstance(result, r.channels.ChannelParticipants):
             raise _denied()
@@ -292,27 +292,33 @@ async def _roster(app, chat, count):
         total = result.count
         rows.extend(result.participants[:size])
         users.extend(result.users)
-        if len(result.participants) != size or len(rows) >= total:
+        if len(result.participants) != size or offset + len(rows) >= total:
             break
     reported = getattr(full, "participants_count", None)
-    if len(rows) != min(total, count) or (reported is not None and total != reported):
+    if len(rows) != min(total - offset, count) or (reported is not None and total != reported):
         limited = True
     return rows, users, total, limited
 
 
 async def members(app, command, args, account):
     from pyrogram.raw import types as r
-    from .pages import page, window
+    from .pages import invalid_cursor, page, search_window
 
-    count = window(args)
+    offset, count = search_window(command, args)
     chat = await _group(app, args["chat_id"])
-    rows, users, total, limited = await _roster(app, chat, count)
+    if chat.type.name == "GROUP":
+        # Basic groups return the whole roster; keep checking the prefix.
+        if offset is not None and args.get("cursor") is not None:
+            raise invalid_cursor()
+        offset = None
+    positions = [] if offset is not None else None
+    rows, users, total, limited = await _roster(app, chat, count, offset or 0)
     people = {user.id: user for user in users if isinstance(user, r.User)}
     roles = {r.ChatParticipantCreator: "owner", r.ChannelParticipantCreator: "owner",
              r.ChatParticipantAdmin: "administrator", r.ChannelParticipantAdmin: "administrator",
              r.ChatParticipant: "member", r.ChannelParticipant: "member", r.ChannelParticipantSelf: "member"}
     items = {}
-    for row in rows:
+    for index, row in enumerate(rows, 1):
         uid = getattr(row, "user_id", None)
         role = roles.get(type(row))
         if isinstance(row, r.ChannelParticipantBanned) and isinstance(row.peer, r.PeerUser):
@@ -322,8 +328,18 @@ async def members(app, command, args, account):
             limited = True
             continue
         items[uid] = dict(peer(people[uid]), role=role)
-    partial = limited or (count == 1000 and total > count)
+        if positions is not None:
+            positions.append(offset + index)
+    if positions is not None:
+        # The lookahead is already available. Check both sides of the page
+        # boundary so a reorder around an unchanged last ID is still caught.
+        ids = list(items)
+        items = {(uid, following): items[uid] for uid, following in zip(ids, ids[1:] + [None])}
+        storage = getattr(app, "storage", None)
+        if storage is not None:
+            account = (account, await storage.user_id())
+    partial = limited or ((offset or 0) + count == 1000 and total > 1000)
     scope = dict(args, chat_id=chat.id)
-    data, meta = page(command, scope, account, items, lambda item: item, partial=partial)
+    data, meta = page(command, scope, account, items, lambda item: item, partial=partial, positions=positions)
     meta.update(chat_id=str(chat.id), visibility="limited" if limited else "visible", scanned=len(rows))
     return data, meta

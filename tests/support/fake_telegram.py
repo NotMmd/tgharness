@@ -570,6 +570,8 @@ def emoji_rpc(query):
                          free=not Path("locked").exists(), stickerset=r.InputStickerSetID(id=1, access_hash=2))],
                      thumbs=[r.PhotoSize(type="m", w=512, h=256, size=Path("emoji.webp").stat().st_size)]
                      if not Path("no-thumb").exists() else None)
+    if Path("large-thumb").exists():
+        doc.thumbs.append(r.PhotoSize(type="x", w=1024, h=512, size=8192))
     return [TLObject.read(BytesIO(doc.write()))]
 
 
@@ -852,6 +854,12 @@ class OfflineClient:
             return int(Path(name + "-bot").exists())
         self.storage = SimpleNamespace(user_id=user_id, is_bot=is_bot)
         self.message_cache = {}
+        if Path("raw-dialogs").exists():
+            from pyrogram.client import Client
+            self.get_dialogs = Client.get_dialogs.__get__(self)
+        if Path("short-history").exists():
+            from pyrogram.client import Client
+            self.get_chat_history = Client.get_chat_history.__get__(self)
         self.no_updates = kwargs.get("no_updates", True)
         self.workers = kwargs.get("workers", 20)
         self.skip_updates = kwargs.get("skip_updates", True)
@@ -1065,6 +1073,8 @@ class OfflineClient:
 
     async def resolve_peer(self, chat_id):
         from pyrogram import raw
+        if chat_id == 202 and Path("short-history").exists():
+            return raw.types.InputPeerSelf()
         if chat_id == "me":
             if Path("other-self").exists():
                 return raw.types.InputPeerUser(user_id=73, access_hash=1)
@@ -1075,6 +1085,8 @@ class OfflineClient:
             return raw.types.InputPeerUser(user_id=chat_id, access_hash=1)
         if chat_id == -77:
             return raw.types.InputPeerChat(chat_id=77)
+        if chat_id == -1001234567891 and Path("global-slice").exists():
+            return raw.types.InputPeerChannel(channel_id=1234567891, access_hash=1)
         assert chat_id == -1001234567890
         return raw.types.InputPeerChannel(channel_id=1234567890, access_hash=1)
 
@@ -1160,7 +1172,26 @@ class OfflineClient:
     async def handle_updates(self, update):
         pass
 
-    async def invoke(self, query, *, sleep_threshold, retries):
+    async def invoke(self, query, *, sleep_threshold, retries=None):
+        if Path("short-history").exists():
+            from io import BytesIO
+            from pyrogram import raw
+            from pyrogram.raw.core import TLObject
+            r = raw.types
+            assert isinstance(query, raw.functions.messages.GetHistory)
+            assert isinstance(query.peer, r.InputPeerSelf)
+            size = min(query.limit, 3)
+            if query.add_offset < 0:
+                assert query.offset_id == query.min_id + 1
+                ids = list(range(query.offset_id, 25))[:size][::-1]
+            else:
+                ids = [i for i in range(24, 0, -1) if not query.offset_id or i < query.offset_id]
+                ids = ids[query.add_offset:][:size]
+            peer = r.PeerUser(user_id=202)
+            rows = [r.Message(id=i, date=1700000000+i, message="hi", peer_id=peer, from_id=peer) for i in ids]
+            result = r.messages.MessagesSlice(count=24, messages=rows, chats=[], topics=[],
+                                               users=[r.User(id=202, first_name="Me", is_self=True)])
+            return TLObject.read(BytesIO(result.write()))
         if Path('qr-fixture').exists():
             from pyrogram import raw
             import time
@@ -1193,6 +1224,8 @@ class OfflineClient:
                 # Telegram found the message, but its text has no literal match for 'report'.
                 text = "گزارش گروه پروژه " * 12
                 ids = [42, 42][:query.limit]
+                if Path("global-slice").exists():
+                    ids = [] if query.offset_id else [42]
             else:
                 assert query.peer.channel_id == cid and query.msg_id in (7, 42)
                 ids = ([44, 43, 41] if query.msg_id == 7 else [44, 43])[query.add_offset:query.add_offset + query.limit]
@@ -1201,6 +1234,11 @@ class OfflineClient:
             rows = [r.Message(id=i, date=1735819200+i, message=text, from_id=r.PeerUser(user_id=83),
                               peer_id=r.PeerChannel(channel_id=cid), reply_to=r.MessageReplyHeader(
                                   forum_topic=True, reply_to_msg_id=i - 1, reply_to_top_id=8 if i == 41 else 7)) for i in ids]
+            if Path("global-slice").exists():
+                result = r.messages.MessagesSlice(count=1, inexact=not query.offset_id and not query.folder_id,
+                                                  messages=rows, users=[r.User(id=83, first_name="مینا")],
+                                                  chats=[channel], topics=[])
+                return TLObject.read(BytesIO(result.write()))
             result = r.messages.Messages(messages=rows, users=[r.User(id=83, first_name="مینا")], chats=[channel], topics=[])
             return TLObject.read(BytesIO(result.write()))
         if isinstance(query, (raw.functions.messages.RequestMainWebView, raw.functions.messages.RequestAppWebView)):
@@ -1308,6 +1346,9 @@ class OfflineClient:
         return run_path(str(Path(__file__).with_name("inbox_fixture.py")))["respond"](query)
 
     async def get_dialogs_count(self, *, chat_list):
+        if Path("raw-dialogs").exists():
+            Path("redundant-count").touch()
+            return 3
         return (2, 3)[chat_list]  # archive has one unavailable entry
 
     async def get_dialogs(self, limit, pinned_only=False, chat_list=0):

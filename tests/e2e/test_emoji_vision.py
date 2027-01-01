@@ -65,6 +65,23 @@ class EmojiVision(OfflineCase):
         self.assertFalse((self.home / 'emoji-lookups').exists())
         self.assertFalse((self.home / 'streams').exists())
 
+    def test_fitting_emoji_thumbnails(self):
+        (self.home / 'large-thumb').touch()
+        path = self.home / 'emoji.webp'
+        path.write_bytes(path.read_bytes().ljust(1024, b' '))
+        self.start_server()
+        self.invoke(*ACC, 'limits-set', '--read', '120', '--burst', '12')
+        single = ('--account', 'work', 'emoji', CHAT, '62', '--id', '9007199254740993')
+        sheet = (*ACC, 'media-preview', CHAT, '62', '--emojis')
+        for args in (single, sheet):
+            failed = self.invoke(*args, '--max-bytes', '1023', code=1)
+            self.assertEqual(failed['error']['code'], 'SIZE_LIMIT')
+        self.assertFalse((self.home / 'streams').exists())
+        for args, field in ((single, 'size'), (sheet, 'input_bytes')):
+            data = self.invoke(*args, '--max-bytes', '1024')['data']
+            self.assertEqual(data[field], 1024)
+        self.assertEqual((self.home / 'streams').read_text().splitlines(), ['thumb', 'thumb'])
+
     def test_one_call_thumbnail_deduplicates_and_never_fetches_animation(self):
         result = self.invoke(*ACC, '--direct', 'media', 'preview', CHAT, '62', '--emojis')
         data = result['data']

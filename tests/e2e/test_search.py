@@ -30,6 +30,17 @@ class SearchTests(OfflineCase):
                          [("-1001234567890", "42"), ("-1001234567891", "42")])
         self.assertEqual(len(self.invoke("search-global", "report", "--scope", "archive")["data"]), 1)
 
+    def test_global_inexact_slice(self):
+        (self.home / "global-slice").touch()
+        self.start_server()
+        for scope in ("archive", "main", "all"):
+            result = self.invoke("search-global", "report", "--scope", scope)
+            self.assertEqual(len(result["data"]), 2 if scope == "all" else 1)
+            meta = result["meta"]
+            self.assertEqual(meta["partial"], scope != "archive")
+            self.assertIs(meta["has_more"], False if scope == "archive" else None)
+            self.assertEqual("warning" in meta, scope != "archive")
+
     def test_invalid_dates_or_order(self):
         for args in [("--since", "2025-02-30"), ("--until", "2025-01-01T08:00:00"),
                      ("--since", "2025-01-03", "--until", "2025-01-01")]:

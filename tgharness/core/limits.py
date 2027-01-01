@@ -286,8 +286,8 @@ def cost(command, args, *, media_cache=False):
     if command in ("permissions", "capabilities"):
         return 3  # chat, current identity, member record
     if command == "members":
-        from ..operations.pages import window
-        return 2 + math.ceil(window(args) / 200)  # chat, visibility, bounded participant pages
+        from ..operations.pages import search_window
+        return 2 + math.ceil(search_window(command, args)[1] / 200)  # chat, visibility, participant pages
     if command == "context" and args.get("focus") is not None:
         # Reserve before resolution; an absent relation never triggers a fallback scan.
         base = 4 if comment else 3 if isinstance(link, str) and link.startswith("m1:") else 2

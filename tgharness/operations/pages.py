@@ -97,6 +97,21 @@ def search_window(command, args):
 
 
 async def offset_pages(method, chat, offset, count, **filters):
+    from pyrogram.client import Client
+    if getattr(method, "__func__", None) is Client.get_chat_history:
+        # The fork combines a moving offset_id with the original add_offset
+        # after short replies. Advance only the absolute offset instead.
+        from pyrogram.methods.messages.get_chat_history import get_chunk
+        while count > 0:
+            rows = await get_chunk(client=method.__self__, chat_id=chat, offset=offset,
+                                   limit=min(100, count), **filters)
+            if not rows:
+                return
+            for msg in rows:
+                yield msg
+            offset += len(rows)
+            count -= len(rows)
+        return
     # The SDK repeats the initial limit on the last RPC, even for a one-row tail.
     while count > 0:
         size = min(100, count)

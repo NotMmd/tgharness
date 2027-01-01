@@ -70,7 +70,8 @@ async def _forward(app, chat, count, low, high):
             count -= 1
             if not count:
                 return
-        if not advanced or len(rows) < size:
+        # A short window may be a server-side cap, not the end of history.
+        if not advanced or (high and low + 1 >= high):
             return
 
 

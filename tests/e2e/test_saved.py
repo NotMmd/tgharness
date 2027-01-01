@@ -26,6 +26,21 @@ class Saved(OfflineCase):
         self.assertEqual(self.invoke(*ACC, "saved", "طرح", "--cursor", cursor, code=1)["error"]["code"], "INVALID_CURSOR")
         self.assertFalse(self.writes.exists())
 
+    def test_short_history_pages(self):
+        (self.home / "short-history").touch()
+        self.start_server()
+        cursor = ()
+        for start in range(24, 0, -5):
+            result = self.invoke(*ACC, "--request-id", str(start), "saved", "--limit", "5", *cursor)
+            meta = result["meta"]
+            self.assertEqual(meta["transport"], "ipc")
+            self.assertEqual(meta["request_id"], str(start))
+            self.assertEqual([row["ref"] for row in result["data"]],
+                             [f"m1:202:202:{i}" for i in range(start, max(start-5, 0), -1)])
+            cursor = ("--cursor", meta["next_cursor"])
+        self.assertFalse(meta["has_more"])
+        self.assertIsNone(meta["next_cursor"])
+
     def test_requires_one_account(self):
         for flags in ((), ("--all-accounts",)):
             error = self.invoke("--agent", *flags, "saved", code=1)["error"]

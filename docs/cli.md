@@ -707,7 +707,7 @@ Use `capabilities` to decide which actions are available here. For example, an a
 
 Use `profile` for visible identity and badges, `permissions` for the selected account's role and reported rights in a group or channel. Checking whether the account can pin a message does not require paging through members. An absent flag means unknown, and a Telegram permission is not approval to act.
 
-Use `members` only when you need the visible roster. `ACCESS_DENIED` means the list is unavailable, not empty. If `meta.partial` is true, do not report a complete membership count. See [member pagination](../skills/telegram-harness/references/CLI.md#profiles-and-permissions).
+Use `members` only when you need the visible roster. New channel and supergroup cursors check the two IDs across the page boundary rather than rereading the entire prefix. Earlier changes can go unnoticed, so deduplicate by member ID. `ACCESS_DENIED` means the list is unavailable, not empty. If `meta.partial` is true, do not report a complete membership count. See [member pagination](../skills/telegram-harness/references/CLI.md#profiles-and-permissions).
 
 ## Reading a conversation
 

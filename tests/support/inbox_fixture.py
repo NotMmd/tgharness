@@ -51,6 +51,10 @@ def respond(query):
                     messages = [message(channel, 41, "Mina", from_id=mina,
                                         entities=[r.MessageEntityMentionName(offset=0, length=4, user_id=202)],
                                         reply_to=r.MessageReplyHeader(forum_topic=True, reply_to_msg_id=7))]
+            if Path("raw-dialogs").exists():
+                assert query.limit >= len(dialogs)
+                result = r.messages.Dialogs(dialogs=dialogs, messages=messages, users=users, chats=chats)
+                return TLObject.read(BytesIO(result.write()))
             result = r.messages.DialogsSlice(count=len(dialogs), dialogs=dialogs[:query.limit],
                                              messages=messages[:query.limit], users=users, chats=chats)
         else:

@@ -65,6 +65,8 @@ class PermissionTests(OfflineCase):
         second = self.invoke(*args, "--cursor", cursor)
         self.assertEqual([row["id"] for row in second["data"]], ["13"])
         self.assertFalse(second["meta"]["has_more"])
+        self.assertEqual((self.home / "roster").read_text().splitlines(), ["0 3", "1 4"])
+        self.assertEqual(second["meta"]["scanned"], 2)
         (self.home / "reorder").touch()
         changed = self.invoke(*args, "--cursor", cursor, code=1)
         self.assertEqual(changed["error"]["code"], "INVALID_CURSOR")

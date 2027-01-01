@@ -132,15 +132,23 @@ async def documents(app, ids, *, allow_missing=False):
     return found
 
 
-def _asset(doc, original):
+def _asset(doc, original, budget=MAX_PREVIEW):
     from pyrogram import types
     from pyrogram.file_id import FileId, FileType
-    if not original and (doc.mime_type != "image/webp" or doc.size > MAX_PREVIEW):
-        thumbs = [t for t in (types.Thumbnail._parse(None, doc) if doc.thumbs else []) or [] if 0 < t.file_size <= MAX_PREVIEW]
-        if not thumbs:
+    static = doc.mime_type == "image/webp" and doc.size <= MAX_PREVIEW
+    if not original and (not static or doc.size > budget):
+        thumbs = types.Thumbnail._parse(None, doc) if doc.thumbs else []
+        choices = [t for t in thumbs or [] if 0 < t.file_size <= MAX_PREVIEW]
+        if choices:
+            # If even the smallest exceeds this allowance, the sheet can
+            # still shrink another item. Callers check totals before fetching.
+            thumb = max((t for t in choices if t.file_size <= budget),
+                        key=lambda t: (t.width * t.height, -t.file_size),
+                        default=min(choices, key=lambda t: t.file_size))
+            if not static or thumb.file_size < doc.size:
+                return thumb.file_id, thumb.file_size, True
+        if not static:
             raise HarnessError("NO_PREVIEW", "No static thumbnail available.", "Request the original explicitly instead.")
-        thumb = max(thumbs, key=lambda t: t.width * t.height)
-        return thumb.file_id, thumb.file_size, True
     if doc.mime_type not in {"image/webp", "video/webm", "application/x-tgsticker"}:
         raise missing()
     return FileId(file_type=FileType.STICKER, dc_id=doc.dc_id, media_id=doc.id, access_hash=doc.access_hash,
@@ -162,7 +170,7 @@ async def download(app, command, args, account):
     if not inline and any(os.path.lexists(config.download_dir / f"{stem}.{ext}") for ext in FORMATS.values()):
         raise _collision()
     doc, attr = (await documents(app, [eid]))[eid]
-    file_id, size, thumb = _asset(doc, original)
+    file_id, size, thumb = _asset(doc, original, budget)
     if not 0 < size <= min(budget, MAX_ORIGINAL if original else MAX_PREVIEW):
         raise HarnessError("SIZE_LIMIT", "Emoji exceeds the file budget.", "Check the size limit.")
     data = await _fetch_asset(app, file_id, size)

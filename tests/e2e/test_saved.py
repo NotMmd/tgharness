@@ -26,6 +26,19 @@ class Saved(OfflineCase):
         self.assertEqual(self.invoke(*ACC, "saved", "طرح", "--cursor", cursor, code=1)["error"]["code"], "INVALID_CURSOR")
         self.assertFalse(self.writes.exists())
 
+    def test_native_saved_completion(self):
+        (self.home / "short-history").touch()
+        for transport in ("direct", "ipc"):
+            if transport == "ipc":
+                self.start_server()
+            for query in ("exact", "gap", "inexact"):
+                result = self.invoke(*ACC, "saved", query)
+                meta = result["meta"]
+                self.assertEqual(meta["transport"], transport)
+                self.assertEqual([row["id"] for row in result["data"]], ["24", "23", "22"])
+                self.assertEqual(meta["partial"], query != "exact")
+                self.assertIs(meta["has_more"], False if query == "exact" else None)
+
     def test_short_history_pages(self):
         (self.home / "short-history").touch()
         self.start_server()

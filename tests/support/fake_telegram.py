@@ -860,6 +860,7 @@ class OfflineClient:
         if Path("short-history").exists():
             from pyrogram.client import Client
             self.get_chat_history = Client.get_chat_history.__get__(self)
+            self.search_messages = Client.search_messages.__get__(self)
         self.no_updates = kwargs.get("no_updates", True)
         self.workers = kwargs.get("workers", 20)
         self.skip_updates = kwargs.get("skip_updates", True)
@@ -1178,7 +1179,8 @@ class OfflineClient:
             from pyrogram import raw
             from pyrogram.raw.core import TLObject
             r = raw.types
-            assert isinstance(query, raw.functions.messages.GetHistory)
+            search = isinstance(query, raw.functions.messages.Search)
+            assert search or isinstance(query, raw.functions.messages.GetHistory)
             assert isinstance(query.peer, r.InputPeerSelf)
             size = min(query.limit, 3)
             if query.add_offset < 0:
@@ -1189,7 +1191,12 @@ class OfflineClient:
                 ids = ids[query.add_offset:][:size]
             peer = r.PeerUser(user_id=202)
             rows = [r.Message(id=i, date=1700000000+i, message="hi", peer_id=peer, from_id=peer) for i in ids]
-            result = r.messages.MessagesSlice(count=24, messages=rows, chats=[], topics=[],
+            if search:
+                if query.add_offset:
+                    rows = []
+                total = 4 if query.q == "gap" else 3
+            result = r.messages.MessagesSlice(count=total if search else 24, messages=rows,
+                                               inexact=search and query.q == "inexact", chats=[], topics=[],
                                                users=[r.User(id=202, first_name="Me", is_self=True)])
             return TLObject.read(BytesIO(result.write()))
         if Path('qr-fixture').exists():

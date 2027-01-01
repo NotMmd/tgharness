@@ -105,11 +105,43 @@ def _incomplete():
                         "Check media-info and retry only after verifying the source.")
 
 
+def _download_client(app):
+    # PyroTGFork 2.2.24.1 catches even FloodWait and only calls log.exception.
+    # Keep that hook local to get_file; never patch the shared logger or session.
+    from copy import copy
+    from types import FunctionType, SimpleNamespace
+    from pyrogram import errors
+
+    fn = app.get_file.__func__
+
+    def report(exc):
+        if isinstance(exc, (errors.FloodWait, errors.FloodPremiumWait)):
+            raise exc
+        fn.__globals__["log"].exception(exc)
+
+    scope = dict(fn.__globals__, log=SimpleNamespace(exception=report))
+    local = copy(app)
+    local.get_file = FunctionType(fn.__code__, scope, fn.__name__, fn.__defaults__, fn.__closure__).__get__(app)
+    return local
+
+
+def _stream(app, source, size, start=0):
+    from pyrogram.client import Client
+    from ..core.media_cache import CHUNK
+    opts = {"offset": start // CHUNK} if start else {}
+    if getattr(app.stream_media, "__func__", None) is Client.stream_media:
+        # Avoid one extra GetFile at EOF for exact MiB multiples.
+        opts["limit"] = (size - start + CHUNK - 1) // CHUNK
+        if getattr(app.get_file, "__func__", None) is Client.get_file:
+            app = _download_client(app)
+    return app.stream_media(source, **opts)
+
+
 async def _fetch_asset(app, file_id, size):
     """Read a bounded emoji or preview input; only count accepted stream chunks."""
     data = bytearray()
     report = reporter.get()
-    async with aclosing(app.stream_media(file_id)) as stream:
+    async with aclosing(_stream(app, file_id, size)) as stream:
         async for chunk in stream:
             if not chunk and len(data) == size:
                 break  # PyroTGFork emits an empty terminal chunk on exact MiB boundaries.
@@ -131,7 +163,7 @@ async def _stage(app, msg, out, size, cache=None, key=None, prefix=None, can_res
         path = Path(out.name)
         report = reporter.get()
         start = written
-        stream = app.stream_media(msg, offset=start // CHUNK) if start else app.stream_media(msg)
+        stream = _stream(app, msg, size, start)
         try:
             async for block in stream:
                 if not block and written == size:

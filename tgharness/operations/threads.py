@@ -2,7 +2,7 @@
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid, topic
 from .context import _fetch, chat_metadata, discussion_root
-from .pages import message_page, page, search_window, window
+from .pages import INCOMPLETE, message_page, page, raw_pages, search_window, window
 
 
 def checked_id(value):
@@ -55,13 +55,15 @@ async def _topics(app, chat_id, query, count, detail):
     from pyrogram import raw, types, utils
     peer = await app.resolve_peer(chat_id)
     items, partial, scanned = {}, False, 0
-    date = mid = tid = 0
+    date = mid = tid = expected = 0
     while scanned < count:
         result = await app.invoke(raw.functions.messages.GetForumTopics(
             peer=peer, q=query or None, offset_date=date, offset_id=mid, offset_topic=tid,
             limit=min(100, count - scanned)), sleep_threshold=0, retries=0)
+        expected = max(expected, result.count)
         batch = result.topics[:count - scanned]
         if not batch:
+            partial |= scanned < expected
             break
         scanned += len(batch)
         messages = {m.id: m for m in result.messages if isinstance(m, (raw.types.Message, raw.types.MessageService))
@@ -80,7 +82,7 @@ async def _topics(app, chat_id, query, count, detail):
             elif detail:
                 last = await types.Message._parse(app, last, users, chats, replies=0)
             items[obj.id] = (obj, last)
-        if scanned >= result.count or scanned >= count:
+        if scanned >= expected or scanned >= count:
             break
         tail = batch[-1]
         last = messages.get(getattr(tail, "top_message", None))
@@ -97,22 +99,6 @@ def thread_id(command, args):
         return checked_id(args.get("topic_id"))
     if command == "replies" and "ref" not in args:
         return checked_id(args.get("message_id"))
-
-
-async def _replies(app, chat, mid, offset, count):
-    from pyrogram import raw, utils
-    peer = await app.resolve_peer(chat)
-    while count > 0:
-        response = await app.invoke(raw.functions.messages.GetReplies(
-            peer=peer, msg_id=mid, offset_id=0, offset_date=0, add_offset=offset,
-            limit=min(count, 100), max_id=0, min_id=0, hash=0), retries=0, sleep_threshold=0)
-        rows = (await utils.parse_messages(app, response, replies=0))[:count]
-        for msg in rows:
-            yield msg
-        if not rows or isinstance(response, raw.types.messages.Messages):
-            return
-        count -= len(rows)
-        offset += len(rows)
 
 
 async def browse_thread(app, command, args, account):
@@ -158,7 +144,13 @@ async def browse_thread(app, command, args, account):
         root_chat, root_id = root.chat.id, root.id
         extra = {"source": reference(chat.id, mid), "root": reference(root_chat, root_id)}
 
-    async for msg in _replies(app, root_chat, root_id, offset or 0, count):
+    from pyrogram import raw
+    async for msg in raw_pages(app, raw.functions.messages.GetReplies, offset or 0, count,
+                               peer=await app.resolve_peer(root_chat), msg_id=root_id, offset_id=0,
+                               offset_date=0, max_id=0, min_id=0, hash=0):
+        if msg is INCOMPLETE:
+            partial = True
+            continue
         scanned += 1
         if (not msg or msg.empty or not msg.chat or msg.chat.id != root_chat or msg.id == root_id
                 or (command == "thread" and topic(msg) != mid) or (root_chat, msg.id) in items):

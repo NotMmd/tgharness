@@ -177,6 +177,8 @@ def _label_spans(row, source):
 def project(msg, fields):
     media = getattr(msg, "media", None)
     kind = media.name.lower() if media else None
+    if not kind and getattr(msg, "new_chat_photo", None) is not None:
+        kind = "new_chat_photo"
     row = present(id=sid(msg.id), text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind)
     if "sender_id" in fields:
         source = getattr(msg, "sender_chat", None) or getattr(msg, "from_user", None)

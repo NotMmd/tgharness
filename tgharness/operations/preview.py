@@ -48,15 +48,19 @@ def _select(msg, allow, budget=None, *, smallest=False):
                   and t.width and t.height and max(t.width, t.height) <= 640
                   and (not photo or (original.file_size and t.file_size < original.file_size
                                      and t.width * t.height < original.width * original.height))]
-    if candidates:
-        if smallest:
-            return min(candidates, key=lambda t: t.file_size), "thumbnail"
+    allowed = allow and original.file_id and original.file_size and original.file_size > 0
+    if smallest and candidates:
+        thumb = min(candidates, key=lambda t: t.file_size)
+        if not allowed or thumb.file_size <= original.file_size:
+            return thumb, "thumbnail"
+    elif candidates:
         fitting = [t for t in candidates if budget is None or t.file_size <= budget]
-        if not fitting:
-            raise HarnessError("SIZE_LIMIT", "No thumbnail fits.", "Check the preview budget.")
-        return max(fitting, key=lambda t: t.width * t.height), "thumbnail"
-    if allow and original.file_id and original.file_size and original.file_size > 0:
+        if fitting:
+            return max(fitting, key=lambda t: t.width * t.height), "thumbnail"
+    if allowed:
         return original, "original"
+    if candidates:
+        raise HarnessError("SIZE_LIMIT", "No thumbnail fits.", "Check the preview budget.")
     return None, None
 
 
@@ -182,7 +186,7 @@ async def preview(app, command, args, account):
             for i, asset in enumerate(assets):
                 if asset and items[i]["source"] == "thumbnail":
                     total -= asset.file_size
-                    assets[i], _ = _select(messages[i], allow, budget - total)
+                    assets[i], items[i]["source"] = _select(messages[i], allow, budget - total)
                     total += assets[i].file_size
     if total > budget:
         raise HarnessError("SIZE_LIMIT", "Media exceeds the total budget.", "Check media-info and the download grant.")

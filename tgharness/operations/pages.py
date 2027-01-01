@@ -96,21 +96,64 @@ def search_window(command, args):
     return offset, min(1000, start + bounds(args) + 1) - offset
 
 
+# Not a message or an offset: signal uncertainty even on an empty slice.
+INCOMPLETE = object()
+
+
+async def raw_pages(app, request, offset, count, **params):
+    from pyrogram import raw, utils
+    global_search = request is raw.functions.messages.SearchGlobal
+    expected = 0
+    while count > 0:
+        if not global_search:
+            params["add_offset"] = offset
+        response = await app.invoke(request(limit=min(100, count), **params), retries=0, sleep_threshold=0)
+        reported = getattr(response, "count", None)
+        if getattr(response, "inexact", False):
+            yield INCOMPLETE
+        elif type(reported) is int:
+            expected = max(expected, reported)
+        rows = (await utils.parse_messages(app, response, replies=0))[:count]
+        for msg in rows:
+            yield msg
+        offset += len(rows)
+        count -= len(rows)
+        if not rows or isinstance(response, raw.types.messages.Messages):
+            if offset < expected:
+                yield INCOMPLETE
+            return
+        if count <= 0 or (offset == expected and not getattr(response, "inexact", False)):
+            return
+        if global_search:
+            last = rows[-1]
+            if not last or getattr(last, "empty", False) or not getattr(last, "chat", None):
+                return  # Caller already marked the missing anchor partial.
+            rate = getattr(response, "next_rate", None)
+            params.update(offset_rate=rate if rate is not None else utils.datetime_to_timestamp(last.date),
+                          offset_id=last.id, offset_peer=await app.resolve_peer(last.chat.id))
+
+
 async def offset_pages(method, chat, offset, count, **filters):
+    from pyrogram import raw, utils
     from pyrogram.client import Client
-    if getattr(method, "__func__", None) is Client.get_chat_history:
-        # The fork combines a moving offset_id with the original add_offset
-        # after short replies. Advance only the absolute offset instead.
-        from pyrogram.methods.messages.get_chat_history import get_chunk
-        while count > 0:
-            rows = await get_chunk(client=method.__self__, chat_id=chat, offset=offset,
-                                   limit=min(100, count), **filters)
-            if not rows:
-                return
-            for msg in rows:
-                yield msg
-            offset += len(rows)
-            count -= len(rows)
+    # SDK iterators drop slice metadata. Advance by actual rows, not the requested size.
+    native = getattr(method, "__func__", None)
+    if native in (Client.search_messages, Client.get_chat_history):
+        app = method.__self__
+        params = dict(peer=await app.resolve_peer(chat), offset_id=0, min_id=0, max_id=0, hash=0)
+        if native is Client.search_messages:
+            request = raw.functions.messages.Search
+            sender = filters.get("from_user")
+            params.update(q=filters["query"], filter=filters["filter"].value(),
+                          from_id=await app.resolve_peer(sender) if sender else None,
+                          top_msg_id=filters.get("message_thread_id"),
+                          min_date=utils.datetime_to_timestamp(filters.get("min_date")) or 0,
+                          max_date=utils.datetime_to_timestamp(filters.get("max_date")) or 0)
+        else:  # Saved history is always newest first, without ID or date filters.
+            request = raw.functions.messages.GetHistory
+            params.update(offset_date=0)
+        async for msg in raw_pages(app, request, offset, count, **params):
+            yield msg
         return
     # The SDK repeats the initial limit on the last RPC, even for a one-row tail.
     while count > 0:

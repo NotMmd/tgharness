@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 
 from ..core.errors import HarnessError
 from ..core.views import fields_for, project
-from .pages import message_page, offset_pages, search_window
+from .pages import INCOMPLETE, message_page, offset_pages, raw_pages, search_window
 
 # Keep the CLI and IPC-only bridge free of the Telegram runtime. Tested against the installed fork.
 FILTERS = ("animation", "audio", "chat-photo", "contact", "document", "location", "mention", "phone-call",
@@ -81,33 +81,11 @@ async def _nearby(app, args):
                        before=len(older), after=len(newer), scan_incomplete=len(ids) < before + after)
 
 
-async def _global(app, query, kind, folder, count):
-    # The fork discards next_rate and dereferences the tail before yielding any hits.
-    from pyrogram import raw, utils
-    peer = raw.types.InputPeerEmpty()
-    rate = mid = 0
-    while count > 0:
-        response = await app.invoke(raw.functions.messages.SearchGlobal(
-            q=query, filter=kind.value(), min_date=0, max_date=0, folder_id=folder,
-            offset_rate=rate, offset_peer=peer, offset_id=mid, limit=min(100, count)),
-            sleep_threshold=0, retries=0)
-        if getattr(response, "inexact", False):
-            # Signal an incomplete source even on an empty slice. This marker
-            # never counts against the Telegram result window below.
-            yield None
-        rows = (await utils.parse_messages(app, response, replies=0))[:count]
-        for msg in rows:
-            yield msg
-        count -= len(rows)
-        if not rows or count <= 0 or isinstance(response, raw.types.messages.Messages):
-            return
-        last = rows[-1]
-        if not last or getattr(last, "empty", False) or not getattr(last, "chat", None):
-            return  # Already marked partial by the caller. No trustworthy continuation.
-        rate = getattr(response, "next_rate", None)
-        if rate is None:
-            rate = utils.datetime_to_timestamp(last.date)
-        mid, peer = last.id, await app.resolve_peer(last.chat.id)
+def _global(app, query, kind, folder, count):
+    from pyrogram import raw
+    return raw_pages(app, raw.functions.messages.SearchGlobal, 0, count, q=query, filter=kind.value(),
+                     min_date=0, max_date=0, folder_id=folder, offset_rate=0,
+                     offset_peer=raw.types.InputPeerEmpty(), offset_id=0)
 
 
 async def search_messages(app, command, args, account):
@@ -162,6 +140,9 @@ async def search_messages(app, command, args, account):
     for stream in streams:
         seen = 0
         async for msg in stream:
+            if msg is INCOMPLETE:
+                partial = True
+                continue
             seen += 1
             if getattr(msg, "empty", False) or not getattr(msg, "chat", None):
                 partial = True

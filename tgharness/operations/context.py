@@ -47,12 +47,29 @@ async def _comment(app, chat, mid, comment, allowed, full):
     return group, msg, {"source": reference(chat.id, mid), "root": reference(group.id, root.id)}
 
 
+async def chat_metadata(app, ref, *, full):
+    if full:
+        from pyrogram.client import Client
+        if getattr(app.get_chat, "__func__", None) is Client.get_chat:
+            # Chat._parse_full eagerly downloads the pin. Only suppress that
+            # nested lookup; the scoped target still uses the original client.
+            class MetadataOnly:
+                def __getattr__(self, name):
+                    return getattr(app, name)
+
+                async def get_messages(self, chat_id, message_ids):
+                    return None
+
+            return await Client.get_chat(MetadataOnly(), ref, force_full=True)
+    return await app.get_chat(ref, force_full=full)
+
+
 async def _locate(app, link, *, allowed=None, full=False):
     from ..core.mcp_scope import check_chat
     ref, thread, mid, comment = parse_target(link)
     if isinstance(ref, int):
         check_chat(ref, allowed)
-    chat = await app.get_chat(ref, force_full=full and comment is None)
+    chat = await chat_metadata(app, ref, full=full and comment is None)
     if chat:
         check_chat(chat.id, allowed)
     if (not chat or getattr(getattr(chat, "type", None), "name", "") not in {"SUPERGROUP", "CHANNEL"}

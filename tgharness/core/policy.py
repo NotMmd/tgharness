@@ -178,8 +178,10 @@ async def _prepare(cfg, app, name, args, files):
     if operation in ("forward_message", "copy_message"):
         from ..operations import transfer
         transfer.validate(args)
+    from ..operations.context import chat_metadata
+    need_policy = operation == "react" and args.get("mode") in ("set", "add")
     chat = (await app.chat_for_verified_sender(target) if account.protocol == "botapi"
-            else await app.get_chat(target, force_full=False))
+            else await chat_metadata(app, target, full=need_policy))
     if not getattr(user, "id", None) or not getattr(chat, "id", None) or (type(target) is int and target != chat.id):
         raise HarnessError("TARGET_MISMATCH", "Could not confirm sender or destination.", "Check the account and chat.")
     if operation == "manage_topic":
@@ -224,7 +226,7 @@ async def _prepare(cfg, app, name, args, files):
         return await mutations.prepare(app, effect, args)
     if operation == "react":
         from ..operations import reactions
-        return await reactions.prepare(app, effect, args, user)
+        return await reactions.prepare(app, effect, args, user, chat)
     if operation == "send" and args.get("custom_emoji"):
         from ..operations.emoji import expand
         text, spans, entities = await expand(app, text, getattr(user, "is_premium", False))

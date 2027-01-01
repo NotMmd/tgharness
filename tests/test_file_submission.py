@@ -83,6 +83,16 @@ class FileSubmission(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(app.calls, 0)
         self.assertEqual(result["error"]["code"], "UPLOAD_PREPARATION_FAILED")
 
+    async def test_missing_primary_handle_stops_before_send(self):
+        for op in ("upload", "send_media"):
+            with self.subTest(op=op):
+                app = DocumentSender()
+                app.save_file = AsyncMock(return_value=None)
+                result = await self.run_file(app, op)
+                self.assertEqual(app.calls, 0)
+                self.assertEqual(result["data"]["status"], "not_applied")
+                self.assertEqual(result["error"]["code"], "UPLOAD_PREPARATION_FAILED")
+
     async def test_file_failure_before_send_is_definitive(self):
         for op in ("upload", "send_media"):
             with self.subTest(op=op):

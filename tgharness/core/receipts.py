@@ -30,6 +30,9 @@ def matches(message, effect, mid, sent=None):
         return send_media.matches(message, effect, sent)
     if effect["operation"] == "upload":
         doc = getattr(message, "document", None)
+        uid = getattr(getattr(sent, "document", None), "file_unique_id", None)
+        if uid and getattr(doc, "file_unique_id", None) != uid:
+            return False
         return bool(doc and doc.file_name == effect["file"]["name"] and doc.file_size == effect["file"]["size"]
                     and (message.caption or "") == effect["caption"])
     if effect.get("custom_emoji"):
@@ -41,6 +44,7 @@ def matches(message, effect, mid, sent=None):
 
 async def submit(app, effect, content, receipt=None):
     from pyrogram import enums, types
+    from ..operations import send_media
     options = dict(chat_id=int(effect["chat_id"]), parse_mode=enums.ParseMode.DISABLED,
                    disable_notification=effect["silent"], message_thread_id=effect["topic"],
                    reply_parameters=types.ReplyParameters(message_id=effect["reply_to"]) if effect["reply_to"] else None)
@@ -48,12 +52,11 @@ async def submit(app, effect, content, receipt=None):
         if receipt is not None:
             receipt["status"] = "not_applied"
         content.seek(0)
-        from ..operations import send_media
         return await send_media.submit(app, effect, content, options, receipt)
     if effect.get("custom_emoji"):
         options["entities"] = content
-    return await app.send_message(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True),
-                                  **options)
+    options.update(text=effect["text"], link_preview_options=types.LinkPreviewOptions(is_disabled=True))
+    return await send_media.send_once(app, "message", options, receipt, effect)
 
 
 async def _final_target_check(app, effect):
@@ -70,7 +73,34 @@ async def _final_target_check(app, effect):
                            "Read the message again and reconsider the action.")
 
 
+def _reviewed_client(app):
+    # Session.invoke takes max(per-call threshold, client threshold). Keep both
+    # zero for this execution, without changing concurrent readers or transport.
+    from copy import copy
+    from pyrogram.client import Client
+    from pyrogram.session import Session
+
+    if not isinstance(app, Client) or not app.sleep_threshold or not app.session:
+        return app
+    session = app.session
+    if getattr(session.invoke, "__func__", None) is not Session.invoke:
+        return app
+
+    class WriteSession:
+        invoke = Session.invoke
+
+        def __getattr__(self, name):
+            return getattr(session, name)  # send stays bound to the actual session
+
+    local = copy(app)
+    local.sleep_threshold = 0
+    local.session = WriteSession()
+    local.session.client = local
+    return local
+
+
 async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, automatic=False):
+    app = _reviewed_client(app)
     meta = {"operation": effect["operation"], "account": effect["account"]}
     data = {field: effect[field] for field in ("account", "sender_id", "chat_id", "reply_to", "topic", "operation")}
     data.update(plan_id=key, request_id=rid, status="outcome_unknown")
@@ -171,7 +201,7 @@ async def execute(cfg, app, effect, key, rid, content, *, skip_limit=False, auto
         # Keep the cooldown separate: an ambiguous submission must never become retryable.
         if (type(exc).__name__ in {"FloodWait", "FloodPremiumWait"}
                 and type(getattr(exc, "value", None)) is int and exc.value > 0):
-            meta["telegram_wait_seconds"] = exc.value
+            meta.update(telegram_wait_seconds=exc.value, telegram_wait_type=type(exc).__name__)
     try:
         review.finish(cfg, key, data)
     except Exception:

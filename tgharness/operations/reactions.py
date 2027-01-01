@@ -34,12 +34,8 @@ def state(msg):
     return counts, None if unavailable else [key for _, key in sorted(chosen)]
 
 
-async def policy(app, chat_id, user, *, chat=None):
+async def policy(app, chat, user):
     from pyrogram import raw
-    if chat is None:
-        chat = await app.get_chat(chat_id, force_full=True)
-    if chat.id != chat_id:
-        raise HarnessError("TARGET_MISMATCH", "Unexpected reaction destination.", "Check the original chat.")
     rule = chat.available_reactions
     private = chat.type.name in ("PRIVATE", "BOT")
     premium = bool(getattr(user, "is_premium", False))
@@ -67,7 +63,7 @@ async def inspect_reactions(app, command, args, account):
     if selected is not None and restricted:
         raise HarnessError("PROTECTED_MEDIA", "Restricted or ephemeral message.", "Do not recall notes here.")
     data = dict(reference(chat.id, msg.id), counts=counts, mine=mine, custom_emoji=emoji.occurrences(msg),
-                protected=restricted, policy=await policy(app, chat.id, me, chat=chat))
+                protected=restricted, policy=await policy(app, chat, me))
     if args.get("with_version"):
         from ..core.views import observed_version
         data["target_version"] = observed_version(msg, me.id)
@@ -102,12 +98,11 @@ def change(mode, value, counts, mine, rules):
     return after
 
 
-async def prepare(app, effect, args, user):
+async def prepare(app, effect, args, user, chat):
     from pyrogram import raw
     from ..core.policy import verified_peer
     mid = checked_id(args.get("message_id"))
-    chat = int(effect["chat_id"])
-    msg = await _fetch(app, chat, mid)
+    msg = await _fetch(app, chat.id, mid)
     topic = getattr(msg, "message_thread_id", None)
     if effect["topic"] is not None and topic != effect["topic"]:
         raise HarnessError("TOPIC_MISMATCH", "Unexpected topic.", "Verify the target message.")
@@ -115,7 +110,7 @@ async def prepare(app, effect, args, user):
     effect["target_context"] = review_context(msg)
     counts, before = state(msg)
     mode, value = args.get("mode"), args.get("reaction")
-    rules = await policy(app, chat, user)
+    rules = await policy(app, chat, user) if mode in ("add", "set") else None
     after = change(mode, value, counts, before, rules)
     effect.update(message_id=str(mid), topic=topic, before=before, after=after, mode=mode, reaction=value)
     items: list[raw.base.Reaction] = []

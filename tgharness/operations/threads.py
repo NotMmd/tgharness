@@ -1,7 +1,7 @@
 """Keep channel posts, discussion roots and forum topic IDs distinct."""
 from ..core.errors import HarnessError
 from ..core.views import DETAIL, peer, present, project, sid, topic
-from .context import _fetch, discussion_root
+from .context import _fetch, chat_metadata, discussion_root
 from .pages import message_page, page, search_window, window
 
 
@@ -12,7 +12,7 @@ def checked_id(value):
 
 
 async def checked_chat(app, ref, *, full=False):
-    chat = await app.get_chat(ref, force_full=full)
+    chat = await chat_metadata(app, ref, full=full)
     if not chat or not chat.id or (isinstance(ref, int) and chat.id != ref):
         raise HarnessError("TARGET_MISMATCH", "Unexpected chat.", "Verify the chat and account.")
     return chat

@@ -173,7 +173,7 @@ async def _perform(pool, account, command, args, *, request_id, connection=None,
                 started = time.monotonic()
                 user = await local.verify(app, command, writing)
                 local.require(fresh=writing)
-                if command in {"upload", "send_media"}:
+                if command in {"send", "upload", "send_media", "forward", "edit"}:
                     app.me = user
                 elif not writing and command != "me":
                     from .local_cli import _VerifiedRead

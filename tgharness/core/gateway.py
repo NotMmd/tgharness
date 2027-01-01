@@ -273,9 +273,8 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         if target is None:
             return await app.get_messages(**params), {}
         if isinstance(target, str):
-            from ..operations.folders import peer_id
-            peer = await app.resolve_peer(target)
-            target = int(peer_id(peer, getattr(getattr(app, "me", None), "id", None)))
+            from ..operations.folders import resolved_id
+            target = await resolved_id(app, await app.resolve_peer(target))
         result = await app.get_messages(chat_id=target, **params)
         # Non-channel GetMessages carries IDs only, not the requested peer.
         for row in result if isinstance(result, list) else [result]:
@@ -302,8 +301,10 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
         if args.get("caption") is not None and kind != "sticker":
             options["caption"] = args["caption"]
         return await send_once(app, kind, options), {}
+    if command in {"edit", "delete", "forward"}:
+        from ..operations.send_media import operator_once
     if command == "edit":
-        return await app.edit_message_text(args["chat_id"], args["message_id"], args["text"]), {}
+        return await operator_once(app, "edit_message_text", args["chat_id"], args["message_id"], args["text"]), {}
     if command == "delete":
         target = args["chat_id"]
         if not args.get("revoke", True):
@@ -319,16 +320,16 @@ async def dispatch_convenience(app: Any, command: str, args: dict, *, account: s
                 target = -peer.chat_id
             else:
                 target = peer.user_id if isinstance(peer, r.InputPeerUser) else "me"
-        count = await app.delete_messages(
-            target,
+        count = await operator_once(
+            app, "delete_messages", target,
             args["message_ids"],
             revoke=args.get("revoke", True),
             is_scheduled=args.get("is_scheduled", False),
         )
         return {"affected": count}, {}
     if command == "forward":
-        return await app.forward_messages(
-            args["chat_id"],
+        return await operator_once(
+            app, "forward_messages", args["chat_id"],
             args["from_chat_id"],
             args["message_ids"],
             disable_notification=args.get("disable_notification", False),

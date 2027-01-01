@@ -271,7 +271,8 @@ async def _roster(app, chat, count, offset):
             raise mismatch
         if not isinstance(group, r.ChatParticipants):
             raise _denied()
-        return group.participants[:count], result.users, len(group.participants), False
+        # The full list is already local. Count visible members, not raw rows.
+        return group.participants[:1000], result.users, len(group.participants), False
 
     if not isinstance(target, r.InputPeerChannel) or utils.get_channel_id(target.channel_id) != chat.id:
         raise mismatch
@@ -286,7 +287,9 @@ async def _roster(app, chat, count, offset):
     seen = set()
     need = count
     while len(rows) < need:
-        size = min(200, need - len(rows))
+        # Start with an exact lookahead, then grow in proportion to missing
+        # users rather than fetching a long gap one or two rows at a time.
+        size = min(200, 1000 - offset - len(rows), max(need - len(rows), 2 * (need - count)))
         result = await read(f.channels.GetParticipants(channel=channel, offset=offset + len(rows),
                             filter=r.ChannelParticipantsRecent(), limit=size, hash=0))
         if not isinstance(result, r.channels.ChannelParticipants):
@@ -332,7 +335,8 @@ async def members(app, command, args, account):
              r.ChatParticipantAdmin: "administrator", r.ChannelParticipantAdmin: "administrator",
              r.ChatParticipant: "member", r.ChannelParticipant: "member", r.ChannelParticipantSelf: "member"}
     items = {}
-    for index, row in enumerate(rows, 1):
+    scanned = 0
+    for scanned, row in enumerate(rows, 1):
         uid = getattr(row, "user_id", None)
         role = roles.get(type(row))
         if isinstance(row, r.ChannelParticipantBanned) and isinstance(row.peer, r.PeerUser):
@@ -343,7 +347,9 @@ async def members(app, command, args, account):
             continue
         items[uid] = dict(peer(people[uid]), role=role)
         if positions is not None:
-            positions.append(offset + index)
+            positions.append(offset + scanned)
+        if len(items) == count:
+            break
     if positions is not None:
         # The lookahead is already available. Check both sides of the page
         # boundary so a reorder around an unchanged last ID is still caught.
@@ -355,5 +361,5 @@ async def members(app, command, args, account):
     partial = limited or ((offset or 0) + len(rows) >= 1000 and total > 1000)
     scope = dict(args, chat_id=chat.id)
     data, meta = page(command, scope, account, items, lambda item: item, partial=partial, positions=positions)
-    meta.update(chat_id=str(chat.id), visibility="limited" if limited else "visible", scanned=len(rows))
+    meta.update(chat_id=str(chat.id), visibility="limited" if limited else "visible", scanned=scanned)
     return data, meta

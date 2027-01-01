@@ -64,7 +64,7 @@ async def save_checked(app, stream, **kwargs):
     return result
 
 
-class _SingleSend:
+class _SingleWrite:
     """Bind the fork method to one call-local guard; never patch the shared client."""
     fetch_replies = 0
 
@@ -72,7 +72,8 @@ class _SingleSend:
         self._body = body
         self._effect = effect
         self._receipt = receipt
-        self._client = client
+        from ..core.receipts import _reviewed_client
+        self._client = _reviewed_client(client) if effect is None else client
         self._submitted = False
         self._repair = None
 
@@ -93,7 +94,8 @@ class _SingleSend:
     async def invoke(self, request, **kwargs):
         from pyrogram import raw
         f = raw.functions.messages
-        if not isinstance(request, (f.SendMessage, f.SendMedia)):
+        deleting = isinstance(request, (f.DeleteMessages, f.DeleteScheduledMessages, raw.functions.channels.DeleteMessages))
+        if not deleting and not isinstance(request, (f.SendMessage, f.SendMedia, f.EditMessage, f.ForwardMessages)):
             return await self._client.invoke(request, **kwargs)
         # The fork can loop when the response has no recognized message.
         if self._submitted or (self._repair is not None and self._repair is not request):
@@ -110,6 +112,11 @@ class _SingleSend:
             request.message = prefix + request.message + suffix
             for entity in request.entities or ():
                 entity.offset += len(prefix)  # All Unicode whitespace fits one UTF-16 unit.
+        from .folders import resolved_id
+        if not deleting:
+            peer = request.to_peer if isinstance(request, f.ForwardMessages) else request.peer
+            target = (int(self._effect["chat_id"]) if self._effect is not None
+                      else await resolved_id(self._client, peer))
         self._submitted = True
         if self._receipt is not None:
             self._receipt["status"] = "outcome_unknown"
@@ -125,23 +132,53 @@ class _SingleSend:
                 raise RuntimeError("Cannot repair upload") from exc
             self._repair = request
             raise
-        if isinstance(result, raw.types.UpdateShortSentMessage):
+        if deleting or (isinstance(request, (f.SendMessage, f.SendMedia))
+                        and isinstance(result, raw.types.UpdateShortSentMessage)):
             return result
+        return _acknowledged(request, result, target)
 
-        # The SDK parses the first new message, which may belong to another send.
-        from types import SimpleNamespace
-        from pyrogram import utils
-        from .send_album import _mapped_ids
-        updates = getattr(result, "updates", ())
-        from .folders import peer_id
-        target = (self._effect["chat_id"] if self._effect is not None
-                  else peer_id(request.peer, getattr(self.me, "id", None)))
-        mid, = _mapped_ids([request], updates)
-        selected = [u for u in updates if isinstance(u, (raw.types.UpdateNewMessage, raw.types.UpdateNewChannelMessage))
-                    and u.message.id == mid and utils.get_peer_id(u.message.peer_id) == int(target)]
-        if not mid or len(selected) != 1:
-            raise RuntimeError("Missing or ambiguous send acknowledgement")
-        return SimpleNamespace(updates=selected, users=result.users, chats=result.chats)
+
+def _acknowledged(request, result, target):
+    # The SDK would parse the first edit or every new message in the batch.
+    from types import SimpleNamespace
+    from pyrogram import raw, utils
+    from ..core.errors import unknown_outcome
+    from .send_album import _mapped_ids
+    r, f = raw.types, raw.functions.messages
+    updates = getattr(result, "updates", ()) or ()
+    if isinstance(request, f.EditMessage):
+        kinds = (r.UpdateEditMessage, r.UpdateEditChannelMessage)
+        ids = [request.id]
+    else:
+        kinds = (r.UpdateNewMessage, r.UpdateNewChannelMessage)
+        keys = request.random_id if isinstance(request, f.ForwardMessages) else [request.random_id]
+        ids = _mapped_ids(keys, updates)
+    wanted = set(ids)
+    if not wanted or not all(wanted):
+        raise unknown_outcome()
+    selected = {}
+    for update in updates:
+        if not isinstance(update, kinds):
+            continue
+        msg = update.message
+        if not isinstance(msg, r.Message) or msg.id not in wanted or utils.get_peer_id(msg.peer_id) != target:
+            continue
+        if msg.id in selected:
+            raise unknown_outcome()
+        selected[msg.id] = update
+    if len(selected) != len(ids):
+        raise unknown_outcome()
+    return SimpleNamespace(updates=[selected[mid] for mid in ids], users=result.users, chats=result.chats)
+
+
+async def operator_once(app, name, *args, **kwargs):
+    from pyrogram.client import Client
+    method = getattr(app, name)
+    fork = getattr(Client, name)
+    if getattr(method, "__func__", None) is not fork:
+        return await method(*args, **kwargs)
+    body = args[2] if name == "edit_message_text" else None
+    return await fork(_SingleWrite(app, None, None, body), *args, **kwargs)
 
 
 async def send_once(app, kind, options, receipt=None, effect=None):
@@ -167,7 +204,11 @@ async def send_once(app, kind, options, receipt=None, effect=None):
 
         options[kind] = OpenPhoto()
     body = options.get("text" if kind == "message" else "caption")
-    return await fork(_SingleSend(app, receipt, effect, body), **options)
+    if effect is None and options["chat_id"] in ("me", "self"):
+        # Short acknowledgements in the fork require a peer with a numeric ID.
+        from .folders import resolved_id
+        options = dict(options, chat_id=await resolved_id(app, options["chat_id"]))
+    return await fork(_SingleWrite(app, receipt, effect, body), **options)
 
 
 async def submit(app, effect, stream, options, receipt=None):

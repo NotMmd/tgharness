@@ -56,22 +56,24 @@ async def _topics(app, chat_id, query, count, detail):
     peer = await app.resolve_peer(chat_id)
     items, partial, scanned = {}, False, 0
     date = mid = tid = expected = 0
-    while scanned < count:
+    overlap = 0
+    while len(items) < count and scanned < 1000:
+        limit = min(100, 1000 - scanned, count - len(items) + overlap)
         result = await app.invoke(raw.functions.messages.GetForumTopics(
             peer=peer, q=query or None, offset_date=date, offset_id=mid, offset_topic=tid,
-            limit=min(100, count - scanned)), sleep_threshold=0, retries=0)
+            limit=limit), sleep_threshold=0, retries=0)
         expected = max(expected, result.count)
-        batch = result.topics[:count - scanned]
+        batch = result.topics[:limit]
         if not batch:
             partial |= scanned < expected
             break
-        scanned += len(batch)
+        anchor = None
         messages = {m.id: m for m in result.messages if isinstance(m, (raw.types.Message, raw.types.MessageService))
                     and utils.get_peer_id(m.peer_id) == chat_id}
         if detail:
             users = {u.id: u for u in result.users}
             chats = {c.id: c for c in result.chats}
-        for obj in batch:
+        for index, obj in enumerate(batch, 1):
             if (not isinstance(obj, raw.types.ForumTopic) or obj.id in items
                     or utils.get_peer_id(obj.peer) != chat_id):
                 partial = True
@@ -82,13 +84,25 @@ async def _topics(app, chat_id, query, count, detail):
             elif detail:
                 last = await types.Message._parse(app, last, users, chats, replies=0)
             items[obj.id] = (obj, last)
-        if scanned >= expected or scanned >= count:
+            if len(items) == count:
+                break
+            if last is not None:
+                anchor = index, obj, messages[obj.top_message]
+        if len(items) == count or scanned + len(batch) >= expected:
+            scanned += len(batch)
             break
-        tail = batch[-1]
-        last = messages.get(getattr(tail, "top_message", None))
-        if last is None or tail.id == tid or tail.id not in items:
+        # A deleted topic has no date/message anchor. Resume after the last
+        # live topic, allowing space for the unusable tail on the next read.
+        if anchor is None:
+            if (len(batch) == limit < min(100, 1000 - scanned)
+                    and all(isinstance(t, raw.types.ForumTopicDeleted) for t in batch)):
+                overlap = 100  # One wider attempt at the same offset.
+                continue
             partial = True
             break
+        consumed, tail, last = anchor
+        scanned += consumed
+        overlap = len(batch) - consumed
         date = tail.date if result.order_by_create_date else last.date
         mid, tid = last.id, tail.id
     return items, partial or scanned >= 1000

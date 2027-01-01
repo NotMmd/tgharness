@@ -37,6 +37,13 @@ async def identity(app):
     return uid
 
 
+async def resolved_id(app, peer):
+    from pyrogram.raw.types import InputPeerSelf
+    if isinstance(peer, InputPeerSelf) or peer in ("me", "self"):
+        return getattr(getattr(app, "me", None), "id", None) or await identity(app)
+    return int(peer_id(peer, None))
+
+
 async def snapshot(app):
     from pyrogram import raw
     r = raw.types

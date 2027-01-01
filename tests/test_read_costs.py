@@ -101,6 +101,43 @@ class ReadCosts(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((entities.call_count, reactions.call_count, peer.call_count), (0, 0, 0))
         self.assertEqual(views.project(msg, {"entities"})["entities"][0]["type"], "bold")
 
+    async def test_deleted_topics_do_not_hide_a_live_suffix(self):
+        from pyrogram.raw import types as r
+        peer = r.PeerChannel(channel_id=1234567890)
+        app = NS(get_chat=AsyncMock(return_value=self.chat),
+                 resolve_peer=AsyncMock(return_value=r.InputPeerChannel(channel_id=peer.channel_id, access_hash=1)))
+        ids = list(range(101, 113))
+
+        async def invoke(q, **kwargs):
+            q.write()
+            topics, messages = [], []
+            start = ids.index(q.offset_topic) + 1 if q.offset_topic else 0
+            for i in ids[start:start + q.limit]:
+                if i in deleted:
+                    topics.append(r.ForumTopicDeleted(id=i))
+                    continue
+                topics.append(r.ForumTopic(id=i, date=200-i, peer=peer, title="test", icon_color=0,
+                              top_message=500-i, read_inbox_max_id=0, read_outbox_max_id=0, unread_count=0,
+                              unread_mentions_count=0, unread_reactions_count=0, unread_poll_votes_count=0,
+                              from_id=r.PeerUser(user_id=202), notify_settings=r.PeerNotifySettings()))
+                messages.append(r.Message(id=500-i, peer_id=peer, date=500-i, message="body"))
+            return NS(topics=topics, messages=messages, count=len(ids), order_by_create_date=False)
+
+        app.invoke = invoke
+        for deleted in ({102}, {104}, {103, 104, 105}, {101, 102, 103, 104}, set(ids)):
+            with self.subTest(deleted=deleted):
+                args = dict(chat_id=self.chat.id, limit=3)
+                received = []
+                for _ in range(5):
+                    rows, meta = await threads.browse_thread(app, "topics", args, "work")
+                    received.extend(int(row["topic_id"]) for row in rows)
+                    if not meta["next_cursor"]:
+                        break
+                    args["cursor"] = meta["next_cursor"]
+                self.assertTrue(meta["partial"])
+                self.assertIsNone(meta["next_cursor"])
+                self.assertEqual(received, [i for i in ids if i not in deleted])
+
     async def test_topics_send_query_and_survive_incomplete_tail(self):
         from io import BytesIO
         from pyrogram import Client, raw

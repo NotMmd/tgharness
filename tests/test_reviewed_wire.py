@@ -65,7 +65,8 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
                 doc = r.Document(id=900 + mid, access_hash=1, file_reference=b"x", date=1, dc_id=1,
                                  mime_type=q.media.mime_type, size=3, attributes=attrs)
                 media = r.MessageMediaDocument(document=doc)
-            msg = r.Message(id=mid, date=1, peer_id=r.PeerChat(chat_id=1), from_id=r.PeerUser(user_id=202),
+            dest = r.PeerUser(user_id=202) if isinstance(q.peer, (r.InputPeerSelf, r.InputPeerUser)) else r.PeerChat(chat_id=1)
+            msg = r.Message(id=mid, date=1, peer_id=dest, from_id=r.PeerUser(user_id=202),
                             out=True, message=q.message, media=media, entities=q.entities or None)
             rows.append(r.UpdateNewMessage(message=msg, pts=mid, pts_count=1))
         self.result = wire(r.Updates(updates=rows, chats=[r.ChatEmpty(id=1)],
@@ -92,6 +93,67 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
                 content = [types.MessageEntity(type=enums.MessageEntityType.CUSTOM_EMOJI,
                                                offset=4, length=2, custom_emoji_id="456")]
             return await receipts.execute(None, self.app, effect, "plan", "request", content)
+
+    async def test_operator_write_once(self):
+        from tgharness.core.gateway import dispatch_convenience
+        for op in ("send", "edit", "forward", "delete"):
+            for failure in (TimeoutError(), errors.FloodWait(2)):
+                with self.subTest(op=op, failure=type(failure)), patch("asyncio.sleep", AsyncMock()) as sleep:
+                    self.sent.clear()
+                    async def fail(query, timeout):
+                        self.sent.append(wire(query))
+                        if len(self.sent) > 1:
+                            self.fail("replayed a write")
+                        raise failure
+
+                    self.app.session.send = fail
+                    args = dict(chat_id=-1, message_id=42, text="test", from_chat_id=-2, message_ids=[42])
+                    with self.assertRaises(type(failure)):
+                        await dispatch_convenience(self.app, op, args)
+                    self.assertEqual(len(self.sent), 1)
+                    sleep.assert_not_awaited()
+                    self.assertEqual(self.app.sleep_threshold, 10)
+
+    async def test_operator_edit_and_forward_acknowledgements(self):
+        from tgharness.core.gateway import dispatch
+
+        async def reply(query, timeout):
+            q = wire(query)
+            self.sent.append(q)
+            edit = isinstance(q, raw.functions.messages.EditMessage)
+            update = r.UpdateEditMessage if edit else r.UpdateNewMessage
+            rows = []
+            if not edit and mode != "unmapped":
+                rows.extend(r.UpdateMessageID(random_id=rid, id=42+i) for i, rid in enumerate(q.random_id))
+            for mid in order:
+                msg = r.Message(id=mid, date=1, peer_id=r.PeerChat(chat_id=2 if mode == "foreign" else 1),
+                                from_id=r.PeerUser(user_id=202), out=True, message=getattr(q, "message", "body"))
+                rows.append(update(message=msg, pts=mid, pts_count=1))
+            return wire(r.Updates(updates=rows, chats=[r.ChatEmpty(id=1)],
+                                  users=[r.User(id=202, first_name="Me", is_self=True)], date=1, seq=1))
+
+        self.app.session.send = reply
+        for op, ids in (("edit", 32), ("forward", 32), ("forward", [32, 33])):
+            args = dict(chat_id=-1, from_chat_id=-2, message_ids=ids, message_id=42, text="  😀 **bold**  \n")
+            for mode, order in (("mixed", [43, 41, 42]), ("empty", []), ("duplicate", [42, 42]),
+                                ("foreign", [42, 43]), ("unmapped", [42, 43])):
+                if mode == "unmapped" and op == "edit":
+                    continue
+                with self.subTest(op=op, ids=ids, mode=mode):
+                    result = await dispatch(self.app, op, args)
+                    if mode != "mixed":
+                        self.assertFalse(result["ok"], result)
+                        self.assertEqual(result["error"]["code"], "OUTCOME_UNKNOWN")
+                        continue
+                    self.assertTrue(result["ok"], result)
+                    if isinstance(ids, list):
+                        self.assertEqual([m["id"] for m in result["data"]], [42, 43])
+                    else:
+                        self.assertEqual(result["data"]["id"], 42)
+                    if op == "edit":
+                        q = self.sent[-1]
+                        self.assertEqual(q.message, "  😀 bold  \n")
+                        self.assertEqual(q.entities[0].offset, 5)
 
     async def test_local_send_preserves_padding_and_formatting(self):
         from tgharness.core.gateway import dispatch_convenience
@@ -122,6 +184,35 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
         with patch("pyrogram.session.session.asyncio.sleep", AsyncMock()), self.assertRaises(TimeoutError):
             await dispatch_convenience(self.app, "send", dict(chat_id=-1, text="hello"))
         self.assertEqual(len(self.sent), 1)
+
+    async def test_self_on_connect_only_client(self):
+        from tgharness.core.gateway import dispatch
+        self.app.me = None
+        self.app.get_me = AsyncMock(return_value=types.User(id=202, first_name="Me"))
+        self.app.resolve_peer.side_effect = lambda ref: (r.InputPeerUser(user_id=202, access_hash=1)
+                                                        if ref == 202 else r.InputPeerSelf())
+        self.app.get_messages = AsyncMock(return_value=types.Message(id=42, chat=types.Chat(id=202)))
+        for alias in ("me", "self"):
+            with self.subTest(alias=alias):
+                result = await dispatch(self.app, "get_messages", dict(chat_id=alias, message_ids=42))
+                self.assertTrue(result["ok"], result)
+                self.app.get_messages.assert_awaited_with(chat_id=202, message_ids=42, replies=1)
+        self.order = [42]
+        result = await dispatch(self.app, "send", dict(chat_id="me", text="hello"))
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["id"], 42)
+        self.assertEqual(self.app.get_me.await_count, 3)
+
+    async def test_short_self_ack_uses_own_numeric_peer(self):
+        from tgharness.core.gateway import dispatch
+        self.mapping = "short"
+        self.app.resolve_peer.side_effect = lambda ref: (r.InputPeerUser(user_id=202, access_hash=1)
+                                                        if ref == 202 else r.InputPeerSelf())
+        result = await dispatch(self.app, "send", dict(chat_id="self", text="hello"))
+        self.assertEqual(len(self.sent), 1)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["data"]["chat"]["id"], 202)
 
     async def test_get_messages_requires_requested_peer(self):
         from tgharness.core.gateway import dispatch_convenience

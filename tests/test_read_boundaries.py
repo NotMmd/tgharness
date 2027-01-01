@@ -243,6 +243,55 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue(meta["has_more"])
                     self.assertEqual(calls[-1], (2, 73, 1))
 
+    async def test_basic_roster_missing_lookahead_keeps_next_page(self):
+        from pyrogram.raw import types as r
+        from tgharness.operations.permissions import members
+        self.chat.id, self.chat.type.name = -77, "GROUP"
+        self.app.resolve_peer = AsyncMock(return_value=r.InputPeerChat(chat_id=77))
+        ids = range(101, 113)
+        group = r.ChatParticipants(chat_id=77, version=1, participants=[
+            r.ChatParticipant(user_id=i, inviter_id=99, date=1) for i in ids])
+        users = [r.User(id=i, first_name="A") if i != 104 else r.UserEmpty(id=i) for i in ids]
+        self.app.invoke = AsyncMock(return_value=NS(full_chat=NS(id=77, participants=group), users=users))
+        args = dict(chat_id=-77, limit=3)
+        received = []
+        for _ in range(4):
+            rows, meta = await members(self.app, "members", args, "work")
+            self.assertTrue(meta["partial"])
+            received.extend(int(row["id"]) for row in rows)
+            if not meta["next_cursor"]:
+                break
+            args["cursor"] = meta["next_cursor"]
+        self.assertEqual(received, [i for i in ids if i != 104])
+        self.assertIsNone(meta["next_cursor"])
+        self.assertEqual(self.app.invoke.await_count, 4)
+
+    async def test_sparse_roster_cost_is_bounded(self):
+        from pyrogram import raw
+        from tgharness.operations.permissions import members
+        r = raw.types
+        full = NS(id=1234567890, can_view_participants=True, participants_hidden=False, participants_count=1000)
+        self.app.resolve_peer = AsyncMock(return_value=r.InputPeerChannel(channel_id=full.id, access_hash=1))
+        calls = []
+
+        async def invoke(q, **kw):
+            if isinstance(q, raw.functions.channels.GetFullChannel):
+                return NS(full_chat=full)
+            calls.append(q.limit)
+            chunk = range(q.offset+1, q.offset+q.limit+1)
+            return r.channels.ChannelParticipants(count=1000, chats=[],
+                participants=[r.ChannelParticipant(user_id=i, date=1) for i in chunk],
+                users=[r.User(id=i, first_name="A") for i in chunk if i == 1000])
+
+        self.app.invoke = invoke
+        rows, meta = await members(self.app, "members", dict(chat_id=self.chat.id, limit=1), "work")
+        self.assertEqual([row["id"] for row in rows], ["1000"])
+        self.assertTrue(meta["partial"])
+        self.assertEqual(sum(calls), 1000)
+        self.assertEqual(calls[0], 2)
+        self.assertLessEqual(max(calls), 200)
+        self.assertLessEqual(len(calls), 12)
+
     async def test_member_short_slice_and_missing_user(self):
         from pyrogram import raw
         from tgharness.operations.permissions import members

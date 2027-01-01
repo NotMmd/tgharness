@@ -106,14 +106,18 @@ async def _upload(app, peer, item, content, videos):
     return r.InputMediaPhoto(id=r.InputPhoto(**fields)) if photo else r.InputMediaDocument(id=r.InputDocument(**fields))
 
 
-def _mapped_ids(parts, updates):
+def _mapped_ids(random_ids, updates):
     from pyrogram.raw.types import UpdateMessageID
     # Never infer positional matches from update order, even for a complete-looking response.
-    ids = []
-    for part in parts:
-        matches = [u.id for u in updates if isinstance(u, UpdateMessageID) and u.random_id == part.random_id]
-        ids.append(matches[0] if len(matches) == 1 and type(matches[0]) is int and matches[0] > 0 else None)
-    return [mid if ids.count(mid) == 1 else None for mid in ids]
+    from collections import Counter
+    mapped = {}
+    for u in updates:
+        if isinstance(u, UpdateMessageID):
+            valid = u.random_id not in mapped and type(u.id) is int and u.id > 0
+            mapped[u.random_id] = u.id if valid else None
+    ids = [mapped.get(rid) for rid in random_ids]
+    counts = Counter(ids)
+    return [mid if counts[mid] == 1 else None for mid in ids]
 
 
 def _verify(effect, data, parts, ids, messages):
@@ -182,7 +186,7 @@ async def execute(app, effect, prepared, data):
     for row in rows:
         row["status"] = "outcome_unknown"
     response = await app.invoke(request, retries=0, sleep_threshold=0)
-    ids = _mapped_ids(parts, response.updates)
+    ids = _mapped_ids((part.random_id for part in parts), response.updates)
     known = [mid for mid in ids if mid]
     if not known:
         return

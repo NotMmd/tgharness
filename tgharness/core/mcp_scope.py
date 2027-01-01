@@ -65,13 +65,17 @@ async def scoped_read(app, request, account):
     if op not in {"dialogs", "inbox", "unread", "search_global", "folders"}:
         chat = args["chat_id"]
         check_chat(chat, allowed)
+        if op == "chat":
+            obj = await checked_chat(app, chat)
+            check_chat(obj.id, allowed)
+            return dict(peer(obj), type=obj.type.name.lower(), is_forum=bool(obj.is_forum)), {}
         if isinstance(chat, str):  # CLI batch @username under the operator scope
+            if op in {"profile", "inspect", "media_info"}:
+                # These handlers bind and check the resolved peer before further reads.
+                return await OPERATIONS[op].handler(app, op, dict(args, _allowed=allowed), account)
             chat = (await checked_chat(app, chat)).id
             check_chat(chat, allowed)
             args = dict(args, chat_id=chat)
-        if op == "chat":
-            obj = await checked_chat(app, chat)
-            return dict(peer(obj), type=obj.type.name.lower(), is_forum=bool(obj.is_forum)), {}
         if op == "messages":
             ids = args["message_ids"]
             rows = await app.get_messages(chat, message_ids=ids, replies=0)

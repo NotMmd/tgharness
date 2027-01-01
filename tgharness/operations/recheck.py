@@ -10,8 +10,11 @@ from ..core.views import DETAIL, menu_digest, project, topic
 
 def matches(msg, args):
     kind = args.get("kind", "all")
-    return ((not args.get("topic") or args["topic"] == topic(msg)) and
-            (kind == "all" or bool(getattr(msg, kind, None))))
+    if args.get("topic") and args["topic"] != topic(msg):
+        return False
+    if kind == "text" and getattr(getattr(msg, "_raw", None), "rich_message", None):
+        return bool(project(msg, {"text"}).get("text"))
+    return kind == "all" or bool(getattr(msg, kind, None))
 
 
 def reactions(msg):

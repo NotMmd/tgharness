@@ -84,11 +84,12 @@ async def target(app, args, *, identify=False, user=None, full=False):
 async def inspect_message(app, command, args, account):
     view = args.get("view", "brief")
     chat, msg, owner = await target(app, args, identify=True)
-    data = project(msg, fields_for(view, None))
+    fields = fields_for(view, None)
+    data = project(msg, fields)
     data["ref"] = format_ref(owner, chat.id, msg.id, topic(msg))
     if args.get("with_version"):
         from .views import observed_version
-        data["target_version"] = observed_version(msg, owner)
+        data["target_version"] = observed_version(msg, owner, fields=fields, row=data)
     meta = {"view": view, "chat": peer(chat)}
     if "sender_id" in data:
         meta["senders"] = {data["sender_id"]: sender(msg)}

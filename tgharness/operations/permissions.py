@@ -53,6 +53,7 @@ async def _app_metadata(app, chat, name):
 
 
 async def profile(app, command, args, account):
+    from ..core.mcp_scope import check_chat
     from ..core.public_tools import APP_NAME
 
     name = args.get("miniapp")
@@ -60,6 +61,7 @@ async def profile(app, command, args, account):
         raise HarnessError("INVALID_ARGUMENT", "Expected @main or a Mini App short name.",
                            "Use the app name, not a URL.")
     chat = await _chat(app, args["chat_id"])
+    check_chat(chat.id, args.get("_allowed"))
     data = profile_fields(chat)
     if name is not None:
         data["miniapp"] = await _app_metadata(app, chat, name)

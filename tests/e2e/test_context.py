@@ -168,7 +168,7 @@ class ContextTests(OfflineCase):
             self.assertNotIn(private, str(d))
         self.assertFalse((self.home / "streams").exists())
         self.assertFalse((self.home / "writes").exists())
-        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["19", "19"])
+        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["18", "18"])
 
     def test_bundle_missing_parent_and_flood(self):
         args = ("context", "https://t.me/example/7/42", "--bundle", "--around", "4")

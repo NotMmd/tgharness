@@ -29,6 +29,30 @@ class EventTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sub.queue.qsize(), 1)
             project.assert_called_once()
 
+    async def test_mentions_active_aliases_in_inbox_and_watch(self):
+        from io import BytesIO
+        from pyrogram import raw, types
+        from pyrogram.raw.core import TLObject
+        from tgharness.core.events import Subscription
+        from tgharness.operations.inbox import _reasons
+        r = raw.types
+        user = r.User(id=202, first_name="Test", username="primary", usernames=[
+            r.Username(username="primary", active=True, editable=True),
+            r.Username(username="second", active=True), r.Username(username="former", active=False)])
+        self.app.me = types.User._parse(self.app, TLObject.read(BytesIO(user.write())))
+        for name, active in (("primary", True), ("SECOND", True), ("former", False)):
+            with self.subTest(name=name):
+                raw_msg = r.Message(id=42, peer_id=r.PeerChat(chat_id=1), from_id=r.PeerUser(user_id=83),
+                                    date=1700000000, message="😀 @" + name,
+                                    entities=[r.MessageEntityMention(offset=3, length=len(name) + 1)])
+                msg = TLObject.read(BytesIO(raw_msg.write()))
+                sub = Subscription(-1, {"mentions": True}, 1)
+                self.hub.watchers = {sub}
+                chat = SimpleNamespace(id=-1, type=SimpleNamespace(name="GROUP"))
+                await self.hub._deliver(self.app, SimpleNamespace(id=42, chat=chat, _raw=msg, text=msg.message))
+                reason = _reasons(msg, -1, self.app.me, {}, set()).get("mention")
+                self.assertEqual((reason, sub.queue.qsize()), ("entity.username", 1) if active else (None, 0))
+
     def test_mentions_encode_once(self):
         from pyrogram.raw.types import MessageEntityMention
         from tgharness.operations.inbox import _mention

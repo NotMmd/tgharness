@@ -15,14 +15,20 @@ def _mention(msg, me):
     for entity in getattr(msg, "entities", None) or ():
         if isinstance(entity, t.MessageEntityMentionName) and entity.user_id == me.id:
             return "entity.user_id"
-        if isinstance(entity, t.MessageEntityMention) and getattr(me, "username", None):
-            # Telegram entity coordinates count UTF-16 units, not Python characters.
+        if isinstance(entity, t.MessageEntityMention):
             if text is None:
+                # The fork includes inactive aliases and may use the first as username.
+                aliases = getattr(me, "active_usernames", None) or ()
+                primary = getattr(me, "username", None)
+                tags = {"@" + a.username.lower(): a.is_active is True for a in aliases}
+                if primary:
+                    tags.setdefault("@" + primary.lower(), True)
+                # Telegram entity coordinates count UTF-16 units, not Python characters.
                 text = msg.message.encode("utf-16-le")
             start, end = entity.offset * 2, (entity.offset + entity.length) * 2
             if 0 <= start < end <= len(text):
                 tag = text[start:end].decode("utf-16-le", errors="replace")
-                if tag.lower() == "@" + me.username.lower():
+                if tags.get(tag.lower()):
                     return "entity.username"
     return None
 

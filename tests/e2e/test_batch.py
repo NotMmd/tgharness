@@ -117,5 +117,5 @@ class BatchCLI(OfflineCase):
         batch = self.pipe([{"id": "one", "op": "context", "args": args}])
         self.assertEqual(batch["meta"]["transport"], "ipc")
         self.assertEqual(batch["data"][0]["data"]["sequence_ids"], ["41", "42", "43"])
-        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["21"])
+        self.assertEqual((self.home / "bundle-window").read_text().splitlines(), ["20"])
         self.assertEqual(limits.status(self.session)["remaining"]["read"], 25)

@@ -248,14 +248,16 @@ def target_version(owner, chat, mid, context):
     return digest("observed-v1", owner, chat, mid, context)
 
 
-def observed_version(msg, owner):
-    return target_version(owner, msg.chat.id, msg.id, review_context(msg))
+def observed_version(msg, owner, *, fields=None, row=None):
+    # AUTO compares equal to DETAIL but omits fields and labels spans.
+    context = review_context(msg, detail=row if fields is DETAIL else None)
+    return target_version(owner, msg.chat.id, msg.id, context)
 
 
-def review_context(msg):
+def review_context(msg, *, detail=None):
     """Pin the observed target, not expiring handles, peer names or reaction counts."""
     from .checkpoints import digest
-    row = project(msg, DETAIL)
+    row = detail if detail is not None else project(msg, DETAIL)
     if row.get("buttons_partial") or row.get("rich_partial"):
         raise HarnessError("UNSUPPORTED_MESSAGE", "The target is only partially visible.",
                            "Stop and review the original message in Telegram.")

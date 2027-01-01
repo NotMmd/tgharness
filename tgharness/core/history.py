@@ -86,12 +86,14 @@ async def _messages(app, chat, count, low, high, reverse, scheduled):
     # short final page, not scheduled history (one unpaged Telegram RPC).
     tail = count % 100 if count > 100 and not scheduled else 0
     seen = 0
+    peer = chat
     async for msg in app.get_chat_history(chat, limit=count - tail, min_id=low, max_id=high,
                                           reverse=reverse, is_scheduled=scheduled):
         yield msg
         seen += 1
+        if tail and isinstance(peer, str) and getattr(msg, "chat", None):
+            peer = msg.chat.id
     if tail and seen == count - tail:
-        peer = msg.chat.id
         if reverse:
             low = msg.id
             # The reverse offset may include the excluded boundary itself.
@@ -144,7 +146,7 @@ async def history_page(app, args, account):
         if cursor != _cursor(scope, last):
             raise invalid_cursor()
         chat = scope[-1]  # Read the verified numeric peer, not a mutable username.
-    resolved = None
+    resolved = chat if cursor is not None or args.get("_strict_chat") else None
     rows, senders = [], {}
     page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
@@ -157,12 +159,25 @@ async def history_page(app, args, account):
         if omitted:
             meta["omitted_body"] = omitted
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
+    skipped = 0
     async for msg in _messages(app, chat, limit + 1, low, high, reverse, scheduled):
         peer_id = getattr(getattr(msg, "chat", None), "id", None)
-        if not rows:
-            resolved = peer_id
-        if peer_id != resolved or ((cursor is not None or args.get("_strict_chat")) and peer_id != chat):
-            raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
+        empty = getattr(msg, "empty", False)
+        if not empty or peer_id is not None:
+            if resolved is None:
+                resolved = peer_id
+            if peer_id is None or peer_id != resolved or (empty and isinstance(chat, int) and peer_id != chat):
+                raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
+        if empty:
+            # MessageEmpty may have no peer. Count its slot, not a visible row;
+            # even an entirely empty page must advance within the requested range.
+            mid = msg.id
+            if (type(mid) is not int or not low < mid < (high or 2**31) or
+                    (last_id is not None and (mid <= last_id if reverse else mid >= last_id))):
+                raise HarnessError("HISTORY_GAP", "Cannot resume past an empty message.", "Check the chat.")
+            skipped += 1
+            last_id = mid
+            continue
         if len(rows) == limit:
             meta["has_more"] = True
             break
@@ -176,7 +191,7 @@ async def history_page(app, args, account):
                 if args.get("with_version"):
                     from .views import observed_version
                     try:
-                        row["target_version"] = observed_version(msg, owner)
+                        row["target_version"] = observed_version(msg, owner, fields=fields, row=row)
                     except HarnessError as exc:
                         if exc.code != "UNSUPPORTED_MESSAGE":
                             raise
@@ -198,8 +213,12 @@ async def history_page(app, args, account):
         last_id = msg.id
         if page_ids is not None:
             page_ids.append(last_id)
+    if skipped:
+        meta["partial"] = True
+        if len(rows) + skipped > limit:
+            meta["has_more"] = True
     if scope is None and not scheduled and (meta["has_more"] or (page_ids and len(rows) > 1)):
-        scope = await _scope(app, account, args, owner, resolved)
+        scope = await _scope(app, account, args, owner, resolved if resolved is not None else chat)
     if page_ids is not None:
         meta["_page_scope"] = scope
         # Even a text-only projection needs the last retained Telegram ID for paging.

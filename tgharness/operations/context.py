@@ -157,9 +157,9 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
     wanted = set(range(max(1, mid - around), min(2**31, mid + around + 1))) - {mid}
     if group:
         wanted.update(album_window(target))
-        # Keep the album anchor recheck, but never look up a parent twice.
-        wanted.difference_update(known)
-    window = None
+    # Keep the album anchor recheck, but never look up a parent twice.
+    wanted.difference_update(known)
+    window = None if wanted else {}
     if wanted and stop:
         data["unavailable"].append({"role": "window", "code": "SKIPPED"})
     elif wanted:
@@ -168,9 +168,10 @@ async def _expand_bundle(app, target, around, data, seen, render, unavailable, s
             rows = await app.get_messages(chat_id, message_ids=sorted(wanted), replies=0)
             window = {m.id: m for m in rows if m and not m.empty and m.chat and m.chat.id == chat_id
                       and m.id in wanted and _same_source(target, m)}
-            window.update({i: m for i, m in known.items() if m and _same_source(target, m)})
         except Exception as exc:
             stop = unavailable("window", exc)
+    if window is not None:
+        window.update({i: m for i, m in known.items() if m and _same_source(target, m)})
     if not focus:
         _sequence(target, window or {}, around, data, seen, render)
 
@@ -230,6 +231,9 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         if author.get("id"):
             people[author["id"]] = author
         row = _bundle_row(msg, fields) if bundle or focus else project(msg, fields)
+        if with_version and msg is target:
+            from ..core.views import observed_version
+            row["target_version"] = observed_version(msg, owner, fields=fields, row=row)
         kind = _reply_kind(msg)
         if kind:
             row.pop("reply_to", None)
@@ -245,9 +249,6 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
 
     data = {"chat": peer(chat), "target": render(target), "parents": [], "before": [], "after": [],
             "senders": people, "unavailable": missing}
-    if with_version:
-        from ..core.views import observed_version
-        data["target"]["target_version"] = observed_version(target, owner)
     current, stop = target, False
     known = {}
     for _ in range(parents):
@@ -263,7 +264,7 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         if parent in seen:
             missing.append({"role": "parent", "id": str(parent), "code": "REPLY_CYCLE"})
             break
-        if focus:
+        if bundle or focus:
             known[parent] = None
         try:
             current = await _fetch(app, chat_id, parent)
@@ -273,7 +274,7 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
         if topic(current) != topic(target):
             missing.append({"role": "parent", "id": str(parent), "code": "TOPIC_MISMATCH"})
             break
-        if focus:
+        if bundle or focus:
             known[parent] = current
         data["parents"].append(render(current))
 

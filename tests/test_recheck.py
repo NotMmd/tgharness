@@ -6,6 +6,23 @@ from tgharness.operations.recheck import compare, local_parent, snapshot, differ
 
 
 class Recheck(unittest.IsolatedAsyncioTestCase):
+    async def test_native_rich_text_filter(self):
+        from pyrogram.raw import types as r
+        from support.fake_telegram import native_message
+        from tgharness.operations.changes import render
+        from tgharness.operations.recheck import matches
+
+        msg = await native_message()
+        args = dict(kind="text", recheck=1)
+        data, meta = render([msg], 202, msg.chat.id, args, 59, 60)
+        self.assertEqual(([row["id"] for row in data], meta["through"]), (["60"], "60"))
+        first = await compare(None, msg.chat.id, 202, "scope", {}, [msg], args)
+        self.assertIn("60", first["window"])
+        self.assertFalse(matches(msg, dict(kind="media")))
+        msg._raw.rich_message.blocks = [r.PageBlockUnsupported()]
+        self.assertFalse(matches(msg, args))
+        self.assertFalse(matches(Obj(id=61, caption="caption"), args))
+
     async def test_unknown_counters_do_not_become_zero(self):
         from io import BytesIO
         from pyrogram import types as t, raw

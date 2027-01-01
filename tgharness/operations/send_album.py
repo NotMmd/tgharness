@@ -106,7 +106,11 @@ async def _upload(app, peer, item, content, videos):
     return r.InputMediaPhoto(id=r.InputPhoto(**fields)) if photo else r.InputMediaDocument(id=r.InputDocument(**fields))
 
 
-def _mapped_ids(random_ids, updates):
+def _mapped_ids(parts, updates):
+    return _map_random_ids((part.random_id for part in parts), updates)
+
+
+def _map_random_ids(random_ids, updates):
     from pyrogram.raw.types import UpdateMessageID
     # Never infer positional matches from update order, even for a complete-looking response.
     from collections import Counter
@@ -186,7 +190,7 @@ async def execute(app, effect, prepared, data):
     for row in rows:
         row["status"] = "outcome_unknown"
     response = await app.invoke(request, retries=0, sleep_threshold=0)
-    ids = _mapped_ids((part.random_id for part in parts), response.updates)
+    ids = _mapped_ids(parts, response.updates)
     known = [mid for mid in ids if mid]
     if not known:
         return

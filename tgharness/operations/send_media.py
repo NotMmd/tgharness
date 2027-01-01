@@ -135,15 +135,21 @@ class _SingleWrite:
         if deleting or (isinstance(request, (f.SendMessage, f.SendMedia))
                         and isinstance(result, raw.types.UpdateShortSentMessage)):
             return result
-        return _acknowledged(request, result, target)
+        answer = _acknowledged(request, result, target)
+        if answer is None:
+            if self._effect is not None:
+                # The receipt layer owns the status of reviewed submissions.
+                raise RuntimeError("Missing or ambiguous send acknowledgement")
+            from ..core.errors import unknown_outcome
+            raise unknown_outcome()
+        return answer
 
 
 def _acknowledged(request, result, target):
     # The SDK would parse the first edit or every new message in the batch.
     from types import SimpleNamespace
     from pyrogram import raw, utils
-    from ..core.errors import unknown_outcome
-    from .send_album import _mapped_ids
+    from .send_album import _map_random_ids
     r, f = raw.types, raw.functions.messages
     updates = getattr(result, "updates", ()) or ()
     if isinstance(request, f.EditMessage):
@@ -152,10 +158,10 @@ def _acknowledged(request, result, target):
     else:
         kinds = (r.UpdateNewMessage, r.UpdateNewChannelMessage)
         keys = request.random_id if isinstance(request, f.ForwardMessages) else [request.random_id]
-        ids = _mapped_ids(keys, updates)
+        ids = _map_random_ids(keys, updates)
     wanted = set(ids)
     if not wanted or not all(wanted):
-        raise unknown_outcome()
+        return None
     selected = {}
     for update in updates:
         if not isinstance(update, kinds):
@@ -164,10 +170,10 @@ def _acknowledged(request, result, target):
         if not isinstance(msg, r.Message) or msg.id not in wanted or utils.get_peer_id(msg.peer_id) != target:
             continue
         if msg.id in selected:
-            raise unknown_outcome()
+            return None
         selected[msg.id] = update
     if len(selected) != len(ids):
-        raise unknown_outcome()
+        return None
     return SimpleNamespace(updates=[selected[mid] for mid in ids], users=result.users, chats=result.chats)
 
 

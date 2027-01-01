@@ -6,6 +6,8 @@ from unittest.mock import AsyncMock
 from pyrogram import Client, enums, raw, types
 from pyrogram.raw.core import TLObject
 
+from tgharness.core.errors import HarnessError
+from tgharness.core.history import history_page
 from tgharness.operations import saved, search, threads
 
 
@@ -25,22 +27,34 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
 
         async def invoke(q, **kwargs):
             calls.append(q)
-            if case == "short":
+            if case == "repeat":
+                ids = [12, 11]
+            elif case == "short":
                 ids = [12, 11, 10, 9, 8][q.add_offset:][:min(2, q.limit)]
             else:
                 ids = [12, 11] if len(calls) == 1 else []
             messages = [r.Message(id=i, peer_id=peer, date=1700000000, message="hello", out=True,
                                   from_id=r.PeerUser(user_id=202)) for i in ids]
+            if case in ("hole", "foreign") and ids:
+                messages[-1].id = 10
+                other = r.PeerChat(chat_id=1) if case == "foreign" else None
+                messages.insert(1, r.MessageEmpty(id=11, peer_id=other))
             data = dict(messages=messages, topics=[], users=[r.User(id=202, first_name="Self", is_self=True)],
                         chats=[chat])
-            if case == "complete":
+            if case in ("complete", "hole", "foreign"):
                 result = r.messages.Messages(**data)
             else:
-                total = {"gap": 4, "short": 5}.get(case, 2)
+                total = {"gap": 4, "short": 5, "repeat": 1000}.get(case, 2)
                 result = r.messages.MessagesSlice(count=total, inexact=case == "inexact", **data)
             return TLObject.read(BytesIO(result.write()))
 
         app.invoke = invoke
+        if mode == "history":
+            app.storage.user_id = AsyncMock(return_value=202)
+            rows, meta = await history_page(app, dict(chat_id=-1, view="brief", **extra), "work")
+            return [int(row["id"]) for row in rows], meta, calls
+        if mode == "local":
+            mode, extra = "search", dict(local=True, **extra)
         args = {"search": dict(chat_id=-1, query="hello"), "saved": dict(query="hello"),
                 "replies": dict(chat_id=-1, message_id=5), "search_global": dict(scope="main", query="hello")}[mode]
         handler = {"saved": saved.saved, "replies": threads.browse_thread}.get(mode, search.search_messages)
@@ -63,6 +77,56 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((ids, len(calls)), ([12, 11], 2))
                 self.assertTrue(meta["partial"])
                 self.assertIsNone(meta["has_more"])
+
+    async def test_global_stalled_anchor(self):
+        ids, meta, calls = await self.read("search_global", "repeat", limit=99)
+        self.assertEqual(ids, [12, 11])
+        self.assertTrue(meta["partial"])
+        self.assertIsNone(meta["has_more"])
+        self.assertEqual(len(calls), 2)
+
+    async def test_saved_skips_only_safe_placeholders(self):
+        for query in (None, "hello"):
+            with self.subTest(query=query):
+                ids, meta, _ = await self.read("saved", "hole", query=query)
+                self.assertEqual(ids, [12, 10])
+                self.assertTrue(meta["partial"])
+                self.assertIsNone(meta["has_more"])
+                with self.assertRaises(HarnessError) as error:
+                    await self.read("saved", "foreign", query=query)
+                self.assertEqual(error.exception.code, "TARGET_MISMATCH")
+
+    async def test_history_repeated_page_stops(self):
+        for mode in ("history", "local"):
+            with self.subTest(mode=mode):
+                ids, meta, calls = await self.read(mode, "repeat", limit=9)
+                self.assertEqual(ids, [12, 11])
+                self.assertEqual([q.offset_id for q in calls], [0, 11])
+                self.assertTrue(meta["partial"])
+                self.assertIsNone(meta["has_more"])
+                self.assertIsNone(meta["next_cursor"])
+
+    async def test_history_incomplete_source(self):
+        for case in ("gap", "inexact"):
+            for mode, args in (("history", {}), ("local", {}), ("local", {"from_user": 202})):
+                with self.subTest(case=case, mode=mode, args=args):
+                    ids, meta, _ = await self.read(mode, case, **args)
+                    self.assertEqual(ids, [12, 11])
+                    self.assertTrue(meta.get("partial"))
+                    self.assertIsNone(meta["has_more"])
+                    self.assertTrue(meta["warning"])
+                    if mode == "local":
+                        self.assertTrue(meta["scan_incomplete"])
+
+    async def test_history_complete_source(self):
+        for case in ("complete", "exact"):
+            for mode in ("history", "local"):
+                with self.subTest(case=case, mode=mode):
+                    ids, meta, calls = await self.read(mode, case)
+                    self.assertEqual(ids, [12, 11])
+                    self.assertEqual(len(calls), 1)
+                    self.assertFalse(meta.get("partial"))
+                    self.assertIs(meta["has_more"], False)
 
     async def test_topic_count_gap(self):
         from support.fake_telegram import OfflineClient

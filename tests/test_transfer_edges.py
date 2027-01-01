@@ -58,6 +58,15 @@ class TransferEdges(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data.get("media"), "new_chat_photo")
         self.assertEqual(data["file"], {"size": 4096})
 
+    def test_chat_photo_preview_obeys_original_permission(self):
+        thumb = NS(file_id="t", file_size=773, width=90, height=90)
+        original = NS(file_id="x", file_size=4096, width=320, height=320)
+        msg = types.Message(id=35, new_chat_photo=NS(sizes=[thumb, original]))
+        self.assertEqual(preview._select(msg, False, 2048), (thumb, "thumbnail"))
+        msg.new_chat_photo.sizes = [original]
+        self.assertEqual(preview._select(msg, False), (None, None))
+        self.assertEqual(preview._select(msg, True), (original, "original"))
+
     async def test_preview_prefers_thumbnail_unless_only_allowed_original_fits(self):
         thumb = NS(file_id="thumb", file_size=2229, width=320, height=320)
         doc = NS(file_id="png", mime_type="image/png", file_size=1877, thumbs=[thumb])

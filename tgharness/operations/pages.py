@@ -100,22 +100,33 @@ def search_window(command, args):
 INCOMPLETE = object()
 
 
-async def raw_pages(app, request, offset, count, **params):
+async def raw_pages(app, request, offset, count, *, by_id=False, **params):
     from pyrogram import raw, utils
     global_search = request is raw.functions.messages.SearchGlobal
+    anchors = set() if global_search else None
+    # A chat-wide count cannot prove completion within a bounded ID range.
+    bounded = by_id and (params["min_id"] or params["max_id"])
     expected = 0
     while count > 0:
         if not global_search:
-            params["add_offset"] = offset
+            params["add_offset"] = 0 if by_id else offset
         response = await app.invoke(request(limit=min(100, count), **params), retries=0, sleep_threshold=0)
         reported = getattr(response, "count", None)
         if getattr(response, "inexact", False):
             yield INCOMPLETE
-        elif type(reported) is int:
+        elif not bounded and type(reported) is int:
             expected = max(expected, reported)
         rows = (await utils.parse_messages(app, response, replies=0))[:count]
+        previous = params["offset_id"] if by_id else None
         for msg in rows:
+            if by_id:
+                if not params["min_id"] < msg.id < (params["offset_id"] or 2**31):
+                    yield INCOMPLETE
+                    continue
+                params["offset_id"] = msg.id
             yield msg
+        if by_id and rows and params["offset_id"] == previous:
+            return
         offset += len(rows)
         count -= len(rows)
         if not rows or isinstance(response, raw.types.messages.Messages):
@@ -129,8 +140,14 @@ async def raw_pages(app, request, offset, count, **params):
             if not last or getattr(last, "empty", False) or not getattr(last, "chat", None):
                 return  # Caller already marked the missing anchor partial.
             rate = getattr(response, "next_rate", None)
-            params.update(offset_rate=rate if rate is not None else utils.datetime_to_timestamp(last.date),
-                          offset_id=last.id, offset_peer=await app.resolve_peer(last.chat.id))
+            if rate is None:
+                rate = utils.datetime_to_timestamp(last.date)
+            anchor = (last.chat.id, last.id, rate)
+            if anchor in anchors:
+                yield INCOMPLETE
+                return
+            anchors.add(anchor)
+            params.update(offset_rate=rate, offset_id=last.id, offset_peer=await app.resolve_peer(last.chat.id))
 
 
 async def offset_pages(method, chat, offset, count, **filters):

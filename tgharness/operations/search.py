@@ -130,8 +130,8 @@ async def search_messages(app, command, args, account):
         if len(dates) == 2 and dates["min_date"] >= dates["max_date"]:
             raise HarnessError("INVALID_DATE", "Empty or reversed date range.", "Use --since earlier than --until.")
         if local and not (dates or media or topic or args.get("from_user")):
-            streams.append(app.get_chat_history(args["chat_id"], limit=count, min_id=0, max_id=0,
-                                                reverse=False, is_scheduled=False))
+            from ..core.history import history_window
+            streams.append(history_window(app, args["chat_id"], count))
         else:
             streams.append(offset_pages(app.search_messages, args["chat_id"], offset or 0, count,
                                         query="" if local else query, filter=kind, from_user=args.get("from_user"),
@@ -182,7 +182,7 @@ async def search_messages(app, command, args, account):
     if neighborhood is not None:
         meta.update(neighborhood)
     elif local:
-        meta.update(source="local_window", scanned=seen, scan_limit=count, scan_incomplete=seen >= count)
+        meta.update(source="local_window", scanned=seen, scan_limit=count, scan_incomplete=partial)
     elif not legacy:
         meta["source"] = "telegram_global" if command == "search_global" else "telegram_chat"
     if command == "search_global":

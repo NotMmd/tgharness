@@ -1392,6 +1392,24 @@ class Wire(OfflineCase):
         self.assertEqual(self.tool("receipt", account="work", chat_id=CHAT, plan_id=key)["data"]["status"], "verified")
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["rename"])
 
+    def test_partial_history_and_saved_across_transports(self):
+        self.configure()
+        (self.home / "short-history").touch()
+        (self.home / "history-gap").touch()
+        args = ("--account", "work", "--view", "brief", "history", "me")
+        direct = self.invoke("--direct", *args)
+        self.start_server()
+        ipc = self.invoke(*args)
+        self.open_mcp("--allow", "work:self")
+        saved = self.tool("saved", account="work")
+        for result in (direct, ipc, saved):
+            self.assertTrue(result["ok"], result)
+            self.assertEqual([row["id"] for row in result["data"]], ["24", "22"])
+            self.assertTrue(result["meta"]["partial"])
+            self.assertIsNone(result["meta"]["has_more"], result["meta"])
+        self.assertEqual(direct["meta"]["transport"], "direct")
+        self.assertEqual(ipc["meta"]["transport"], "ipc")
+
     def test_saved_grants(self):
         self.configure()
         self.invoke("--agent", "--account", "work", "limits-set", "--burst", "12")

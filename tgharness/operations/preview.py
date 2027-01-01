@@ -36,7 +36,8 @@ def _slot():
 def _select(msg, allow, budget=None, *, smallest=False):
     # Photo.thumbs can omit the only smaller size under a progressive original.
     # The fork sorts Photo.sizes by file size and exposes its last as the original.
-    photo, doc = getattr(msg, "photo", None), getattr(msg, "document", None)
+    photo = getattr(msg, "photo", None) or getattr(msg, "new_chat_photo", None)
+    doc = getattr(msg, "document", None)
     if photo and photo.sizes:
         original, thumbs = photo.sizes[-1], photo.sizes[:-1]
     elif doc and doc.mime_type in ("image/jpeg", "image/png", "image/webp"):

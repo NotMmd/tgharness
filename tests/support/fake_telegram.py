@@ -1191,6 +1191,11 @@ class OfflineClient:
                 ids = ids[query.add_offset:][:size]
             peer = r.PeerUser(user_id=202)
             rows = [r.Message(id=i, date=1700000000+i, message="hi", peer_id=peer, from_id=peer) for i in ids]
+            if Path("history-gap").exists():
+                if query.offset_id or query.add_offset:
+                    rows = []
+                else:
+                    rows[1] = r.MessageEmpty(id=23)
             if search:
                 if query.add_offset:
                     rows = []

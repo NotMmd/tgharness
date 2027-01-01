@@ -105,6 +105,20 @@ async def _messages(app, chat, count, low, high, reverse, scheduled):
             yield msg
 
 
+async def history_window(app, chat, count, low=0, high=0, reverse=False, scheduled=False):
+    from pyrogram import raw
+    from pyrogram.client import Client
+    from ..operations.pages import raw_pages
+    if not reverse and not scheduled and getattr(app.get_chat_history, "__func__", None) is Client.get_chat_history:
+        stream = raw_pages(app, raw.functions.messages.GetHistory, 0, count, by_id=True,
+                           peer=await app.resolve_peer(chat), offset_id=high, offset_date=0,
+                           min_id=low, max_id=high, hash=0)
+    else:
+        stream = _messages(app, chat, count, low, high, reverse, scheduled)
+    async for msg in stream:
+        yield msg
+
+
 async def history_page(app, args, account):
     chat = args["chat_id"]
     limit = args.get("limit", 20)
@@ -159,8 +173,12 @@ async def history_page(app, args, account):
         if omitted:
             meta["omitted_body"] = omitted
         meta["chat"] = {"id" if isinstance(chat, int) else "reference": str(chat)}
+    from ..operations.pages import INCOMPLETE
     skipped = 0
-    async for msg in _messages(app, chat, limit + 1, low, high, reverse, scheduled):
+    async for msg in history_window(app, chat, limit + 1, low, high, reverse, scheduled):
+        if msg is INCOMPLETE:
+            meta.update(partial=True, has_more=None, warning="Incomplete history. Do not claim completeness.")
+            continue
         peer_id = getattr(getattr(msg, "chat", None), "id", None)
         empty = getattr(msg, "empty", False)
         if not empty or peer_id is not None:

@@ -74,6 +74,11 @@ async def saved(app, command, args, account):
                 partial = True
                 continue
             scanned += 1
+            if getattr(msg, "empty", False):
+                if getattr(msg, "chat", None) is not None and msg.chat.id != uid:
+                    raise mismatch()
+                partial = True
+                continue
             key = check_message(msg, uid)
             if positions is not None and key not in items:
                 positions.append(offset + scanned)

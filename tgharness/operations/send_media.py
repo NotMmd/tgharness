@@ -68,7 +68,8 @@ class _SingleSend:
     """Bind the fork method to one call-local guard; never patch the shared client."""
     fetch_replies = 0
 
-    def __init__(self, client, receipt, effect):
+    def __init__(self, client, receipt, effect, body):
+        self._body = body
         self._effect = effect
         self._receipt = receipt
         self._client = client
@@ -100,6 +101,15 @@ class _SingleSend:
         if self._effect is not None:
             # Even ParseMode.DISABLED strips whitespace. Keep the reviewed UTF-16 origin.
             request.message = self._effect["text" if isinstance(request, f.SendMessage) else "caption"]
+        elif self._body and self._repair is None:
+            # Local sends keep SDK markup. Restore only padding stripped by the parser,
+            # once per request (a missing-part repair resubmits the same object).
+            trimmed = self._body.lstrip()
+            prefix = self._body[:len(self._body) - len(trimmed)]
+            suffix = trimmed[len(trimmed.rstrip()):]
+            request.message = prefix + request.message + suffix
+            for entity in request.entities or ():
+                entity.offset += len(prefix)  # All Unicode whitespace fits one UTF-16 unit.
         self._submitted = True
         if self._receipt is not None:
             self._receipt["status"] = "outcome_unknown"
@@ -156,7 +166,8 @@ async def send_once(app, kind, options, receipt=None, effect=None):
                 return media, None
 
         options[kind] = OpenPhoto()
-    return await fork(_SingleSend(app, receipt, effect), **options)
+    body = options.get("text" if kind == "message" else "caption")
+    return await fork(_SingleSend(app, receipt, effect, body), **options)
 
 
 async def submit(app, effect, stream, options, receipt=None):

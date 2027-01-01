@@ -93,6 +93,15 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
                                                offset=4, length=2, custom_emoji_id="456")]
             return await receipts.execute(None, self.app, effect, "plan", "request", content)
 
+    async def test_local_send_preserves_padding_and_formatting(self):
+        from tgharness.core.gateway import dispatch_convenience
+        await dispatch_convenience(self.app, "send", dict(chat_id=-1, text="  😀 **bold**  \n"))
+        sent = self.sent[-1]
+        self.assertEqual(sent.message, "  😀 bold  \n")
+        entity, = sent.entities
+        self.assertIsInstance(entity, r.MessageEntityBold)
+        self.assertEqual((entity.offset, entity.length), (5, 4))
+
     async def test_local_send_mapping_caption_and_timeout(self):
         from tgharness.core.gateway import dispatch_convenience
         with NamedTemporaryFile(suffix=".mp4") as f:
@@ -103,9 +112,10 @@ class ReviewedWire(unittest.IsolatedAsyncioTestCase):
             for op in ("send", "upload", "send_media"):
                 with self.subTest(op=op):
                     self.operation = op
-                    args = dict(chat_id=-1, file=f.name, media_type="video_note", text="hello", caption="hello")
+                    body = "  hello  \n"
+                    args = dict(chat_id=-1, file=f.name, media_type="video_note", text=body, caption=body)
                     msg, _ = await dispatch_convenience(self.app, op, args)
-                    self.assertEqual(self.sent[-1].message, "hello")
+                    self.assertEqual(self.sent[-1].message, body)
                     self.assertEqual(msg.id, 42)
         self.failure = TimeoutError()
         self.sent.clear()

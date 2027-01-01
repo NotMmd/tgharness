@@ -6,6 +6,10 @@ class SearchTests(OfflineCase):
         super().setUp()
         self.configure()
 
+    def test_topic_outside_wire_range(self):
+        result = self.invoke("search", "@example", "hi", "--topic", str(2**31), code=1)
+        self.assertEqual(result["error"]["code"], "INVALID_ARGUMENT")
+
     def test_combined_server_filters_and_cursor(self):
         self.start_server()
         cmd = ("--view", "detail", "search", "@example", "طرح", "--from-user", "@mina_test",

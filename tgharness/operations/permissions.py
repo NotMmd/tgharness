@@ -306,7 +306,7 @@ async def _roster(app, chat, count, offset):
         # A missing user consumes a server offset, not the visible lookahead.
         visible = {u.id for u in result.users if isinstance(u, r.User)}
         need = min(1000 - offset, need + len(ids - visible))
-        if offset + len(rows) >= total or not ids & visible:
+        if offset + len(rows) >= total:
             break
     reported = getattr(full, "participants_count", None)
     if len(rows) != min(total - offset, need) or (reported is not None and total != reported):

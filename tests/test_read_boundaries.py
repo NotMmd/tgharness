@@ -17,6 +17,7 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_input_before_admission_or_reads(self):
         for op, args, handler in (("thread", dict(topic_id=0), threads.browse_thread),
                                   ("replies", dict(message_id=-1), threads.browse_thread),
+                                  ("search", dict(query="hi", topic=2**31), search.search_messages),
                                   ("saved", dict(message_id=0), saved.saved),
                                   ("saved", dict(ref="bad"), saved.saved)):
             if op != "saved":
@@ -258,7 +259,7 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                 users=[r.User(id=i, first_name="A") for i in chunk if i != missing])
 
         self.app.invoke = invoke
-        for cap, missing in ((3, None), (1, None), (20, 102), (20, 105)):
+        for cap, missing in ((3, None), (1, None), (20, 102), (20, 105), (1, 101), (3, 104)):
             with self.subTest(cap=cap, missing=missing):
                 args = dict(chat_id=self.chat.id, limit=3)
                 ids = []

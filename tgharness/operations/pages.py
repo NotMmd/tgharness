@@ -97,6 +97,9 @@ def track_position(positions, items, key, offset, scanned):
 
 
 def search_window(command, args):
+    if args.get("topic") is not None:
+        from .threads import checked_id
+        checked_id(args["topic"])
     cursor = args.get("cursor")
     if (command == "search_global" or args.get("local")
             or (isinstance(cursor, str) and cursor.startswith("p1."))):

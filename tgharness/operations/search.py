@@ -92,8 +92,6 @@ async def search_messages(app, command, args, account):
     offset, count = search_window(command, args)
     positions = [] if offset is not None else None
     topic = args.get("topic")
-    if topic is not None and topic < 1:
-        raise HarnessError("INVALID_ARGUMENT", "Invalid topic.", "Provide a positive topic ID.")
     media = {"mentions": "mention", "pinned": "pinned"}.get(command, args.get("media"))
     from pyrogram.enums import MessagesFilter
     kind = MessagesFilter[media.upper().replace("-", "_")] if media else MessagesFilter.EMPTY

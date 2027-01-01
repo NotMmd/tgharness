@@ -1392,6 +1392,18 @@ class Wire(OfflineCase):
         self.assertEqual(self.tool("receipt", account="work", chat_id=CHAT, plan_id=key)["data"]["status"], "verified")
         self.assertEqual((self.home / "writes").read_text().splitlines(), ["rename"])
 
+    def test_saved_empty_boundary_on_wire(self):
+        self.configure()
+        (self.home / "short-history").touch()
+        (self.home / "empty-boundary").touch()
+        self.start_server()
+        self.open_mcp("--allow", "work:self")
+        first = self.tool("saved", account="work", limit=2)
+        self.assertTrue(first["meta"]["partial"])
+        self.assertTrue(first["meta"]["next_cursor"])
+        second = self.tool("saved", account="work", limit=2, cursor=first["meta"]["next_cursor"])
+        self.assertEqual([row["id"] for row in first["data"] + second["data"]], ["24", "23", "21", "20"])
+
     def test_partial_history_and_saved_across_transports(self):
         self.configure()
         (self.home / "short-history").touch()

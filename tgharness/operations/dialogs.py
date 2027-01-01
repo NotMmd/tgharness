@@ -35,6 +35,7 @@ async def _dialogs(app, limit, folder, include_pinned, found, parse_top):
     peer = raw.types.InputPeerEmpty()
     date = mid = 0
     seen = set()
+    reported = 0
     while len(seen) < limit:
         result = await app.invoke(raw.functions.messages.GetDialogs(
             offset_date=date, offset_id=mid, offset_peer=peer, limit=min(100, limit - len(seen)),
@@ -57,7 +58,9 @@ async def _dialogs(app, limit, folder, include_pinned, found, parse_top):
             if top:
                 # Brief projections only read the ID. Use the raw date/peer
                 # for pagination in every view, even if message IDs collide.
-                dialog.top_message = await types.Message._parse(app, top, users, chats, replies=0) if parse_top else top
+                dialog.top_message = top
+                if parse_top and cid not in found and parse_top(dialog):
+                    dialog.top_message = await types.Message._parse(app, top, users, chats, replies=0)
                 if top.date:
                     last = (top.id, top.date, cid)
             seen.add(cid)
@@ -67,6 +70,10 @@ async def _dialogs(app, limit, folder, include_pinned, found, parse_top):
         if isinstance(result, raw.types.messages.Dialogs):
             # Only an unoffset, inclusive response counts the whole folder.
             return len(result.dialogs) if not mid and include_pinned else None
+        if include_pinned and isinstance(result, raw.types.messages.DialogsSlice):
+            reported = max(reported, result.count)
+            if len(seen) == reported == result.count:
+                return reported
         if last is None or len(found) >= limit:
             return
         mid, date, cid = last
@@ -77,7 +84,14 @@ async def list_dialogs(app, command, args, account):
     folder, cap, need = scan_window(command, args)
     legacy = command == "dialogs" and not any(args.get(k) for k in (
         "view", "folder", "pinned_only", "chat_type", "scan_limit"))
-    parse_top = legacy or args.get("view") == "detail"
+
+    def eligible(dialog):
+        return (("_allowed" not in args or str(dialog.chat.id) in args["_allowed"])
+                and (not args.get("pinned_only") or dialog.is_pinned)
+                and (not args.get("chat_type") or dialog.chat.type.name.lower() == args["chat_type"])
+                and (command != "unread" or dialog.unread_messages_count or dialog.unread_mark))
+
+    parse_top = eligible if legacy or args.get("view") == "detail" else None
     folders = {"main": 0, "archive": 1}
     items, stats = {}, {}
     partial = False
@@ -96,13 +110,7 @@ async def list_dialogs(app, command, args, account):
         stats[name] = {"reported": reported, "scanned": scanned}
         partial |= len(found) > cap or (reported is not None and scanned != reported)
         for dialog in list(found.values())[:cap]:
-            if "_allowed" in args and str(dialog.chat.id) not in args["_allowed"]:
-                continue
-            if args.get("pinned_only") and not dialog.is_pinned:
-                continue
-            if args.get("chat_type") and dialog.chat.type.name.lower() != args["chat_type"]:
-                continue
-            if command == "unread" and not (dialog.unread_messages_count or dialog.unread_mark):
+            if not eligible(dialog):
                 continue
             if dialog.chat.id in items:
                 partial = True

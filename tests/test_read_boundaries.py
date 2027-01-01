@@ -93,7 +93,8 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
             uid = 6 if q.offset_id else 5
             peer = r.PeerUser(user_id=uid)
             item = r.Dialog(peer=peer, top_message=42, read_inbox_max_id=0, read_outbox_max_id=0,
-                            unread_count=1, unread_mentions_count=0, unread_reactions_count=0,
+                            unread_count=int(uid == 6 or all_unread), pinned=uid == 5,
+                            unread_mentions_count=0, unread_reactions_count=0,
                             unread_poll_votes_count=0, notify_settings=r.PeerNotifySettings())
             msg = r.Message(peer_id=peer, id=42, date=1700000000+uid, message="hello")
             result = r.messages.DialogsSlice(count=2, dialogs=[item], users=[r.User(id=uid, first_name="A")],
@@ -101,6 +102,7 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
             return TLObject.read(BytesIO(result.write()))
 
         self.app.invoke = invoke
+        all_unread = True
         for cmd in ("dialogs", "unread"):
             for view in ("brief", "detail"):
                 calls.clear()
@@ -108,10 +110,21 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
                     rows, meta = await list_dialogs(self.app, cmd, dict(view=view, limit=2), "work")
                 self.assertEqual([row["id"] for row in rows], ["5", "6"])
                 self.assertEqual([row["top_message_id"] for row in rows], ["42", "42"])
-                self.assertEqual(calls[:2], [(0, 0, None), (42, 1700000005, 5)])
+                self.assertEqual(calls, [(0, 0, None), (42, 1700000005, 5)])
+                self.app.get_dialogs_count.assert_not_awaited()
                 self.assertFalse(meta["partial"])
                 self.assertEqual(parse.call_count, 2 if view == "detail" else 0)
                 self.assertEqual("top_message" in rows[0], view == "detail")
+
+        all_unread = False
+        for cmd, pinned, expected in (("unread", False, "6"), ("dialogs", True, "5")):
+            with self.subTest(cmd=cmd), patch.object(types.Message, "_parse", wraps=types.Message._parse) as parse:
+                args = dict(view="detail", limit=1, pinned_only=pinned)
+                rows, meta = await list_dialogs(self.app, cmd, args, "work")
+                self.assertEqual([row["id"] for row in rows], [expected])
+                self.assertEqual(rows[0]["top_message"]["text"], "hello")
+                self.assertEqual(meta["folders"]["main"], {"reported": 2, "scanned": 2})
+                self.assertEqual(parse.call_count, 1)
 
     async def test_sparse_forward(self):
         from pyrogram import Client, raw, utils

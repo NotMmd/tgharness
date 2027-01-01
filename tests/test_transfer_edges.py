@@ -58,6 +58,13 @@ class TransferEdges(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data.get("media"), "new_chat_photo")
         self.assertEqual(data["file"], {"size": 4096})
 
+    def test_chat_photo_in_media_changes(self):
+        from tgharness.operations.changes import render
+        msg = types.Message(id=35, new_chat_photo=NS(file_size=4096))
+        rows, meta = render([msg], 202, -1, {"kind": "media"}, 34, 35)
+        self.assertEqual([row["media"] for row in rows], ["new_chat_photo"])
+        self.assertEqual(meta["through"], "35")
+
     def test_chat_photo_preview_obeys_original_permission(self):
         thumb = NS(file_id="t", file_size=773, width=90, height=90)
         original = NS(file_id="x", file_size=4096, width=320, height=320)

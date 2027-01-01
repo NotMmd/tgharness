@@ -134,7 +134,8 @@ async def search_messages(app, command, args, account):
             streams.append(history_window(app, args["chat_id"], count))
         else:
             streams.append(offset_pages(app.search_messages, args["chat_id"], offset or 0, count,
-                                        query="" if local else query, filter=kind, from_user=args.get("from_user"),
+                                        fill_empty=not local, query="" if local else query, filter=kind,
+                                        from_user=args.get("from_user"),
                                         message_thread_id=topic, **dates))
     owner = (await app.get_me()).id if args.get("refs") else None
     for stream in streams:

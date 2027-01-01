@@ -100,40 +100,69 @@ def search_window(command, args):
 INCOMPLETE = object()
 
 
-async def raw_pages(app, request, offset, count, *, by_id=False, **params):
+async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, fill_empty=False, **params):
     from pyrogram import raw, utils
     global_search = request is raw.functions.messages.SearchGlobal
-    anchors = set() if global_search else None
+    anchors = set()
     # A chat-wide count cannot prove completion within a bounded ID range.
     bounded = by_id and (params["min_id"] or params["max_id"])
     expected = 0
+    extra = 0
     while count > 0:
-        if not global_search:
+        size = min(100, count + extra, 1000 - offset) if fill_empty else min(100, count)
+        if reverse:
+            # Anchor just above the exclusive lower ID, even for sparse histories.
+            if params["min_id"] + 1 >= (params["max_id"] or 2**31):
+                return
+            params.update(offset_id=params["min_id"] + 1, add_offset=-size)
+        elif not global_search:
             params["add_offset"] = 0 if by_id else offset
-        response = await app.invoke(request(limit=min(100, count), **params), retries=0, sleep_threshold=0)
+        response = await app.invoke(request(limit=size, **params), retries=0, sleep_threshold=0)
         reported = getattr(response, "count", None)
         if getattr(response, "inexact", False):
             yield INCOMPLETE
         elif not bounded and type(reported) is int:
             expected = max(expected, reported)
-        rows = (await utils.parse_messages(app, response, replies=0))[:count]
-        previous = params["offset_id"] if by_id else None
-        for msg in rows:
-            if by_id:
+        rows = (await utils.parse_messages(app, response, replies=0))[:size]
+        if rows and not by_id and not global_search:
+            # Advancing add_offset alone does not mean Telegram advanced.
+            before = len(anchors)
+            anchors.update(msg.id for msg in rows)
+            if len(anchors) == before:
+                yield INCOMPLETE
+                return
+        advanced = 0
+        for msg in reversed(rows) if reverse else rows:
+            if reverse:
+                if msg.id <= params["min_id"]:  # Clamped window can repeat the boundary.
+                    continue
+                if params["max_id"] and msg.id >= params["max_id"]:
+                    return
+                params["min_id"] = msg.id
+            elif by_id:
                 if not params["min_id"] < msg.id < (params["offset_id"] or 2**31):
                     yield INCOMPLETE
                     continue
                 params["offset_id"] = msg.id
+            advanced += 1
             yield msg
-        if by_id and rows and params["offset_id"] == previous:
+            # Empty rows consume offset slots, not visible lookahead. Grow the
+            # next request on an empty run rather than fetching one row at a time.
+            if fill_empty and getattr(msg, "empty", False):
+                extra += 1
+            else:
+                extra = 0
+                count -= 1
+                if not count:
+                    return
+        offset += advanced
+        if fill_empty and offset >= 1000:
             return
-        offset += len(rows)
-        count -= len(rows)
-        if not rows or isinstance(response, raw.types.messages.Messages):
+        if not advanced or isinstance(response, raw.types.messages.Messages):
             if offset < expected:
                 yield INCOMPLETE
             return
-        if count <= 0 or (offset == expected and not getattr(response, "inexact", False)):
+        if offset == expected and not getattr(response, "inexact", False):
             return
         if global_search:
             last = rows[-1]
@@ -150,7 +179,7 @@ async def raw_pages(app, request, offset, count, *, by_id=False, **params):
             params.update(offset_rate=rate, offset_id=last.id, offset_peer=await app.resolve_peer(last.chat.id))
 
 
-async def offset_pages(method, chat, offset, count, **filters):
+async def offset_pages(method, chat, offset, count, *, fill_empty=True, **filters):
     from pyrogram import raw, utils
     from pyrogram.client import Client
     # SDK iterators drop slice metadata. Advance by actual rows, not the requested size.
@@ -169,7 +198,7 @@ async def offset_pages(method, chat, offset, count, **filters):
         else:  # Saved history is always newest first, without ID or date filters.
             request = raw.functions.messages.GetHistory
             params.update(offset_date=0)
-        async for msg in raw_pages(app, request, offset, count, **params):
+        async for msg in raw_pages(app, request, offset, count, fill_empty=fill_empty, **params):
             yield msg
         return
     # The SDK repeats the initial limit on the last RPC, even for a one-row tail.

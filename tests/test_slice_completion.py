@@ -29,12 +29,16 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
             calls.append(q)
             if case == "repeat":
                 ids = [12, 11]
+            elif case == "boundary":
+                ids = [12, 11, 10, 9, 8, 7, 6][q.add_offset:][:q.limit]
             elif case == "short":
                 ids = [12, 11, 10, 9, 8][q.add_offset:][:min(2, q.limit)]
             else:
                 ids = [12, 11] if len(calls) == 1 else []
             messages = [r.Message(id=i, peer_id=peer, date=1700000000, message="hello", out=True,
                                   from_id=r.PeerUser(user_id=202)) for i in ids]
+            if case == "boundary" and 10 in ids:
+                messages[ids.index(10)] = r.MessageEmpty(id=10)
             if case in ("hole", "foreign") and ids:
                 messages[-1].id = 10
                 other = r.PeerChat(chat_id=1) if case == "foreign" else None
@@ -44,11 +48,16 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
             if case in ("complete", "hole", "foreign"):
                 result = r.messages.Messages(**data)
             else:
-                total = {"gap": 4, "short": 5, "repeat": 1000}.get(case, 2)
+                total = {"boundary": 7, "gap": 4, "short": 5, "repeat": 1000}.get(case, 2)
                 result = r.messages.MessagesSlice(count=total, inexact=case == "inexact", **data)
             return TLObject.read(BytesIO(result.write()))
 
         app.invoke = invoke
+        if mode == "changes":
+            from tgharness.operations.changes import changes
+            args = dict(chat_id=-1, consumer="offline", backfill=7, **extra)
+            rows, meta = await changes(app, mode, args, "work")
+            return [int(row["id"]) for row in rows], meta, calls
         if mode == "history":
             app.storage.user_id = AsyncMock(return_value=202)
             rows, meta = await history_page(app, dict(chat_id=-1, view="brief", **extra), "work")
@@ -127,6 +136,51 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(len(calls), 1)
                     self.assertFalse(meta.get("partial"))
                     self.assertIs(meta["has_more"], False)
+
+    async def test_incomplete_backfill_must_not_issue_cursor(self):
+        for case in ("gap", "inexact", "repeat"):
+            with self.subTest(case=case):
+                with self.assertRaises(HarnessError) as exc:
+                    await self.read("changes", case)
+                self.assertEqual(exc.exception.code, "HISTORY_GAP")
+        ids, meta, _ = await self.read("changes", "complete")
+        self.assertEqual(ids, [11, 12])
+        self.assertEqual(meta["through"], "12")
+
+    async def test_reverse_history_completion(self):
+        for case in ("gap", "inexact", "complete", "exact"):
+            with self.subTest(case=case):
+                ids, meta, calls = await self.read("history", case, reverse=True)
+                self.assertEqual(ids, [11, 12])
+                if case in ("gap", "inexact"):
+                    self.assertTrue(meta.get("partial"))
+                    self.assertIsNone(meta["has_more"])
+                else:
+                    self.assertEqual(len(calls), 1)
+                    self.assertIs(meta["has_more"], False)
+
+    async def test_offset_stream_stops_on_repeated_rows(self):
+        for mode, options in (("saved", {}), ("saved", {"query": None}), ("search", {}), ("replies", {})):
+            with self.subTest(mode=mode, options=options):
+                ids, meta, calls = await self.read(mode, "repeat", limit=99, **options)
+                self.assertEqual(ids, [12, 11])
+                self.assertTrue(meta["partial"])
+                self.assertIsNone(meta["next_cursor"])
+                self.assertEqual([q.add_offset for q in calls], [0, 2])
+
+    async def test_empty_lookahead_keeps_offset_cursor(self):
+        for mode, options in (("saved", {}), ("saved", {"query": None}), ("search", {}), ("replies", {})):
+            with self.subTest(mode=mode, options=options):
+                ids, meta, _ = await self.read(mode, "boundary", limit=2, **options)
+                self.assertTrue(meta["partial"])
+                for start in (1, 4):
+                    self.assertTrue(meta["next_cursor"])
+                    rows, meta, calls = await self.read(mode, "boundary", cursor=meta["next_cursor"],
+                                                       limit=2, **options)
+                    self.assertEqual(calls[0].add_offset, start)
+                    ids.extend(rows)
+                self.assertEqual(ids, [12, 11, 9, 8, 7, 6])
+                self.assertIsNone(meta["next_cursor"])
 
     async def test_topic_count_gap(self):
         from support.fake_telegram import OfflineClient

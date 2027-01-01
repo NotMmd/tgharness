@@ -1191,6 +1191,10 @@ class OfflineClient:
                 ids = ids[query.add_offset:][:size]
             peer = r.PeerUser(user_id=202)
             rows = [r.Message(id=i, date=1700000000+i, message="hi", peer_id=peer, from_id=peer) for i in ids]
+            if Path("missing-tail").exists() and query.offset_id:
+                rows = []
+            if Path("empty-boundary").exists() and 22 in ids:
+                rows[ids.index(22)] = r.MessageEmpty(id=22)
             if Path("history-gap").exists():
                 if query.offset_id or query.add_offset:
                     rows = []
@@ -1392,6 +1396,9 @@ class OfflineClient:
                             privileges=t.ChatPrivileges(can_pin_messages=True, can_manage_topics=not Path("no-topics").exists()))
 
     async def get_chat(self, chat_id, *, force_full=True):
+        if chat_id == 202 and Path("short-history").exists():
+            from pyrogram import types as t, enums as e
+            return t.Chat(id=202, type=e.ChatType.PRIVATE, first_name="Me")
         if chat_id == -77:
             from pyrogram import types as t, enums as e
             return t.Chat(id=-77, type=e.ChatType.GROUP, title="Basic",

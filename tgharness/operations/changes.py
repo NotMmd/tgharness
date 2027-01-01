@@ -22,8 +22,13 @@ async def scan(app, chat, count, *, after=None, through=None):
     previous = after if after is not None else 2**31
     # Leave room for the exclusive lower boundary when the forward page is one item.
     fetch = max(2, count) if after is not None else count
-    from ..core.history import _messages
-    async for msg in _messages(app, chat, fetch, after or 0, 0, after is not None, False):
+    from ..core.history import history_window
+    from .pages import INCOMPLETE
+    incomplete = False
+    async for msg in history_window(app, chat, fetch, after or 0, 0, after is not None):
+        if msg is INCOMPLETE:
+            incomplete = True
+            continue
         if getattr(getattr(msg, "chat", None), "id", None) != chat:
             raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the chat.")
         mid = checked_id(msg.id)
@@ -36,6 +41,9 @@ async def scan(app, chat, count, *, after=None, through=None):
         rows.append(msg)
         if mid == through or len(rows) == count:
             break
+    if incomplete and len(rows) < count and previous != through:
+        raise HarnessError("HISTORY_GAP", "Incomplete history window.",
+                           "Retry from the previous checkpoint. No progress saved.")
     return rows
 
 

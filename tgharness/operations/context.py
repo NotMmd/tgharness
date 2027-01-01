@@ -304,9 +304,13 @@ async def message_context(app, link, parents=None, around=None, view="brief", *,
             continue
         newer = side == "after"
         try:
-            from ..core.history import _messages
-            async for msg in _messages(app, chat_id, around, target.id if newer else 0,
-                                       0 if newer else target.id, newer, False):
+            from ..core.history import history_window
+            from .pages import INCOMPLETE
+            async for msg in history_window(app, chat_id, around, target.id if newer else 0,
+                                            0 if newer else target.id, newer):
+                if msg is INCOMPLETE:
+                    missing.append({"role": side, "code": "HISTORY_GAP"})
+                    continue
                 if getattr(msg, "empty", False) or msg.id in seen or msg.chat.id != chat_id:
                     continue
                 if (msg.id > target.id) != newer or topic(msg) != topic(target):

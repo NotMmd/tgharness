@@ -83,8 +83,6 @@ async def saved(app, command, args, account):
             if positions is not None and key not in items:
                 positions.append(offset + scanned)
             items[key] = msg
-            if scanned >= size:
-                break
     partial |= (offset or 0) + scanned >= 1000 or scanned > len(items)
     return message_page(command, args, account, items, owner=uid, partial=partial, positions=positions)
 

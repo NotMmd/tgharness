@@ -15,6 +15,20 @@ class Changes(OfflineCase):
         return self.invoke("--agent", "--json", "--account", "work", "changes", chat,
                            "--consumer", consumer, *flags, code=code)
 
+    def test_backfill_retries_before_staging(self):
+        (self.home / "short-history").touch()
+        gap = self.home / "missing-tail"
+        gap.touch()
+        flags = ("--since-last", "--backfill", "7")
+        failed = self.page(*flags, chat="202", code=1)
+        self.assertEqual(failed["error"]["code"], "HISTORY_GAP")
+        gap.unlink()
+        self.start_server()
+        retry = self.page(*flags, chat="202")
+        self.assertFalse(retry["meta"]["replayed"])
+        self.assertEqual([int(row["id"]) for row in retry["data"]], list(range(18, 25)))
+        self.assertEqual(self.page("--ack", retry["meta"]["ack"], chat="202")["meta"]["committed"], "24")
+
     def test_portable_cursor_freezes_snapshot_across_restart(self):
         first = self.page("--backfill", "5", "--limit", "2")
         self.assertEqual([r["id"] for r in first["data"]], ["45", "46"])

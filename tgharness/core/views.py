@@ -174,11 +174,16 @@ def _label_spans(row, source):
         entity["display_partial"] = True
 
 
-def project(msg, fields):
+def media_kind(msg):
     media = getattr(msg, "media", None)
-    kind = media.name.lower() if media else None
-    if not kind and getattr(msg, "new_chat_photo", None) is not None:
-        kind = "new_chat_photo"
+    if media:
+        return media.name.lower()
+    if getattr(msg, "new_chat_photo", None) is not None:
+        return "new_chat_photo"
+
+
+def project(msg, fields):
+    kind = media_kind(msg)
     row = present(id=sid(msg.id), text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind)
     if "sender_id" in fields:
         source = getattr(msg, "sender_chat", None) or getattr(msg, "from_user", None)

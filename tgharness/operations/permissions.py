@@ -297,8 +297,8 @@ async def _roster(app, chat, count, offset):
         chunk = result.participants[:size]
         ids = {getattr(p, "user_id", None) or getattr(getattr(p, "peer", None), "user_id", None)
                for p in chunk}
-        if not chunk or not ids - seen:
-            limited = True
+        if not ids - seen:
+            # The count check below distinguishes an empty roster from a stalled page.
             break
         seen.update(ids)
         rows.extend(chunk)

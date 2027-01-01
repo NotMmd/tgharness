@@ -84,6 +84,8 @@ def _origin(origin):
 
 def _reaction(item):
     kind = getattr(item, "type", None)
+    if getattr(kind, "type", None) == "paid":
+        return {"type": "paid", "count": item.count}
     return present(emoji=getattr(kind, "emoji", None), custom_emoji_id=sid(getattr(kind, "custom_emoji_id", None)),
                    count=item.count)
 
@@ -194,6 +196,14 @@ def media_kind(msg):
         return "new_chat_photo"
 
 
+def _file_asset(media):
+    # PyroTGFork exposes photo metadata on the largest available size.
+    sizes = getattr(media, "sizes", None)
+    if sizes is None:
+        return media
+    return sizes[-1] if sizes else None
+
+
 def project(msg, fields):
     kind = media_kind(msg)
     row = present(id=sid(msg.id), text=getattr(msg, "text", None), caption=getattr(msg, "caption", None), media=kind)
@@ -206,7 +216,7 @@ def project(msg, fields):
         row["reply_to"] = sid(getattr(msg, "reply_to_message_id", None))
     if "topic_id" in fields:
         row["topic_id"] = sid(topic(msg))
-    file = getattr(msg, kind, None) if kind and ("more" in fields or "file" in fields) else None
+    file = _file_asset(getattr(msg, kind, None)) if kind and ("more" in fields or "file" in fields) else None
     entities = reactions = None
     if "entities" in fields or "more" in fields:
         entities = getattr(msg, "entities", None) or getattr(msg, "caption_entities", None)
@@ -280,10 +290,14 @@ def content_identity(msg, media):
     from .checkpoints import digest
     raw = getattr(msg, "_raw", None)
     obj = getattr(raw, "media", None)
-    uid = getattr(media, "file_unique_id", None)
+    uid = getattr(_file_asset(media), "file_unique_id", None)
     if obj is not None and not uid:
         from pyrogram.raw import types as r
-        if isinstance(obj, r.MessageMediaPoll):
+        if isinstance(obj, r.MessageMediaPhoto) and getattr(obj.photo, "id", None):
+            # Match the fork's existing photo UID even for PhotoSizeEmpty.
+            from pyrogram.file_id import FileUniqueId, FileUniqueType
+            uid = FileUniqueId(file_unique_type=FileUniqueType.DOCUMENT, media_id=obj.photo.id).encode()
+        elif isinstance(obj, r.MessageMediaPoll):
             poll = obj.poll
             uid = digest(poll.id, poll.question.text, [a.text.text for a in poll.answers], poll.closed)
         elif isinstance(obj, (r.MessageMediaGeo, r.MessageMediaGeoLive, r.MessageMediaVenue)):
@@ -291,6 +305,10 @@ def content_identity(msg, media):
                          getattr(obj, "title", None), getattr(obj, "address", None))
         elif isinstance(obj, r.MessageMediaContact):
             uid = digest(obj.user_id, obj.first_name, obj.last_name, obj.phone_number, obj.vcard)
+    spoiler = bool(getattr(msg, "has_media_spoiler", False))
+    above = bool(getattr(msg, "show_caption_above_media", False))
+    if spoiler or above:
+        uid = digest(uid, spoiler, above)
     kind = reply_kind(msg)
     if kind:
         header = getattr(raw, "reply_to", None)
@@ -310,5 +328,8 @@ def review_context(msg, *, detail=None):
     media = getattr(msg, row.get("media", ""), None)
     keys = ("sender_id", "edited_at", "text", "caption", "entities", "rich_message", "media",
             "file", "album_id", "reply_to", "quote", "topic_id")
+    # A different set of available photo sizes is not a different photograph.
+    if row.get("media") == "photo" and getattr(media, "sizes", None) is not None:
+        row = dict(row, file=None)
     return digest("target-v1", *(row.get(k) for k in keys), content_identity(msg, media),
                   menu_digest(msg, row))

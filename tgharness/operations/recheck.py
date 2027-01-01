@@ -22,7 +22,7 @@ def matches(msg, args):
 def reactions(msg):
     raw = getattr(getattr(msg, "_raw", None), "reactions", None)
     items = getattr(getattr(msg, "reactions", None), "reactions", None)
-    if items is None or getattr(raw, "min", False):
+    if items is None or getattr(raw, "min", False) or getattr(raw, "reactions_as_tags", False):
         return None
     counts = []
     for item in items:

@@ -81,9 +81,10 @@ async def _nearby(app, args):
                        before=len(older), after=len(newer), scan_incomplete=len(ids) < before + after)
 
 
-def _global(app, query, kind, folder, count):
+def _global(app, query, kind, folder, count, items):
     from pyrogram import raw
-    return raw_pages(app, raw.functions.messages.SearchGlobal, 0, count, q=query, filter=kind.value(),
+    return raw_pages(app, raw.functions.messages.SearchGlobal, 0, count, fill_empty=True, collected=items,
+                     q=query, filter=kind.value(),
                      min_date=0, max_date=0, folder_id=folder, offset_rate=0,
                      offset_peer=raw.types.InputPeerEmpty(), offset_id=0)
 
@@ -121,7 +122,7 @@ async def search_messages(app, command, args, account):
         if not query.strip() or scope not in ("main", "archive", "all"):
             raise HarnessError("INVALID_ARGUMENT", "Query and scope required.", "Provide text and --scope main|archive|all.")
         for folder in {"main": [0], "archive": [1], "all": [0, 1]}[scope]:
-            streams.append(_global(app, query, kind, folder, count))
+            streams.append(_global(app, query, kind, folder, count, items))
     else:
         dates = {field: _date(args[key]) for key, field in (("since", "min_date"), ("until", "max_date"))
                  if args.get(key) is not None}

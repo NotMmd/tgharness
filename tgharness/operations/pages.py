@@ -113,7 +113,8 @@ def search_window(command, args):
 INCOMPLETE = object()
 
 
-async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, fill_empty=False, **params):
+async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, fill_empty=False,
+                    collected=None, **params):
     from pyrogram import raw, utils
     global_search = request is raw.functions.messages.SearchGlobal
     anchors = set()
@@ -122,6 +123,7 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
     expected = 0
     extra = 0
     irregular = False
+    retry_size = None
     while count > 0:
         size = min(100, count + extra, 1000 - offset) if fill_empty else min(100, count)
         if reverse:
@@ -131,12 +133,30 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
             params.update(offset_id=params["min_id"] + 1, add_offset=-size)
         elif not global_search:
             params["add_offset"] = 0 if by_id else offset
+        if retry_size is not None:
+            size = retry_size
         response = await app.invoke(request(limit=size, **params), retries=0, sleep_threshold=0)
         reported = getattr(response, "count", None)
         if getattr(response, "inexact", False):
             yield INCOMPLETE
         elif not bounded and type(reported) is int:
             expected = max(expected, reported)
+        # SearchGlobal needs a peer, ID and rate from the same boundary.
+        # Widen past a deleted tail or ask for the prefix's own rate at the
+        # server cap. Inspect raw IDs before paying to parse the whole slice.
+        if global_search and retry_size is None:
+            batch = response.messages
+            if (batch and isinstance(batch[-1], raw.types.MessageEmpty)
+                    and (offset + len(batch) < expected or getattr(response, "inexact", False))):
+                yield INCOMPLETE
+                if len(batch) == size and size < min(100, 1000 - offset):
+                    extra = 2 * size - count
+                    continue
+                retry_size = next((i for i in range(len(batch) - 1, 0, -1)
+                                   if not isinstance(batch[i - 1], raw.types.MessageEmpty)), None)
+                if retry_size:
+                    continue
+        retry_size = None
         rows = (await utils.parse_messages(app, response, replies=0))[:size]
         offsets = not by_id and not global_search
         if offsets and rows and all(msg.id in anchors for msg in rows):
@@ -159,6 +179,10 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
                     continue
                 params["offset_id"] = msg.id
             advanced += 1
+            # Thread and global collectors filter by topic/peer and deduplicate
+            # before requesting the next row. Only new results fill the page.
+            if collected is not None:
+                before = len(collected)
             yield msg
             # Empty rows consume offset slots, not visible lookahead. Grow the
             # next request on an empty run rather than fetching one row at a time.
@@ -166,6 +190,8 @@ async def raw_pages(app, request, offset, count, *, by_id=False, reverse=False, 
             if offsets:
                 anchors.add(msg.id)
             irregular |= skip
+            if collected is not None:
+                skip = len(collected) == before
             if fill_empty and (skip or getattr(msg, "empty", False)):
                 extra += 1
             else:

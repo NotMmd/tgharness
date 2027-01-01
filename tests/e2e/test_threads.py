@@ -20,6 +20,18 @@ class ThreadTests(OfflineCase):
         self.assertTrue(last["meta"]["partial"])
         self.assertEqual(self.invoke("thread", "@example", "8", code=1)["error"]["code"], "TOPIC_UNAVAILABLE")
 
+    def test_other_topic_does_not_consume_lookahead(self):
+        (self.home / "sparse-page").touch()
+        args = ("thread", "@example", "7", "--limit", "2")
+        first = self.invoke(*args)
+        self.assertTrue(first["meta"]["partial"])
+        cursor = first["meta"]["next_cursor"]
+        self.assertTrue(cursor, first)
+        self.start_server()
+        last = self.invoke(*args, "--cursor", cursor)
+        self.assertEqual([m["id"] for m in first["data"] + last["data"]], ["44", "43", "40", "39"])
+        self.assertIsNone(last["meta"]["next_cursor"])
+
     def test_empty_discussion(self):
         for args in [("replies", "@channel", "67"), ("context", "https://t.me/channel/67?comment=12")]:
             self.assertEqual(self.invoke(*args, code=1)["error"]["code"], "NO_DISCUSSION")

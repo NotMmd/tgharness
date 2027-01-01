@@ -160,7 +160,8 @@ async def browse_thread(app, command, args, account):
 
     from pyrogram import raw
     async for msg in raw_pages(app, raw.functions.messages.GetReplies, offset or 0, count,
-                               fill_empty=True, peer=await app.resolve_peer(root_chat), msg_id=root_id, offset_id=0,
+                               fill_empty=True, collected=items, peer=await app.resolve_peer(root_chat),
+                               msg_id=root_id, offset_id=0,
                                offset_date=0, max_id=0, min_id=0, hash=0):
         if msg is INCOMPLETE:
             partial = True

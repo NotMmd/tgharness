@@ -1045,6 +1045,22 @@ class Wire(OfflineCase):
         bad = self.tool("search", **args, short_refs=True, max_tokens=450)
         self.assertEqual(bad["error"]["code"], "INVALID_ARGUMENT")
 
+    def test_sparse_search_and_thread_on_wire(self):
+        self.configure()
+        (self.home / "sparse-page").touch()
+        self.start_server()
+        self.open_mcp("--allow", "work:*")
+        for op, args in (("search_global", dict(query="report", scope="main")),
+                         ("thread", dict(chat_id=CHAT, topic_id=7))):
+            with self.subTest(op=op):
+                first = self.tool(op, account="work", **args, limit=2)
+                self.assertTrue(first["meta"]["partial"], first)
+                cursor = first["meta"]["next_cursor"]
+                self.assertTrue(cursor, first)
+                last = self.tool(op, account="work", **args, limit=2, cursor=cursor)
+                self.assertEqual([m["id"] for m in first["data"] + last["data"]], ["44", "43", "40", "39"])
+                self.assertIsNone(last["meta"]["next_cursor"])
+
     def test_search_global_budget_on_wire(self):
         from tgharness.core.budget import ROOT, encoding
         self.configure()

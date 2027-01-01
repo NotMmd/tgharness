@@ -27,7 +27,11 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
 
         async def invoke(q, **kwargs):
             calls.append(q)
-            if case == "repeat":
+            if case in ("global_gap", "global_approx", "global_repeat_hit"):
+                source = [12, 11, 10, 9, 8, 7]
+                start = source.index(q.offset_id) + 1 if q.offset_id else 0
+                ids = source[start:start + q.limit]
+            elif case == "repeat":
                 ids = [12, 11]
             elif case == "boundary":
                 ids = [12, 11, 10, 9, 8, 7, 6][q.add_offset:][:q.limit]
@@ -41,6 +45,10 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                 ids = [12, 11] if len(calls) == 1 else []
             messages = [r.Message(id=i, peer_id=peer, date=1700000000, message="hello", out=True,
                                   from_id=r.PeerUser(user_id=202)) for i in ids]
+            if case == "global_repeat_hit" and 10 in ids:
+                messages[ids.index(10)].id = 11
+            if case in ("global_gap", "global_approx"):
+                messages = [r.MessageEmpty(id=m.id) if m.id in (10, 8) else m for m in messages]
             if case == "boundary" and 10 in ids:
                 messages[ids.index(10)] = r.MessageEmpty(id=10)
             if case in ("hole", "foreign") and ids:
@@ -53,7 +61,9 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                 result = r.messages.Messages(**data)
             else:
                 total = {"boundary": 7, "gap": 4, "short": 5, "repeat": 1000, "root": 5, "duplicate": 5, "overlap": 5}.get(case, 2)
-                result = r.messages.MessagesSlice(count=total, inexact=case == "inexact", **data)
+                if case.startswith("global_"):
+                    total = 6
+                result = r.messages.MessagesSlice(count=total, inexact=case in ("inexact", "global_approx"), **data)
             return TLObject.read(BytesIO(result.write()))
 
         app.invoke = invoke
@@ -90,6 +100,30 @@ class SliceCompletion(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((ids, len(calls)), ([12, 11], 2))
                 self.assertTrue(meta["partial"])
                 self.assertIsNone(meta["has_more"])
+
+    async def test_global_gap_resumes_with_visible_hits(self):
+        for limit in (1, 2, 3):
+            with self.subTest(limit=limit):
+                cursor, seen = None, []
+                for _ in range(5):
+                    ids, meta, calls = await self.read("search_global", "global_gap", cursor=cursor, limit=limit)
+                    seen.extend(ids)
+                    cursor = meta["next_cursor"]
+                    if not cursor:
+                        break
+                self.assertEqual(seen, [12, 11, 9, 7])
+                self.assertIsNone(cursor)
+                self.assertTrue(meta["partial"])
+
+    async def test_global_inexact_or_duplicate_lookahead(self):
+        for case in ("global_approx", "global_repeat_hit"):
+            with self.subTest(case=case):
+                ids, meta, _ = await self.read("search_global", case, limit=2)
+                self.assertEqual(ids, [12, 11])
+                self.assertTrue(meta["partial"])
+                self.assertTrue(meta["next_cursor"])
+                ids, _, _ = await self.read("search_global", case, limit=2, cursor=meta["next_cursor"])
+                self.assertEqual(ids, [9, 7 if case == "global_approx" else 8])
 
     async def test_global_stalled_anchor(self):
         ids, meta, calls = await self.read("search_global", "repeat", limit=99)

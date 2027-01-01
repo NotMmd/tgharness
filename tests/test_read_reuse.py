@@ -124,6 +124,21 @@ class ReadReuse(unittest.IsolatedAsyncioTestCase):
             await history.history_page(app, args, "work")
         self.assertEqual(exc.exception.code, "TARGET_MISMATCH")
 
+    async def test_history_checks_first_peer_even_without_refs(self):
+        from tgharness.core.errors import HarnessError
+
+        async def stream(chat, **opts):
+            yield rich_message(42)
+
+        self.app.get_chat_history = stream
+        for view in (None, "brief", "detail"):
+            with self.subTest(view=view):
+                with self.assertRaises(HarnessError) as exc:
+                    await history.history_page(self.app, dict(chat_id=-77, view=view), "work")
+                self.assertEqual(exc.exception.code, "TARGET_MISMATCH")
+                rows, _ = await history.history_page(self.app, dict(chat_id=self.chat.id, view=view), "work")
+                self.assertEqual(len(rows), 1)
+
     async def test_history_empty_at_tail_split_keeps_numeric_peer(self):
         async def stream(peer, *, limit, **opts):
             if limit == 100:

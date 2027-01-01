@@ -145,7 +145,7 @@ async def history_page(app, args, account):
         if cursor != _cursor(scope, last):
             raise invalid_cursor()
         chat = scope[-1]  # Read the verified numeric peer, not a mutable username.
-    resolved = chat if cursor is not None or args.get("_strict_chat") else None
+    resolved = chat if isinstance(chat, int) or args.get("_strict_chat") else None
     rows, senders = [], {}
     page_ids = [] if args.get("max_tokens") is not None else None
     used, last_id = 2, None  # array delimiters
@@ -169,7 +169,7 @@ async def history_page(app, args, account):
         if not empty or peer_id is not None:
             if resolved is None:
                 resolved = peer_id
-            if peer_id is None or peer_id != resolved or (empty and isinstance(chat, int) and peer_id != chat):
+            if peer_id is None or peer_id != resolved:
                 raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
         if empty:
             # MessageEmpty may have no peer. Count its slot, not a visible row;
@@ -187,8 +187,6 @@ async def history_page(app, args, account):
         if fields is not None:
             row = project(msg, fields)
             if owner is not None or args.get("with_version"):
-                if (isinstance(chat, int) and msg.chat.id != chat) or (rows and str(msg.chat.id) != meta["chat"]["id"]):
-                    raise HarnessError("TARGET_MISMATCH", "Unexpected history peer.", "Verify the destination.")
                 if args.get("refs"):
                     row["ref"] = format_ref(owner, msg.chat.id, msg.id, topic(msg))
                 if args.get("with_version"):

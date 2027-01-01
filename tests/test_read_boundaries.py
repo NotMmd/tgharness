@@ -217,6 +217,43 @@ class ReadBoundaries(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([row["id"] for row in data], ["24"])
             self.assertFalse(meta["has_more"])
 
+    async def test_global_deleted_tail_with_capped_slice(self):
+        from pyrogram import raw, utils
+
+        self.app.resolve_peer = AsyncMock(return_value=raw.types.InputPeerSelf())
+        calls = []
+
+        async def invoke(q, **kw):
+            # Each offset must use the rate returned for that exact boundary.
+            if q.offset_id:
+                self.assertEqual(q.offset_rate, 500 + q.offset_id)
+            start = q.offset_id - 1 if q.offset_id else 105
+            ids = list(range(start, max(0, start - min(q.limit, cap)), -1))
+            calls.append((q.offset_id, q.limit))
+            self.assertLess(len(calls), 12)
+            rows = [NS(id=i, chat=self.chat, empty=False) if i != 106 - cap
+                    else raw.types.MessageEmpty(id=i) for i in ids]
+            return NS(messages=rows, count=105, next_rate=500 + ids[-1] if ids else None)
+
+        async def parse(app, response, **kwargs):
+            parsed.extend(row.id for row in response.messages if not isinstance(row, raw.types.MessageEmpty))
+            return [NS(id=row.id, empty=True, chat=None) if isinstance(row, raw.types.MessageEmpty) else row
+                    for row in response.messages]
+
+        self.app.invoke = invoke
+        with patch.object(utils, "parse_messages", parse):
+            for cap in (4, 100):
+                with self.subTest(cap=cap):
+                    parsed = []
+                    calls.clear()
+                    args = dict(query="abc", scope="main", limit=cap)
+                    rows, meta = await search.search_messages(self.app, "search_global", args, "work")
+                    expected = [i for i in range(105, 0, -1) if i != 106 - cap]
+                    self.assertEqual([int(row["id"]) for row in rows], expected[:cap])
+                    self.assertTrue(meta["partial"])
+                    self.assertTrue(meta["next_cursor"])
+                    self.assertEqual(len(parsed), len(set(parsed)))
+
     async def test_global_rate_and_empty_tail(self):
         from pyrogram import Client, raw, utils
         self.app.search_global = Client.search_global.__get__(self.app)

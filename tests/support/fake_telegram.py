@@ -1250,14 +1250,27 @@ class OfflineClient:
                 ids = [42, 42][:query.limit]
                 if Path("global-slice").exists():
                     ids = [] if query.offset_id else [42]
+                if Path("sparse-page").exists():
+                    ids = [44, 43, 41, 40, 39]
+                    start = ids.index(query.offset_id) + 1 if query.offset_id else 0
+                    ids = ids[start:start + query.limit]
             else:
                 assert query.peer.channel_id == cid and query.msg_id in (7, 42)
-                ids = ([44, 43, 41] if query.msg_id == 7 else [44, 43])[query.add_offset:query.add_offset + query.limit]
+                ids = [44, 43, 41] if query.msg_id == 7 else [44, 43]
+                if Path("sparse-page").exists():
+                    ids += [40, 39]
+                ids = ids[query.add_offset:query.add_offset + query.limit]
             channel = r.Channel(id=cid, title="forum", username=username, photo=r.ChatPhotoEmpty(),
                                 date=1, forum=True, megagroup=True)
             rows = [r.Message(id=i, date=1735819200+i, message=text, from_id=r.PeerUser(user_id=83),
                               peer_id=r.PeerChannel(channel_id=cid), reply_to=r.MessageReplyHeader(
                                   forum_topic=True, reply_to_msg_id=i - 1, reply_to_top_id=8 if i == 41 else 7)) for i in ids]
+            if Path("sparse-page").exists():
+                if isinstance(query, raw.functions.messages.SearchGlobal):
+                    rows = [r.MessageEmpty(id=41) if m.id == 41 else m for m in rows]
+                result = r.messages.MessagesSlice(count=5, messages=rows, users=[r.User(id=83, first_name="مینا")],
+                                                  chats=[channel], topics=[])
+                return TLObject.read(BytesIO(result.write()))
             if Path("global-slice").exists():
                 result = r.messages.MessagesSlice(count=1, inexact=not query.offset_id and not query.folder_id,
                                                   messages=rows, users=[r.User(id=83, first_name="مینا")],
